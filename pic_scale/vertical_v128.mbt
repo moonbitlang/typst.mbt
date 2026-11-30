@@ -44,7 +44,7 @@ fn vertical_rdm_kernel(
       weights, weights_offset, acc,
     )
   }
-  let rounding = @v128.i16x8_splat(1 << (6 - 1))
+  let rounding = @simd.i16x8_splat(1 << (6 - 1))
   let mut x = 0
   while x < width {
     // The last block may overlap the previous one (same results).
@@ -52,32 +52,32 @@ fn vertical_rdm_kernel(
     let mut lo = rounding
     let mut hi = rounding
     for j in 0..<bounds_size {
-      let w = @v128.i16x8_splat(
+      let w = @simd.i16x8_splat(
         weights.unsafe_get(weights_offset + j).reinterpret_as_uint().to_uint16(),
       )
       let row = src_offset + src_stride * (bounds_start + j)
-      let p = @v128.v128_load(src, row + x0)
-      lo = @v128.i16x8_add_sat_s(
+      let p = @simd.v128_load(src, row + x0)
+      lo = @simd.i16x8_add_sat_s(
         lo,
-        @v128.i16x8_q15mulr_sat_s(
-          expand8_to_14x8(@v128.i16x8_extend_low_i8x16_u(p)),
+        @simd.i16x8_q15mulr_sat_s(
+          expand8_to_14x8(@simd.i16x8_extend_low_i8x16_u(p)),
           w,
         ),
       )
-      hi = @v128.i16x8_add_sat_s(
+      hi = @simd.i16x8_add_sat_s(
         hi,
-        @v128.i16x8_q15mulr_sat_s(
-          expand8_to_14x8(@v128.i16x8_extend_high_i8x16_u(p)),
+        @simd.i16x8_q15mulr_sat_s(
+          expand8_to_14x8(@simd.i16x8_extend_high_i8x16_u(p)),
           w,
         ),
       )
     }
-    @v128.v128_store(
+    @simd.v128_store(
       dst,
       dst_offset + x0,
-      @v128.i8x16_narrow_i16x8_u(
-        @v128.i16x8_shr_s(lo, 6),
-        @v128.i16x8_shr_s(hi, 6),
+      @simd.i8x16_narrow_i16x8_u(
+        @simd.i16x8_shr_s(lo, 6),
+        @simd.i16x8_shr_s(hi, 6),
       ),
     )
     x = x0 + 16
@@ -109,7 +109,7 @@ fn vertical_i32_kernel(
       weights, weights_offset, acc,
     )
   }
-  let rnd = @v128.i32x4_splat((1 << (PRECISION - 1)).reinterpret_as_uint())
+  let rnd = @simd.i32x4_splat((1 << (PRECISION - 1)).reinterpret_as_uint())
   let mut x = 0
   while x < width {
     let x0 = if x <= width - 16 { x } else { width - 16 }
@@ -118,27 +118,27 @@ fn vertical_i32_kernel(
     let mut a2 = rnd
     let mut a3 = rnd
     for j in 0..<bounds_size {
-      let w = @v128.i16x8_splat(
+      let w = @simd.i16x8_splat(
         weights.unsafe_get(weights_offset + j).reinterpret_as_uint().to_uint16(),
       )
       let row = src_offset + src_stride * (bounds_start + j)
-      let p = @v128.v128_load(src, row + x0)
-      let lo = @v128.i16x8_extend_low_i8x16_u(p)
-      let hi = @v128.i16x8_extend_high_i8x16_u(p)
-      a0 = @v128.i32x4_add(a0, @v128.i32x4_extmul_low_i16x8_s(lo, w))
-      a1 = @v128.i32x4_add(a1, @v128.i32x4_extmul_high_i16x8_s(lo, w))
-      a2 = @v128.i32x4_add(a2, @v128.i32x4_extmul_low_i16x8_s(hi, w))
-      a3 = @v128.i32x4_add(a3, @v128.i32x4_extmul_high_i16x8_s(hi, w))
+      let p = @simd.v128_load(src, row + x0)
+      let lo = @simd.i16x8_extend_low_i8x16_u(p)
+      let hi = @simd.i16x8_extend_high_i8x16_u(p)
+      a0 = @simd.i32x4_add(a0, @simd.i32x4_extmul_low_i16x8_s(lo, w))
+      a1 = @simd.i32x4_add(a1, @simd.i32x4_extmul_high_i16x8_s(lo, w))
+      a2 = @simd.i32x4_add(a2, @simd.i32x4_extmul_low_i16x8_s(hi, w))
+      a3 = @simd.i32x4_add(a3, @simd.i32x4_extmul_high_i16x8_s(hi, w))
     }
-    let lo = @v128.i16x8_narrow_i32x4_s(
-      @v128.i32x4_shr_s(a0, PRECISION),
-      @v128.i32x4_shr_s(a1, PRECISION),
+    let lo = @simd.i16x8_narrow_i32x4_s(
+      @simd.i32x4_shr_s(a0, PRECISION),
+      @simd.i32x4_shr_s(a1, PRECISION),
     )
-    let hi = @v128.i16x8_narrow_i32x4_s(
-      @v128.i32x4_shr_s(a2, PRECISION),
-      @v128.i32x4_shr_s(a3, PRECISION),
+    let hi = @simd.i16x8_narrow_i32x4_s(
+      @simd.i32x4_shr_s(a2, PRECISION),
+      @simd.i32x4_shr_s(a3, PRECISION),
     )
-    @v128.v128_store(dst, dst_offset + x0, @v128.i8x16_narrow_i16x8_u(lo, hi))
+    @simd.v128_store(dst, dst_offset + x0, @simd.i8x16_narrow_i16x8_u(lo, hi))
     x = x0 + 16
   }
 }
@@ -147,7 +147,7 @@ fn vertical_i32_kernel(
 /// `expand8_to_14` on `u16` lanes: `(p * 257) >> 2`.
 #inline
 fn expand8_to_14x8(p : V128) -> V128 {
-  @v128.i16x8_shr_u(@v128.v128_or_(@v128.i16x8_shl(p, 8), p), 2)
+  @simd.i16x8_shr_u(@simd.v128_or_(@simd.i16x8_shl(p, 8), p), 2)
 }
 
 ///|

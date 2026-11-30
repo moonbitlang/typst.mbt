@@ -1,6 +1,6 @@
 import {
   "moonbitlang/core/cmp",
-  "moonbitlang/core/v128",
+  "moonbitlang/core/simd",
 }
 
 import {
@@ -9,12 +9,13 @@ import {
   "moonbitlang/core/bench",
 } for "wbtest"
 
-// `@v128` is experimental, and unused on wasm-gc/js, which select the
+// `@simd` is experimental and unused on wasm-gc/js, which select the
 // `*_scalar.mbt` files (see AGENTS.md: v128 kernels).
 
 warnings = "-alert_experimental-unused_package"
 
 options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
   targets: {
     "vertical_v128.mbt": [ "native", "wasm" ],
     "kernels_v128_wbtest.mbt": [ "native", "wasm" ],

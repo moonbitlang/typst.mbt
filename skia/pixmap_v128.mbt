@@ -12,15 +12,15 @@ fn demultiply_into(data : FixedArray[UInt32], out : FixedArray[Byte]) -> Unit {
   // `out[4 * i..4 * i + 16]` within the checked length. (`data` and `out`
   // have different element types, so they cannot alias.)
   guard demultiply_ranges_ok(data, out) else { abort("index out of bounds") }
-  let alpha = @v128.i32x4_splat(0xFF000000U)
+  let alpha = @simd.i32x4_splat(0xFF000000U)
   let mut i = 0
   while i <= len - 4 {
-    let v = @v128.i32x4_splat(data.unsafe_get(i))
-    let v = @v128.i32x4_replace_lane(v, data.unsafe_get(i + 1), 1)
-    let v = @v128.i32x4_replace_lane(v, data.unsafe_get(i + 2), 2)
-    let v = @v128.i32x4_replace_lane(v, data.unsafe_get(i + 3), 3)
-    if @v128.i32x4_all_true(@v128.i32x4_eq(@v128.v128_and_(v, alpha), alpha)) {
-      @v128.v128_store(out, i * 4, v)
+    let v = @simd.i32x4_splat(data.unsafe_get(i))
+    let v = @simd.i32x4_replace_lane(v, data.unsafe_get(i + 1), 1)
+    let v = @simd.i32x4_replace_lane(v, data.unsafe_get(i + 2), 2)
+    let v = @simd.i32x4_replace_lane(v, data.unsafe_get(i + 3), 3)
+    if @simd.i32x4_all_true(@simd.i32x4_eq(@simd.v128_and_(v, alpha), alpha)) {
+      @simd.v128_store(out, i * 4, v)
     } else {
       for j in i..<(i + 4) {
         demultiply_pixel(data.unsafe_get(j), out, j * 4)

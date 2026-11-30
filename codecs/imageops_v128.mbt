@@ -7,20 +7,20 @@
 /// Four consecutive `Float`s of `a` starting at `i` (in bounds) as `f32x4`.
 #inline
 fn gather_f32x4(a : FixedArray[Float], i : Int32) -> V128 {
-  let v = @v128.f32x4_splat(a.unsafe_get(i))
-  let v = @v128.f32x4_replace_lane(v, a.unsafe_get(i + 1), 1)
-  let v = @v128.f32x4_replace_lane(v, a.unsafe_get(i + 2), 2)
-  @v128.f32x4_replace_lane(v, a.unsafe_get(i + 3), 3)
+  let v = @simd.f32x4_splat(a.unsafe_get(i))
+  let v = @simd.f32x4_replace_lane(v, a.unsafe_get(i + 1), 1)
+  let v = @simd.f32x4_replace_lane(v, a.unsafe_get(i + 2), 2)
+  @simd.f32x4_replace_lane(v, a.unsafe_get(i + 3), 3)
 }
 
 ///|
 /// Stores the four lanes of `v` at `a[i..i + 4]` (in bounds).
 #inline
 fn scatter_f32x4(a : FixedArray[Float], i : Int32, v : V128) -> Unit {
-  a.unsafe_set(i, @v128.f32x4_extract_lane(v, 0))
-  a.unsafe_set(i + 1, @v128.f32x4_extract_lane(v, 1))
-  a.unsafe_set(i + 2, @v128.f32x4_extract_lane(v, 2))
-  a.unsafe_set(i + 3, @v128.f32x4_extract_lane(v, 3))
+  a.unsafe_set(i, @simd.f32x4_extract_lane(v, 0))
+  a.unsafe_set(i + 1, @simd.f32x4_extract_lane(v, 1))
+  a.unsafe_set(i + 2, @simd.f32x4_extract_lane(v, 2))
+  a.unsafe_set(i + 3, @simd.f32x4_extract_lane(v, 3))
 }
 
 ///|
@@ -47,7 +47,7 @@ fn vertical_sample_row(
   // row_len` is below `(left + n) * row_len <= image.length()`, `out[out_base
   // + j + k]` within `in_range(out_base, row_len, ..)`, `ws[i]` for `i < n`.
   if vertical_sample_ranges_ok(image, out, row_len, out_base, left, n) {
-    let zero = @v128.f32x4_splat(0.0)
+    let zero = @simd.f32x4_splat(0.0)
     // 16 samples (four independent sums) per pass over the weights.
     while j <= row_len - 16 {
       let mut a0 = zero
@@ -56,19 +56,19 @@ fn vertical_sample_row(
       let mut a3 = zero
       for i in 0..<n {
         let base = (left + i) * row_len + j
-        let wt = @v128.f32x4_splat(ws.unsafe_get(i))
-        a0 = @v128.f32x4_add(a0, @v128.f32x4_mul(gather_f32x4(image, base), wt))
-        a1 = @v128.f32x4_add(
+        let wt = @simd.f32x4_splat(ws.unsafe_get(i))
+        a0 = @simd.f32x4_add(a0, @simd.f32x4_mul(gather_f32x4(image, base), wt))
+        a1 = @simd.f32x4_add(
           a1,
-          @v128.f32x4_mul(gather_f32x4(image, base + 4), wt),
+          @simd.f32x4_mul(gather_f32x4(image, base + 4), wt),
         )
-        a2 = @v128.f32x4_add(
+        a2 = @simd.f32x4_add(
           a2,
-          @v128.f32x4_mul(gather_f32x4(image, base + 8), wt),
+          @simd.f32x4_mul(gather_f32x4(image, base + 8), wt),
         )
-        a3 = @v128.f32x4_add(
+        a3 = @simd.f32x4_add(
           a3,
-          @v128.f32x4_mul(gather_f32x4(image, base + 12), wt),
+          @simd.f32x4_mul(gather_f32x4(image, base + 12), wt),
         )
       }
       scatter_f32x4(out, out_base + j, a0)
@@ -81,9 +81,9 @@ fn vertical_sample_row(
       let mut acc = zero
       for i in 0..<n {
         let px = gather_f32x4(image, (left + i) * row_len + j)
-        acc = @v128.f32x4_add(
+        acc = @simd.f32x4_add(
           acc,
-          @v128.f32x4_mul(px, @v128.f32x4_splat(ws.unsafe_get(i))),
+          @simd.f32x4_mul(px, @simd.f32x4_splat(ws.unsafe_get(i))),
         )
       }
       scatter_f32x4(out, out_base + j, acc)
@@ -118,21 +118,21 @@ fn horizontal_sample_sums(
   // scalar code (which clears `t` before reading `image`).
   if !physical_equal(image, t) &&
     horizontal_sums_ranges_ok(image, start, channels, n, t) {
-    let mut acc = @v128.f32x4_splat(0.0)
+    let mut acc = @simd.f32x4_splat(0.0)
     for i in 0..<n {
-      acc = @v128.f32x4_add(
+      acc = @simd.f32x4_add(
         acc,
-        @v128.f32x4_mul(
+        @simd.f32x4_mul(
           gather_f32x4(image, start + i * channels),
-          @v128.f32x4_splat(ws.unsafe_get(i)),
+          @simd.f32x4_splat(ws.unsafe_get(i)),
         ),
       )
     }
-    t[0] = @v128.f32x4_extract_lane(acc, 0)
-    t[1] = @v128.f32x4_extract_lane(acc, 1)
-    t[2] = @v128.f32x4_extract_lane(acc, 2)
+    t[0] = @simd.f32x4_extract_lane(acc, 0)
+    t[1] = @simd.f32x4_extract_lane(acc, 1)
+    t[2] = @simd.f32x4_extract_lane(acc, 2)
     if channels == 4 {
-      t[3] = @v128.f32x4_extract_lane(acc, 3)
+      t[3] = @simd.f32x4_extract_lane(acc, 3)
     }
     // The scalar code clears all of `t`.
     for c in channels..<t.length() {

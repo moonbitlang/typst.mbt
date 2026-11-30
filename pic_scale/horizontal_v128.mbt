@@ -52,9 +52,9 @@ fn horizontal_ranges_ok(
 /// `i16x8` with lanes 0..3 = `a` and lanes 4..7 = `b` (16-bit weights).
 #inline
 fn weights_2x4(a : Int32, b : Int32) -> V128 {
-  @v128.i32x4_replace_lane(
-    @v128.i32x4_replace_lane(
-      @v128.i32x4_splat(((a & 0xffff) | (a << 16)).reinterpret_as_uint()),
+  @simd.i32x4_replace_lane(
+    @simd.i32x4_replace_lane(
+      @simd.i32x4_splat(((a & 0xffff) | (a << 16)).reinterpret_as_uint()),
       ((b & 0xffff) | (b << 16)).reinterpret_as_uint(),
       2,
     ),
@@ -67,10 +67,10 @@ fn weights_2x4(a : Int32, b : Int32) -> V128 {
 /// `vqrdmlahq_s16(acc, expand8_to_14(p), w)` for the low 8 bytes of `p`.
 #inline
 fn rdmlah_u8x8(acc : V128, p : V128, w : V128) -> V128 {
-  @v128.i16x8_add_sat_s(
+  @simd.i16x8_add_sat_s(
     acc,
-    @v128.i16x8_q15mulr_sat_s(
-      expand8_to_14x8(@v128.i16x8_extend_low_i8x16_u(p)),
+    @simd.i16x8_q15mulr_sat_s(
+      expand8_to_14x8(@simd.i16x8_extend_low_i8x16_u(p)),
       w,
     ),
   )
@@ -80,9 +80,9 @@ fn rdmlah_u8x8(acc : V128, p : V128, w : V128) -> V128 {
 /// Adds lanes 4..7 to lanes 0..3 (`vadd_s16(vget_low, vget_high)`).
 #inline
 fn add_slots(acc : V128) -> V128 {
-  @v128.i16x8_add(
+  @simd.i16x8_add(
     acc,
-    @v128.i8x16_shuffle(
+    @simd.i8x16_shuffle(
       acc, acc, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15,
     ),
   )
@@ -92,8 +92,8 @@ fn add_slots(acc : V128) -> V128 {
 /// `vqshrun_n_s16::<6>` of the low lanes, as bytes.
 #inline
 fn pack_q6(acc : V128) -> V128 {
-  let v = @v128.i16x8_shr_s(acc, 6)
-  @v128.i8x16_narrow_i16x8_u(v, v)
+  let v = @simd.i16x8_shr_s(acc, 6)
+  @simd.i8x16_narrow_i16x8_u(v, v)
 }
 
 ///|
@@ -108,7 +108,7 @@ fn rgba_rdm_row(
   guard horizontal_ranges_ok(src, src_offset, dst, dst_offset, fw, 4) else {
     convolve_horizontal_rgba_neon_row_i16(src, src_offset, dst, dst_offset, fw)
   }
-  let init = @v128.i16x8_const(32, 32, 32, 32, 0, 0, 0, 0)
+  let init = @simd.i16x8_const(32, 32, 32, 32, 0, 0, 0, 0)
   let weights = fw.weights
   for x in 0..<fw.bounds_start.length() {
     let start = src_offset + fw.bounds_start.unsafe_get(x) * 4
@@ -122,21 +122,21 @@ fn rgba_rdm_row(
         weights.unsafe_get(w_off + j),
         weights.unsafe_get(w_off + j + 1),
       )
-      acc = rdmlah_u8x8(acc, @v128.v128_load64_zero(src, start + j * 4), w)
+      acc = rdmlah_u8x8(acc, @simd.v128_load64_zero(src, start + j * 4), w)
       j += 2
     }
     acc = add_slots(acc)
     if pairs_end < size {
-      let w = @v128.i16x8_splat(
+      let w = @simd.i16x8_splat(
         weights.unsafe_get(w_off + pairs_end).reinterpret_as_uint().to_uint16(),
       )
       acc = rdmlah_u8x8(
         acc,
-        @v128.v128_load32_zero(src, start + pairs_end * 4),
+        @simd.v128_load32_zero(src, start + pairs_end * 4),
         w,
       )
     }
-    @v128.v128_store32_lane(dst, dst_offset + x * 4, pack_q6(acc), 0)
+    @simd.v128_store32_lane(dst, dst_offset + x * 4, pack_q6(acc), 0)
   }
 }
 
@@ -154,9 +154,9 @@ fn rgb_rdm_row(
       src, src_offset, dst, dst_offset, fw,
     )
   }
-  let init = @v128.i16x8_const(32, 32, 32, 0, 0, 0, 0, 0)
+  let init = @simd.i16x8_const(32, 32, 32, 0, 0, 0, 0, 0)
   // Lanes 3 and 7 get zero weights.
-  let mask = @v128.i16x8_const(
+  let mask = @simd.i16x8_const(
     0xffff, 0xffff, 0xffff, 0, 0xffff, 0xffff, 0xffff, 0,
   )
   let weights = fw.weights
@@ -172,7 +172,7 @@ fn rgb_rdm_row(
     let mut j = 0
     // Tap `j` goes to slot `j % 2`.
     while j <= size - 2 {
-      let w = @v128.v128_and_(
+      let w = @simd.v128_and_(
         weights_2x4(
           weights.unsafe_get(w_off + j),
           weights.unsafe_get(w_off + j + 1),
@@ -180,9 +180,9 @@ fn rgb_rdm_row(
         mask,
       )
       // Bytes 0..2 and 3..5 into lanes 0..2 and 4..6.
-      let p = @v128.i8x16_shuffle(
-        @v128.v128_load64_zero(src, start + j * 3),
-        @v128.i8x16_splat(b'\x00'),
+      let p = @simd.i8x16_shuffle(
+        @simd.v128_load64_zero(src, start + j * 3),
+        @simd.i8x16_splat(b'\x00'),
         0,
         1,
         2,
@@ -204,13 +204,13 @@ fn rgb_rdm_row(
       j += 2
     }
     if j < size {
-      let w = @v128.v128_and_(
+      let w = @simd.v128_and_(
         weights_2x4(weights.unsafe_get(w_off + j), 0),
         mask,
       )
-      let p = @v128.i8x16_shuffle(
-        @v128.v128_load32_zero(src, start + j * 3),
-        @v128.i8x16_splat(b'\x00'),
+      let p = @simd.i8x16_shuffle(
+        @simd.v128_load32_zero(src, start + j * 3),
+        @simd.i8x16_splat(b'\x00'),
         0,
         1,
         2,
@@ -236,15 +236,15 @@ fn rgb_rdm_row(
     // byte, which is written later anyway, but stay exact at the row end).
     dst.unsafe_set(
       d,
-      @v128.i8x16_extract_lane_u(out, 0).reinterpret_as_int().to_byte(),
+      @simd.i8x16_extract_lane_u(out, 0).reinterpret_as_int().to_byte(),
     )
     dst.unsafe_set(
       d + 1,
-      @v128.i8x16_extract_lane_u(out, 1).reinterpret_as_int().to_byte(),
+      @simd.i8x16_extract_lane_u(out, 1).reinterpret_as_int().to_byte(),
     )
     dst.unsafe_set(
       d + 2,
-      @v128.i8x16_extract_lane_u(out, 2).reinterpret_as_int().to_byte(),
+      @simd.i8x16_extract_lane_u(out, 2).reinterpret_as_int().to_byte(),
     )
   }
 }
@@ -261,7 +261,7 @@ fn plane_rdm_row(
   guard horizontal_ranges_ok(src, src_offset, dst, dst_offset, fw, 1) else {
     convolve_horizontal_plane_neon_rdm_row(src, src_offset, dst, dst_offset, fw)
   }
-  let init = @v128.i16x8_const(32, 0, 0, 0, 0, 0, 0, 0)
+  let init = @simd.i16x8_const(32, 0, 0, 0, 0, 0, 0, 0)
   let weights = fw.weights
   for x in 0..<fw.bounds_start.length() {
     let start = src_offset + fw.bounds_start.unsafe_get(x)
@@ -274,46 +274,46 @@ fn plane_rdm_row(
     // of 4 (lanes 0..3).
     while j < blocks_end {
       let count = if j <= blocks_end - 8 { 8 } else { 4 }
-      let w = @v128.i16x8_narrow_i32x4_s(
+      let w = @simd.i16x8_narrow_i32x4_s(
         gather_weights4(weights, w_off + j),
         if count == 8 {
           gather_weights4(weights, w_off + j + 4)
         } else {
-          @v128.i32x4_splat(0)
+          @simd.i32x4_splat(0)
         },
       )
       let p = if count == 8 {
-        @v128.v128_load64_zero(src, start + j)
+        @simd.v128_load64_zero(src, start + j)
       } else {
-        @v128.v128_load32_zero(src, start + j)
+        @simd.v128_load32_zero(src, start + j)
       }
       acc = rdmlah_u8x8(acc, p, w)
       j += count
     }
     // Single taps into lane 0.
     while j < size {
-      let w = @v128.i16x8_replace_lane(
-        @v128.i16x8_splat(0),
+      let w = @simd.i16x8_replace_lane(
+        @simd.i16x8_splat(0),
         weights.unsafe_get(w_off + j).reinterpret_as_uint() & 0xffff,
         0,
       )
       acc = rdmlah_u8x8(
         acc,
-        @v128.v128_load8_lane(src, start + j, @v128.i16x8_splat(0), 0),
+        @simd.v128_load8_lane(src, start + j, @simd.i16x8_splat(0), 0),
         w,
       )
       j += 1
     }
     // `vaddvq_s16`: the lane sum modulo 2^16.
     let mut sum = 0
-    sum += @v128.i16x8_extract_lane_s(acc, 0).reinterpret_as_int()
-    sum += @v128.i16x8_extract_lane_s(acc, 1).reinterpret_as_int()
-    sum += @v128.i16x8_extract_lane_s(acc, 2).reinterpret_as_int()
-    sum += @v128.i16x8_extract_lane_s(acc, 3).reinterpret_as_int()
-    sum += @v128.i16x8_extract_lane_s(acc, 4).reinterpret_as_int()
-    sum += @v128.i16x8_extract_lane_s(acc, 5).reinterpret_as_int()
-    sum += @v128.i16x8_extract_lane_s(acc, 6).reinterpret_as_int()
-    sum += @v128.i16x8_extract_lane_s(acc, 7).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 0).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 1).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 2).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 3).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 4).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 5).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 6).reinterpret_as_int()
+    sum += @simd.i16x8_extract_lane_s(acc, 7).reinterpret_as_int()
     dst.unsafe_set(dst_offset + x, pack_q6_u8(wrap_i16(sum)).to_byte())
   }
 }
@@ -322,18 +322,18 @@ fn plane_rdm_row(
 /// Four consecutive weights as `i32x4`.
 #inline
 fn gather_weights4(w : FixedArray[Int32], i : Int32) -> V128 {
-  let v = @v128.i32x4_splat(w.unsafe_get(i).reinterpret_as_uint())
-  let v = @v128.i32x4_replace_lane(
+  let v = @simd.i32x4_splat(w.unsafe_get(i).reinterpret_as_uint())
+  let v = @simd.i32x4_replace_lane(
     v,
     w.unsafe_get(i + 1).reinterpret_as_uint(),
     1,
   )
-  let v = @v128.i32x4_replace_lane(
+  let v = @simd.i32x4_replace_lane(
     v,
     w.unsafe_get(i + 2).reinterpret_as_uint(),
     2,
   )
-  @v128.i32x4_replace_lane(v, w.unsafe_get(i + 3).reinterpret_as_uint(), 3)
+  @simd.i32x4_replace_lane(v, w.unsafe_get(i + 3).reinterpret_as_uint(), 3)
 }
 
 ///|
@@ -348,7 +348,7 @@ fn q15_row(
   fw : FixedWeights,
   channels : Int32,
 ) -> Unit {
-  let rnd = @v128.i32x4_splat((1 << (PRECISION - 1)).reinterpret_as_uint())
+  let rnd = @simd.i32x4_splat((1 << (PRECISION - 1)).reinterpret_as_uint())
   let weights = fw.weights
   for x in 0..<fw.bounds_start.length() {
     let start = src_offset + fw.bounds_start.unsafe_get(x) * channels
@@ -373,34 +373,34 @@ fn q15_row(
     }
     let mut acc = rnd
     for j in 0..<size {
-      let p = @v128.i32x4_extend_low_i16x8_u(
-        @v128.i16x8_extend_low_i8x16_u(
-          @v128.v128_load32_zero(src, start + j * channels),
+      let p = @simd.i32x4_extend_low_i16x8_u(
+        @simd.i16x8_extend_low_i8x16_u(
+          @simd.v128_load32_zero(src, start + j * channels),
         ),
       )
-      let w = @v128.i32x4_splat(
+      let w = @simd.i32x4_splat(
         weights.unsafe_get(w_off + j).reinterpret_as_uint(),
       )
-      acc = @v128.i32x4_add(acc, @v128.i32x4_mul(p, w))
+      acc = @simd.i32x4_add(acc, @simd.i32x4_mul(p, w))
     }
-    let v = @v128.i32x4_shr_s(acc, PRECISION)
-    let v = @v128.i16x8_narrow_i32x4_s(v, v)
-    let out = @v128.i8x16_narrow_i16x8_u(v, v)
+    let v = @simd.i32x4_shr_s(acc, PRECISION)
+    let v = @simd.i16x8_narrow_i32x4_s(v, v)
+    let out = @simd.i8x16_narrow_i16x8_u(v, v)
     let d = dst_offset + x * channels
     if channels == 4 {
-      @v128.v128_store32_lane(dst, d, out, 0)
+      @simd.v128_store32_lane(dst, d, out, 0)
     } else {
       dst.unsafe_set(
         d,
-        @v128.i8x16_extract_lane_u(out, 0).reinterpret_as_int().to_byte(),
+        @simd.i8x16_extract_lane_u(out, 0).reinterpret_as_int().to_byte(),
       )
       dst.unsafe_set(
         d + 1,
-        @v128.i8x16_extract_lane_u(out, 1).reinterpret_as_int().to_byte(),
+        @simd.i8x16_extract_lane_u(out, 1).reinterpret_as_int().to_byte(),
       )
       dst.unsafe_set(
         d + 2,
-        @v128.i8x16_extract_lane_u(out, 2).reinterpret_as_int().to_byte(),
+        @simd.i8x16_extract_lane_u(out, 2).reinterpret_as_int().to_byte(),
       )
     }
   }
