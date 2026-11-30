@@ -356,7 +356,9 @@ test "decode_jpeg progressive422_15x17" {
   buf.write_bytesview(
     b"\x00\x00\x00\x11\x41\x01\x21\x31\x71\xff\xda\x00\x08\x01\x01\x00",
   )
-  buf.write_bytesview(b"\x01\x3f\x10\x54\x17\x05\x2d\x0b\x84\x78\x73\x83\xff\xd9")
+  buf.write_bytesview(
+    b"\x01\x3f\x10\x54\x17\x05\x2d\x0b\x84\x78\x73\x83\xff\xd9",
+  )
   let data = buf.to_bytes()
   inspect(jpeg_summary(data), content="OK Rgb8 15 17 a65baae51c4bdf6c")
 }
