@@ -16,6 +16,6 @@ preferred_target = "native"
 
 import {
   "moonbitlang/x@0.5.9",
-  "moonbitlang/pdflite@0.4.2",
-  "moonbitlang/async@0.22.10",
+  "moonbitlang/pdflite@0.4.4",
+  "moonbitlang/async@0.22.11",
 }
