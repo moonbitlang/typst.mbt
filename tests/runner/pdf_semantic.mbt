@@ -759,7 +759,7 @@ fn pdf_extract_impl(bytes : Bytes) -> String raise {
         let data = Buffer()
         for p in parts {
           if r.stream_data(p) is Some(d) {
-            data.write_bytes(d)
+            data.write_bytesview(d)
             data.write_byte(b'\n')
           }
         }

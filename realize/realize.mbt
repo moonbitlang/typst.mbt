@@ -982,18 +982,18 @@ fn finish_grouping(
     let before = @hashset.HashSet([])
     for k = start - 1; k >= 0; k = k - 1 {
       guard to_tag(s.sink[k]) is Some(tag) else { break }
-      before.add(tag.location())
+      before.insert(tag.location())
     }
     let within = @hashset.HashSet([])
     for k in start..<end {
       if to_tag(s.sink[k]) is Some(tag) {
-        within.add(tag.location())
+        within.insert(tag.location())
       }
     }
     let after = @hashset.HashSet([])
     for k in end..<s.sink.length() {
       guard to_tag(s.sink[k]) is Some(tag) else { break }
-      after.add(tag.location())
+      after.insert(tag.location())
     }
 
     // Include all tags at the start that are closed within or after.
@@ -1486,7 +1486,7 @@ fn find_regex_match_in_str(text : String, styles : StyleChain) -> RegexMatch? {
         Recipe(recipe) => recipe
         Property(_) => continue
         Revocation(index) => {
-          revoked.add(index)
+          revoked.insert(index)
           continue
         }
       }

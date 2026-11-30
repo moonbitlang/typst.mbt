@@ -162,7 +162,7 @@ fn migrate_unterminated_tags(
   for i in start..<mid {
     if @library.TagElem::of(children[base + i].0) is Some(elem) &&
       elem.tag() is End(loc, _, _) {
-      excluded.add(loc)
+      excluded.insert(loc)
     }
   }
 

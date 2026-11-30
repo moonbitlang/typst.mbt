@@ -45,10 +45,10 @@ pub fn HtmlIntrospector::link_targets(
 ) -> @hashset.HashSet[@library.Location] {
   let set = @hashset.HashSet([])
   for loc in @library.LinkElem::find_destinations(self) {
-    set.add(loc)
+    set.insert(loc)
   }
   for loc in self.frame_link_targets {
-    set.add(loc)
+    set.insert(loc)
   }
   set
 }
@@ -327,7 +327,7 @@ fn HtmlIntrospectorBuilder::discover_frame(
       }
       Link(dest, _) =>
         if dest is Location(loc) {
-          self.frame_link_targets.add(loc)
+          self.frame_link_targets.insert(loc)
         }
       Text(_) | Shape(_, _) | Image(_, _, _) => ()
     }

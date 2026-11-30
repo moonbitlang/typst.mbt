@@ -76,7 +76,7 @@ pub fn crc32(parts : Array[BytesView]) -> UInt32 {
 /// Writes a PNG chunk (length, type, data, CRC).
 fn write_chunk(w : Buffer, name : Bytes, data : BytesView) -> Unit {
   write_u32_be(w, data.length().reinterpret_as_uint())
-  w.write_bytes(name)
+  w.write_bytesview(name)
   w.write_bytesview(data)
   write_u32_be(w, crc32([name[:], data]))
 }
@@ -110,7 +110,7 @@ fn write_png(
   zlib_encoded : Bytes,
 ) -> Bytes {
   let w = Buffer()
-  w.write_bytes(png_signature)
+  w.write_bytesview(png_signature)
 
   // Encode the IHDR chunk
   let ihdr = FixedArray::make(13, b'\x00')

@@ -371,7 +371,7 @@ fn recursively_mark_no_prototype(
   no_prototype : Set[ContextId],
 ) -> Unit {
   let first_time = !no_prototype.contains(context_id)
-  no_prototype.add(context_id)
+  no_prototype.insert(context_id)
   if !first_time {
     return
   }

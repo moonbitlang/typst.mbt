@@ -488,7 +488,7 @@ fn math_arg(p : Parser, seen : @hashset.HashSet[String]) -> Unit {
     let text = p.current_text()
     p.eat()
     p.convert_and_eat(Colon)
-    if !seen.add_and_check(text) {
+    if !seen.insert_and_check(text) {
       p.nodes[m].convert_to_error("duplicate argument: \{text}")
     }
   }
@@ -1070,7 +1070,7 @@ fn array_or_dict_item(p : Parser, state : GroupState) -> Unit {
       Str => Some(unescape_str_literal(node.leaf_text()))
       _ => None
     }
-    if key is Some(key) && !state.seen.add_and_check(key) {
+    if key is Some(key) && !state.seen.insert_and_check(key) {
       node.convert_to_error("duplicate key: \{key}")
     }
     p.wrap(m, pair_kind)
@@ -1143,7 +1143,7 @@ fn arg(p : Parser, seen : @hashset.HashSet[String]) -> Unit {
     if was_at_expr {
       if p.nodes[m].kind() != Ident {
         p.nodes[m].expected("identifier")
-      } else if !seen.add_and_check(text) {
+      } else if !seen.insert_and_check(text) {
         p.nodes[m].convert_to_error("duplicate argument: \{text}")
       }
     }
@@ -1329,7 +1329,7 @@ fn pattern_leaf(
   if !reassignment {
     let node = p.nodes[m]
     if node.kind() == Ident {
-      if !seen.add_and_check(text) {
+      if !seen.insert_and_check(text) {
         node.convert_to_error("duplicate \{dupe.unwrap_or("binding")}: \{text}")
       }
     } else {

@@ -638,7 +638,7 @@ fn populate_xref_impl_inner(
     // circular xref PREV chain detected
     return None
   }
-  visited.add(pos)
+  visited.insert(pos)
   if visited.length() > MAX_XREF_CHAIN_DEPTH {
     // xref PREV chain exceeds maximum depth
     return None

@@ -938,7 +938,7 @@ pub fn[P] ElementIntrospector::query(
       for sel in selectors {
         for elem in self.query(sel) {
           let idx = self.elem_index(elem)
-          if indices.add_and_check(idx) {
+          if indices.insert_and_check(idx) {
             sorted.push(idx)
           }
         }
@@ -1383,7 +1383,7 @@ pub fn[P] ElementIntrospectorBuilder::discover_tag(
     Start(elem, flags) =>
       if flags.introspectable {
         let loc = elem.location().unwrap()
-        if self.seen.add_and_check(loc) {
+        if self.seen.insert_and_check(loc) {
           self.sink.push(Start(elem, position))
         }
       }
@@ -1410,7 +1410,7 @@ pub fn[P, Q] ElementIntrospectorBuilder::discover_elements(
   for i, pair in elements.elems {
     let (elem, q) = pair
     let loc = elem.location().unwrap()
-    if self.seen.add_and_check(loc) {
+    if self.seen.insert_and_check(loc) {
       let range = elements.locations.get(loc).unwrap()
       let position = map_position(q)
       self.sink.push(Start(elem, position))

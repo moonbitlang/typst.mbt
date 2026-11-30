@@ -238,7 +238,7 @@ pub fn deduplicate(
   diags : Array[@library.SourceDiagnostic],
 ) -> Array[@library.SourceDiagnostic] {
   let unique : @hashset.HashSet[(@syntax.DiagSpan, String)] = @hashset.HashSet([])
-  diags.filter(diag => unique.add_and_check((diag.span, diag.message)))
+  diags.filter(diag => unique.insert_and_check((diag.span, diag.message)))
 }
 
 ///|

@@ -34,7 +34,7 @@ fn OcgState::from_catalog(catalog : @hayro_syntax.Dict) -> OcgState {
     (oc_properties.get("OCGs") : @hayro_syntax.PdfArray?) is Some(ocgs) {
     for item in ocgs.raw_iter() {
       if item.as_obj_ref() is Some(ref_) {
-        inactive.add(ref_.to_id())
+        inactive.insert(ref_.to_id())
       }
     }
   }
@@ -46,7 +46,7 @@ fn OcgState::from_catalog(catalog : @hayro_syntax.Dict) -> OcgState {
           if insert_active {
             inactive.remove(id)
           } else {
-            inactive.add(id)
+            inactive.insert(id)
           }
         }
       }
