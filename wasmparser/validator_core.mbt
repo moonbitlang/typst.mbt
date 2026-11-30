@@ -242,7 +242,7 @@ fn ModuleState::add_element_segment(
       let iter = reader.into_iter()
       while iter.next_with_offset() is Some((offset, f)) {
         self.module_.get_func_type(f, types, offset) |> ignore
-        self.module_.function_references.add(f)
+        self.module_.function_references.insert(f)
       }
     }
     Expressions(ty, reader) => {
@@ -397,7 +397,7 @@ fn VisitConstOperator::insert_ref_func(
   if self.order == Data {
     self.uninserted_funcref = true
   } else {
-    self.resources.module_.function_references.add(index)
+    self.resources.module_.function_references.insert(index)
   }
 }
 
@@ -893,7 +893,7 @@ fn Module::export_to_entity_type(
   match export_.kind {
     Func => {
       check("function", export_.index, self.functions.length())
-      self.function_references.add(export_.index)
+      self.function_references.insert(export_.index)
       Func(self.types[self.functions[index].reinterpret_as_int()])
     }
     Table => {

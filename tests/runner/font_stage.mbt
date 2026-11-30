@@ -413,7 +413,7 @@ fn font_dump_cmap(out : StringBuilder, face : @otf.Face) -> Unit {
     let text = StringBuilder()
     for cp in cps {
       text.write_string("\{cp}:\{gid_opt(subtable.glyph_index(cp))};")
-      all.add(cp)
+      all.insert(cp)
     }
     out.write_string(
       "cmap \{i} \{font_platform(subtable.platform_id)} \{subtable.encoding_id} format \{cmap_format_number(subtable.format)} unicode \{subtable.is_unicode()} count \{cps.length()} fnv \{hex16(fnv(text.to_string()))}\n",

@@ -15,7 +15,7 @@
 /// `div_255` on `u16` lanes.
 #inline
 fn div_255x8(v : V128) -> V128 {
-  @v128.i16x8_shr_u(@v128.i16x8_add(v, @v128.i16x8_splat(255)), 8)
+  @simd.i16x8_shr_u(@simd.i16x8_add(v, @simd.i16x8_splat(255)), 8)
 }
 
 ///|
@@ -23,25 +23,25 @@ fn div_255x8(v : V128) -> V128 {
 /// its pixel's four bytes.
 #inline
 fn masks_4px(alpha_buf : Array[Byte], i : Int32) -> V128 {
-  let m = @v128.i32x4_splat(
+  let m = @simd.i32x4_splat(
     alpha_buf.unsafe_get(i).to_int().reinterpret_as_uint(),
   )
-  let m = @v128.i32x4_replace_lane(
+  let m = @simd.i32x4_replace_lane(
     m,
     alpha_buf.unsafe_get(i + 1).to_int().reinterpret_as_uint(),
     1,
   )
-  let m = @v128.i32x4_replace_lane(
+  let m = @simd.i32x4_replace_lane(
     m,
     alpha_buf.unsafe_get(i + 2).to_int().reinterpret_as_uint(),
     2,
   )
-  let m = @v128.i32x4_replace_lane(
+  let m = @simd.i32x4_replace_lane(
     m,
     alpha_buf.unsafe_get(i + 3).to_int().reinterpret_as_uint(),
     3,
   )
-  @v128.i32x4_mul(m, @v128.i32x4_splat(0x01010101))
+  @simd.i32x4_mul(m, @simd.i32x4_splat(0x01010101))
 }
 
 ///|
@@ -49,18 +49,18 @@ fn masks_4px(alpha_buf : Array[Byte], i : Int32) -> V128 {
 /// (`alpha_fill`), `bg`/`src`/`src_a`/`m` as bytes.
 #inline
 fn composite_masked_4px(bg : V128, src : V128, src_a : V128, m : V128) -> V128 {
-  @v128.i8x16_narrow_i16x8_u(
+  @simd.i8x16_narrow_i16x8_u(
     composite_masked_u16(
-      @v128.i16x8_extend_low_i8x16_u(bg),
-      @v128.i16x8_extend_low_i8x16_u(src),
-      @v128.i16x8_extend_low_i8x16_u(src_a),
-      @v128.i16x8_extend_low_i8x16_u(m),
+      @simd.i16x8_extend_low_i8x16_u(bg),
+      @simd.i16x8_extend_low_i8x16_u(src),
+      @simd.i16x8_extend_low_i8x16_u(src_a),
+      @simd.i16x8_extend_low_i8x16_u(m),
     ),
     composite_masked_u16(
-      @v128.i16x8_extend_high_i8x16_u(bg),
-      @v128.i16x8_extend_high_i8x16_u(src),
-      @v128.i16x8_extend_high_i8x16_u(src_a),
-      @v128.i16x8_extend_high_i8x16_u(m),
+      @simd.i16x8_extend_high_i8x16_u(bg),
+      @simd.i16x8_extend_high_i8x16_u(src),
+      @simd.i16x8_extend_high_i8x16_u(src_a),
+      @simd.i16x8_extend_high_i8x16_u(m),
     ),
   )
 }
@@ -69,11 +69,11 @@ fn composite_masked_4px(bg : V128, src : V128, src_a : V128, m : V128) -> V128 {
 /// [composite_masked_4px] on `u16` lanes.
 #inline
 fn composite_masked_u16(bg : V128, src : V128, a : V128, m : V128) -> V128 {
-  let inv = @v128.i16x8_sub(
-    @v128.i16x8_splat(255),
-    div_255x8(@v128.i16x8_mul(a, m)),
+  let inv = @simd.i16x8_sub(
+    @simd.i16x8_splat(255),
+    div_255x8(@simd.i16x8_mul(a, m)),
   )
-  div_255x8(@v128.i16x8_add(@v128.i16x8_mul(bg, inv), @v128.i16x8_mul(src, m)))
+  div_255x8(@simd.i16x8_add(@simd.i16x8_mul(bg, inv), @simd.i16x8_mul(src, m)))
 }
 
 ///|
@@ -81,27 +81,27 @@ fn composite_masked_u16(bg : V128, src : V128, a : V128, m : V128) -> V128 {
 /// (`fill`).
 #inline
 fn composite_over_4px(bg : V128, src : V128, src_a : V128) -> V128 {
-  let c255 = @v128.i16x8_splat(255)
+  let c255 = @simd.i16x8_splat(255)
   let lo = div_255x8(
-    @v128.i16x8_mul(
-      @v128.i16x8_extend_low_i8x16_u(bg),
-      @v128.i16x8_sub(c255, @v128.i16x8_extend_low_i8x16_u(src_a)),
+    @simd.i16x8_mul(
+      @simd.i16x8_extend_low_i8x16_u(bg),
+      @simd.i16x8_sub(c255, @simd.i16x8_extend_low_i8x16_u(src_a)),
     ),
   )
   let hi = div_255x8(
-    @v128.i16x8_mul(
-      @v128.i16x8_extend_high_i8x16_u(bg),
-      @v128.i16x8_sub(c255, @v128.i16x8_extend_high_i8x16_u(src_a)),
+    @simd.i16x8_mul(
+      @simd.i16x8_extend_high_i8x16_u(bg),
+      @simd.i16x8_sub(c255, @simd.i16x8_extend_high_i8x16_u(src_a)),
     ),
   )
-  @v128.i8x16_add(@v128.i8x16_narrow_i16x8_u(lo, hi), src)
+  @simd.i8x16_add(@simd.i8x16_narrow_i16x8_u(lo, hi), src)
 }
 
 ///|
 /// The alpha byte of each of the 4 pixels, replicated over its pixel.
 #inline
 fn alphas_4px(src : V128) -> V128 {
-  @v128.i8x16_shuffle(
+  @simd.i8x16_shuffle(
     src, src, 3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15,
   )
 }
@@ -124,7 +124,7 @@ fn alpha_composite_solid(
     masks_ok(alpha_buf, alphas, n) else {
     alpha_composite_solid_scalar(dest, start, len, src, alpha_buf, alphas)
   }
-  let color = @v128.i32x4_splat(
+  let color = @simd.i32x4_splat(
     ((src[0] & 0xFF) |
     ((src[1] & 0xFF) << 8) |
     ((src[2] & 0xFF) << 16) |
@@ -135,9 +135,9 @@ fn alpha_composite_solid(
   match alphas {
     Some(alpha_off) =>
       while i < n {
-        let bg = @v128.v128_load(dest, start + i)
+        let bg = @simd.v128_load(dest, start + i)
         let m = masks_4px(alpha_buf, alpha_off + i / 4)
-        @v128.v128_store(
+        @simd.v128_store(
           dest,
           start + i,
           composite_masked_4px(bg, color, src_a, m),
@@ -146,8 +146,8 @@ fn alpha_composite_solid(
       }
     None =>
       while i < n {
-        let bg = @v128.v128_load(dest, start + i)
-        @v128.v128_store(dest, start + i, composite_over_4px(bg, color, src_a))
+        let bg = @simd.v128_load(dest, start + i)
+        @simd.v128_store(dest, start + i, composite_over_4px(bg, color, src_a))
         i += 16
       }
   }
@@ -178,10 +178,10 @@ fn alpha_composite_buffer(
   match alphas {
     Some(alpha_off) =>
       while i < n {
-        let bg = @v128.v128_load(dest, start + i)
-        let s = @v128.v128_load(src, src_start + i)
+        let bg = @simd.v128_load(dest, start + i)
+        let s = @simd.v128_load(src, src_start + i)
         let m = masks_4px(alpha_buf, alpha_off + i / 4)
-        @v128.v128_store(
+        @simd.v128_store(
           dest,
           start + i,
           composite_masked_4px(bg, s, alphas_4px(s), m),
@@ -190,9 +190,9 @@ fn alpha_composite_buffer(
       }
     None =>
       while i < n {
-        let bg = @v128.v128_load(dest, start + i)
-        let s = @v128.v128_load(src, src_start + i)
-        @v128.v128_store(
+        let bg = @simd.v128_load(dest, start + i)
+        let s = @simd.v128_load(src, src_start + i)
+        @simd.v128_store(
           dest,
           start + i,
           composite_over_4px(bg, s, alphas_4px(s)),
@@ -218,11 +218,11 @@ fn pack_region(scratch : FixedArray[Byte], region : Region) -> Unit {
   let r2 = r1 + region.stride
   let r3 = r2 + region.stride
   for x in 0..<w {
-    let col = @v128.v128_load(scratch, x * TILE_HEIGHT_COMPONENTS)
-    @v128.v128_store32_lane(buf, r0 + x * 4, col, 0)
-    @v128.v128_store32_lane(buf, r1 + x * 4, col, 1)
-    @v128.v128_store32_lane(buf, r2 + x * 4, col, 2)
-    @v128.v128_store32_lane(buf, r3 + x * 4, col, 3)
+    let col = @simd.v128_load(scratch, x * TILE_HEIGHT_COMPONENTS)
+    @simd.v128_store32_lane(buf, r0 + x * 4, col, 0)
+    @simd.v128_store32_lane(buf, r1 + x * 4, col, 1)
+    @simd.v128_store32_lane(buf, r2 + x * 4, col, 2)
+    @simd.v128_store32_lane(buf, r3 + x * 4, col, 3)
   }
 }
 

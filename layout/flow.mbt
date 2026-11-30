@@ -386,10 +386,10 @@ fn Work::extend_skips(self : Work, skips : Array[@library.Location]) -> Unit {
   if !skips.is_empty() {
     let set = @hashset.HashSet([])
     for loc in self.skips {
-      set.add(loc)
+      set.insert(loc)
     }
     for loc in skips {
-      set.add(loc)
+      set.insert(loc)
     }
     self.skips = set
   }

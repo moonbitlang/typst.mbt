@@ -402,14 +402,14 @@ fn compute_hash_rev56(
     let k1 = {
       let single = Buffer()
       single.write_bytesview(password)
-      single.write_bytes(k)
+      single.write_bytesview(k)
       if user_string is Some(user_string) {
         single.write_bytesview(user_string)
       }
       let single = single.contents()
       let repeated = Buffer(capacity=single.length() * 64)
       for _ in 0..<64 {
-        repeated.write_bytes(single)
+        repeated.write_bytesview(single)
       }
       repeated.contents()
     }
@@ -492,23 +492,23 @@ fn decryption_key_rev1234(
 
   // b) Initialise the MD5 hash function and pass the
   // result of step a) as input to this function.
-  md5_input.write_bytes(padded_password.contents())
+  md5_input.write_bytesview(padded_password.contents())
 
   // c) Pass the value of the encryption dictionary's O entry
   // to the MD5 hash function.
-  md5_input.write_bytes(owner_string.as_bytes())
+  md5_input.write_bytesview(owner_string.as_bytes())
 
   // d) Convert the integer value of the P entry to a 32-bit unsigned
   // binary number and pass these bytes to the MD5 hash function, low-order byte first.
   md5_input.write_uint_le(permissions)
 
   // e) Pass the first element of the file's file identifier array to the MD5 hash function.
-  md5_input.write_bytes(id)
+  md5_input.write_bytesview(id)
 
   // f) (Security handlers of revision 4 or greater) If document metadata
   // is not being encrypted, pass 4 bytes with the value 0xFFFFFFFF to the MD5 hash function.
   if !encrypt_metadata && revision >= 4 {
-    md5_input.write_bytes(b"\xff\xff\xff\xff")
+    md5_input.write_bytesview(b"\xff\xff\xff\xff")
   }
 
   // g) Finish the hash.
@@ -580,11 +580,11 @@ fn user_password_rev34(decryption_key : Bytes, id : Bytes) -> Bytes {
   let rc = Rc4::new(decryption_key[:])
   let input = Buffer()
   // b) Initialise the MD5 hash function and pass the 32-byte padding string.
-  input.write_bytes(password_padding)
+  input.write_bytesview(password_padding)
 
   // c) Pass the first element of the file's file identifier array to the hash function
   // and finish the hash.
-  input.write_bytes(id)
+  input.write_bytesview(id)
   let hash = md5_calculate(input.contents()[:])
 
   // d) Encrypt the 16-byte result of the hash, using an RC4 encryption function with

@@ -135,7 +135,7 @@ fn coll_key(s : String) -> (Bytes, Bytes, Bytes) {
     }
     if e.first is Some(first) {
       if prev == Some(first) {
-        p.write_bytes(e.rest)
+        p.write_bytesview(e.rest)
       } else {
         if prev is Some(pl) {
           if first < pl {
@@ -147,12 +147,12 @@ fn coll_key(s : String) -> (Bytes, Bytes, Bytes) {
           }
         }
         p.write_byte(first.to_byte())
-        p.write_bytes(e.rest)
+        p.write_bytesview(e.rest)
       }
       prev = e.end
     }
-    sec.write_bytes(e.sec)
-    ter.write_bytes(e.ter)
+    sec.write_bytesview(e.sec)
+    ter.write_bytesview(e.ter)
   }
   (p.to_bytes(), sec.to_bytes(), ter.to_bytes())
 }

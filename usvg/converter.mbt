@@ -341,7 +341,7 @@ fn convert_doc(svg_doc : Document, opt : Options) -> Tree raise UsvgError {
         | EId::RadialGradient
         | EId::Image) {
         if !node.element_id().is_empty() {
-          cache.all_ids.add(node.element_id())
+          cache.all_ids.insert(node.element_id())
         }
       }
     }

@@ -991,7 +991,7 @@ fn process_chunk(
         Some(pos) if !positions.contains(pos) => pos
         _ => continue
       }
-      positions.add(idx)
+      positions.insert(idx)
       let prev_cluster_len = glyphs[idx].cluster_len
       if prev_cluster_len < new_glyph.cluster_len {
         // If the new font represents the same cluster with fewer glyphs

@@ -47,10 +47,10 @@ pub fn BundleIntrospector::link_targets(
       continue
     }
     match map.get(path) {
-      Some(set) => set.add(target)
+      Some(set) => set.insert(target)
       None => {
         let set = @hashset.HashSet([])
-        set.add(target)
+        set.insert(target)
         map[path] = set
       }
     }

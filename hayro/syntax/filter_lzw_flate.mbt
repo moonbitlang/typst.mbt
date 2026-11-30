@@ -148,7 +148,7 @@ fn lzw_decode_impl(data : BytesView, early_change : Bool) -> Bytes? {
       if new < table.size() {
         guard table.get(new) is Some(entry) else { return None }
         let first_byte = entry[0]
-        decoded.write_bytes(entry)
+        decoded.write_bytesview(entry)
         if prev is Some(prev_code) {
           table.register(prev_code, first_byte) |> ignore
         }
@@ -158,7 +158,7 @@ fn lzw_decode_impl(data : BytesView, early_change : Bool) -> Bytes? {
         guard table.register(prev_code, first_byte) is Some(new_entry) else {
           return None
         }
-        decoded.write_bytes(new_entry)
+        decoded.write_bytesview(new_entry)
       } else {
         // LZW decode error: code not found and prev is None
         return None

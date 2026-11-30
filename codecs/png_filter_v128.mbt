@@ -48,39 +48,39 @@ fn filter_row_cost(
   // `output[i + 1..i + 17]` is in bounds since `output.length() > len`.
   let mut i = first
   let filter = if filter >= 1 && filter <= 4 { filter } else { 0 }
-  let zero = @v128.i32x4_splat(0)
+  let zero = @simd.i32x4_splat(0)
   let mut acc = zero
   let mut blocks = 0
   while i <= len - 16 {
-    let x = @v128.v128_load(current, i)
+    let x = @simd.v128_load(current, i)
     let v = match filter {
-      1 => @v128.i8x16_sub(x, @v128.v128_load(current, i - bpp))
-      2 => @v128.i8x16_sub(x, @v128.v128_load(previous, i))
+      1 => @simd.i8x16_sub(x, @simd.v128_load(current, i - bpp))
+      2 => @simd.i8x16_sub(x, @simd.v128_load(previous, i))
       3 => {
-        let a = @v128.v128_load(current, i - bpp)
-        let b = @v128.v128_load(previous, i)
+        let a = @simd.v128_load(current, i - bpp)
+        let b = @simd.v128_load(previous, i)
         // floor((a + b) / 2) = avgr(a, b) - ((a ^ b) & 1)
-        let avg = @v128.i8x16_sub(
-          @v128.i8x16_avgr_u(a, b),
-          @v128.v128_and_(@v128.v128_xor(a, b), @v128.i8x16_splat(1)),
+        let avg = @simd.i8x16_sub(
+          @simd.i8x16_avgr_u(a, b),
+          @simd.v128_and_(@simd.v128_xor(a, b), @simd.i8x16_splat(1)),
         )
-        @v128.i8x16_sub(x, avg)
+        @simd.i8x16_sub(x, avg)
       }
       4 =>
-        @v128.i8x16_sub(
+        @simd.i8x16_sub(
           x,
           paeth16(
-            @v128.v128_load(current, i - bpp),
-            @v128.v128_load(previous, i),
-            @v128.v128_load(previous, i - bpp),
+            @simd.v128_load(current, i - bpp),
+            @simd.v128_load(previous, i),
+            @simd.v128_load(previous, i - bpp),
           ),
         )
       _ => x
     }
-    @v128.v128_store(output, i + 1, v)
+    @simd.v128_store(output, i + 1, v)
     // |v as i8| as u8 (0x80 counts 128), summed pairwise into u32 lanes.
-    let cost = @v128.i16x8_extadd_pairwise_i8x16_u(@v128.i8x16_abs(v))
-    acc = @v128.i32x4_add(acc, @v128.i32x4_extadd_pairwise_i16x8_u(cost))
+    let cost = @simd.i16x8_extadd_pairwise_i8x16_u(@simd.i8x16_abs(v))
+    acc = @simd.i32x4_add(acc, @simd.i32x4_extadd_pairwise_i16x8_u(cost))
     i += 16
     blocks += 1
     if (blocks & 3) == 0 {
@@ -117,32 +117,32 @@ fn filter_ranges_ok(
 /// The Paeth predictor of 16 bytes (upstream `filter_paeth_fpnge`).
 #inline
 fn paeth16(a : V128, b : V128, c : V128) -> V128 {
-  let pa = @v128.i8x16_sub(@v128.i8x16_max_u(b, c), @v128.i8x16_min_u(c, b))
-  let pb = @v128.i8x16_sub(@v128.i8x16_max_u(a, c), @v128.i8x16_min_u(c, a))
+  let pa = @simd.i8x16_sub(@simd.i8x16_max_u(b, c), @simd.i8x16_min_u(c, b))
+  let pb = @simd.i8x16_sub(@simd.i8x16_max_u(a, c), @simd.i8x16_min_u(c, a))
   // (a < c) == (c < b)
-  let same = @v128.v128_not(
-    @v128.v128_xor(@v128.i8x16_lt_u(a, c), @v128.i8x16_lt_u(c, b)),
+  let same = @simd.v128_not(
+    @simd.v128_xor(@simd.i8x16_lt_u(a, c), @simd.i8x16_lt_u(c, b)),
   )
-  let pc = @v128.v128_bitselect(
-    @v128.i8x16_sub(@v128.i8x16_max_u(pa, pb), @v128.i8x16_min_u(pa, pb)),
-    @v128.i8x16_splat(b'\xff'),
+  let pc = @simd.v128_bitselect(
+    @simd.i8x16_sub(@simd.i8x16_max_u(pa, pb), @simd.i8x16_min_u(pa, pb)),
+    @simd.i8x16_splat(b'\xff'),
     same,
   )
-  let use_a = @v128.v128_and_(
-    @v128.i8x16_le_u(pa, pb),
-    @v128.i8x16_le_u(pa, pc),
+  let use_a = @simd.v128_and_(
+    @simd.i8x16_le_u(pa, pb),
+    @simd.i8x16_le_u(pa, pc),
   )
-  let use_b = @v128.i8x16_le_u(pb, pc)
-  @v128.v128_bitselect(a, @v128.v128_bitselect(b, c, use_b), use_a)
+  let use_b = @simd.i8x16_le_u(pb, pc)
+  @simd.v128_bitselect(a, @simd.v128_bitselect(b, c, use_b), use_a)
 }
 
 ///|
 #inline
 fn hsum_i32x4_to_int64(v : V128) -> Int64 {
-  @v128.i32x4_extract_lane(v, 0).to_uint64().reinterpret_as_int64() +
-  @v128.i32x4_extract_lane(v, 1).to_uint64().reinterpret_as_int64() +
-  @v128.i32x4_extract_lane(v, 2).to_uint64().reinterpret_as_int64() +
-  @v128.i32x4_extract_lane(v, 3).to_uint64().reinterpret_as_int64()
+  @simd.i32x4_extract_lane(v, 0).to_uint64().reinterpret_as_int64() +
+  @simd.i32x4_extract_lane(v, 1).to_uint64().reinterpret_as_int64() +
+  @simd.i32x4_extract_lane(v, 2).to_uint64().reinterpret_as_int64() +
+  @simd.i32x4_extract_lane(v, 3).to_uint64().reinterpret_as_int64()
 }
 
 ///|

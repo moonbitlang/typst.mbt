@@ -418,7 +418,7 @@ fn gen_result(node : SvgNode, results : FilterResults) -> String {
   match s {
     Some(s) => {
       // Remember predefined result.
-      results.names.add(s)
+      results.names.insert(s)
       results.idx += 1
       s
     }

@@ -168,8 +168,8 @@ pub fn BytesValue::concat(self : BytesValue, other : BytesValue) -> BytesValue {
     other
   } else {
     let buf = Buffer(capacity=self.len() + other.len())
-    buf.write_bytes(self.0)
-    buf.write_bytes(other.0)
+    buf.write_bytesview(self.0)
+    buf.write_bytesview(other.0)
     BytesValue(buf.to_bytes())
   }
 }

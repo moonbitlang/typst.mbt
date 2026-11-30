@@ -62,12 +62,12 @@ fn write_value(buf : Buffer, value : @serde.Data) -> Unit {
     Str(s) => {
       let bytes = @utf8.encode(s)
       write_title(buf, 3, bytes.length().to_uint64())
-      buf.write_bytes(bytes)
+      buf.write_bytesview(bytes)
     }
     // `serialize_bytes`.
     Bytes(bytes) => {
       write_title(buf, 2, bytes.length().to_uint64())
-      buf.write_bytes(bytes)
+      buf.write_bytesview(bytes)
     }
     // `serialize_seq(Some(len))`.
     Seq(items) => {

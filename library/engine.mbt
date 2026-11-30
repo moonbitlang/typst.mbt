@@ -388,7 +388,7 @@ pub fn Sink::extend_from_kept(self : Sink, kept : Sink) -> Unit {
     self.delayed.push(error.clone())
   }
   for warning in kept.warnings {
-    if self.warnings_set.add_and_check((warning.span, warning.message)) {
+    if self.warnings_set.insert_and_check((warning.span, warning.message)) {
       self.warnings.push(warning.clone())
     }
   }
@@ -459,7 +459,7 @@ pub fn Sink::delayed_errors(
 ///|
 /// Add a warning (deduplicated by span and message).
 pub fn Sink::warn(self : Sink, warning : SourceDiagnostic) -> Unit {
-  if self.warnings_set.add_and_check((warning.span, warning.message)) {
+  if self.warnings_set.insert_and_check((warning.span, warning.message)) {
     self.warnings.push(warning)
   }
 }

@@ -196,7 +196,7 @@ pub fn ascii_85_decode(data : BytesView) -> Bytes? {
       }
       b'z' => {
         guard flush_group() is Some(_) else { return None }
-        decoded.write_bytes(b"\x00\x00\x00\x00")
+        decoded.write_bytesview(b"\x00\x00\x00\x00")
       }
       b'~' => {
         // Technically requires a '>', but there is a PDF where it isn't
