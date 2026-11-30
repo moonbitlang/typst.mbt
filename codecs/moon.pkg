@@ -1,7 +1,7 @@
 import {
-  "moonbit-community/flate",
-  "moonbit-community/flate/zlib",
-  "moonbit-community/flate/gzip",
+  "moonbitlang/core/compress/flate",
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/compress/gzip",
   "moonbitlang/core/cmp",
   "moonbitlang/core/math",
   "moonbitlang/core/simd",
@@ -26,7 +26,12 @@ import {
 warnings = "-alert_experimental-unused_package"
 
 options(
-  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  "allow-experimental-packages": [
+    "moonbitlang/core/compress/flate",
+    "moonbitlang/core/compress/zlib",
+    "moonbitlang/core/compress/gzip",
+    "moonbitlang/core/simd",
+  ],
   targets: {
     "imageops_libm_native.mbt": [ "native" ],
     "imageops_libm_other.mbt": [ "not", "native" ],
