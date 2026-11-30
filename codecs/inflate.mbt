@@ -1,5 +1,5 @@
-// DEFLATE decompression with zlib (RFC 1950) and gzip (RFC 1952) framing, on
-// top of `moonbit-community/flate`, where upstream only observes the
+// DEFLATE decompression with zlib (RFC 1950) and gzip (RFC 1952) framing,
+// using `moonbitlang/core/compress` where upstream only observes the
 // decompressed bytes: `flate2`'s `GzDecoder` (SVGZ files) and `read_to_end`
 // (hayro-syntax); decompression is deterministic, so any conforming inflater
 // yields the same bytes. The PNG decoder does not go through here: which
@@ -28,7 +28,7 @@ pub fn zlib_decompress(
   verify_checksum~ : Bool = true,
 ) -> Bytes raise InflateError {
   if verify_checksum {
-    @zlib.decompress(data.to_owned()) catch {
+    @zlib.decompress(data) catch {
       @zlib.ZlibError(_, msg) => raise InflateError(msg)
     }
   } else {
@@ -40,9 +40,10 @@ pub fn zlib_decompress(
     if (cmf & 0x0F) != 8 || (cmf * 256 + flg) % 31 != 0 || (flg & 0x20) != 0 {
       raise InflateError("invalid zlib header")
     }
-    @flate.inflate_all(data[2:].to_owned()) catch {
+    let decoded = @flate.inflate_prefix(data[2:]) catch {
       @flate.InflateError(_, msg) => raise InflateError(msg)
     }
+    decoded.data
   }
 }
 
@@ -67,19 +68,19 @@ pub fn inflate_read_to_end(
     }
     input = data[2:]
   }
-  let inflater = @flate.Inflater::Inflater()
+  let inflater = @flate.IncrementalDecoder()
   let out = Buffer()
   let chunk = FixedArray::make(65536, b'\x00')
   let mut done = false
   while true {
-    let status = inflater.step_into(input, chunk) catch {
+    let step = inflater.step(input, chunk.mut_view()) catch {
       @flate.InflateError(_, msg) => raise InflateError(msg)
     }
-    for i in 0..<inflater.last_produced() {
+    for i in 0..<step.produced {
       out.write_byte(chunk[i])
     }
-    input = input[inflater.last_consumed():]
-    match status {
+    input = input[step.consumed:]
+    match step.status {
       Done => {
         done = true
         break
@@ -103,7 +104,7 @@ pub fn inflate_read_to_end(
 ///|
 /// Decompresses a gzip stream, validating the CRC-32 and the size.
 pub fn gzip_decompress(data : BytesView) -> Bytes raise InflateError {
-  @gzip.decompress(data.to_owned()) catch {
+  @gzip.decompress(data) catch {
     @gzip.GzipError(_, msg) => raise InflateError(msg)
   }
 }
