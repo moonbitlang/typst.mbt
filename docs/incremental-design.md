@@ -4434,7 +4434,7 @@ with their reads not merged).
 
 **Gates on the merged tree.** `moon test --target native -j16`: 6197
 tests, none failing. `moon check` on native, wasm-gc and wasm: the five
-known warnings. Every stage of `scripts/ci/stages.py` (locally all but
+known warnings. Every stage of `scripts/ci/stages.mbtx` (locally all but
 the two that fail on this machine without the change: one stale golden
 of `pdf-semantic`, short inputs of `wasm-validate`). The recording check:
 `paged` 51 339 entries, `edsl` 122 740, `recompile` 131 678, `packages`
