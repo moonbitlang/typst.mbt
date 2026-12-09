@@ -19,7 +19,7 @@
   group or fragment. `Regions` are immutable (`regions = regions.next()`).
 - Mark values shared (`Value::shared`) where upstream clones them out of
   long-lived storage; a subsequent mutation must not change the stored value.
-  For a new storage boundary, add a probe to `scripts/sharing_probes.py`.
+  For a new storage boundary, add a probe to `scripts/sharing_probes.mbtx`.
 - MoonBit sorts strings by length first; use `compare_str` for Rust `str`
   ordering. Preserve input order for distinguishable ties where upstream
   uses stable sorting. Only the sign of `Compare::compare` is guaranteed.
@@ -108,7 +108,7 @@ Measure performance changes using [bench/README.md](bench/README.md); use
 - **CLI and watch:** Keep OS access in the kit/platform layer or its existing
   `async/fs` integration, not the synchronous engine. See the bridge
   contract in [kit/watcher/notify.mbt](kit/watcher/notify.mbt). Run
-  `scripts/watch_check.py` on native and wasm for watch/compile-loop changes;
+  `scripts/watch_check.mbtx` on native and wasm for watch/compile-loop changes;
   use the `recompile` stage for cache correctness.
 - **EDSL:** `doc/` uses public engine APIs; the engine does not depend on it.
   See [design](docs/edsl-design.md), [review](docs/edsl-review.md),

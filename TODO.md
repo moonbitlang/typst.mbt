@@ -36,7 +36,7 @@ goldens with `scripts/goldens.sh <stage>` (needs Rust; builds `oracle/`).
     missing `@preview` package is reported as not found), and `init` of
     unversioned `@preview` templates (needs the package index);
   - [x] `watch` (native and wasm, on `moonbitlang/async`'s `@fs.Watcher`;
-    `kit/watcher`, `scripts/watch_check.py`). Every recompilation starts
+    `kit/watcher`, `scripts/watch_check.mbtx`). Every recompilation starts
     from scratch: memoization lives for one compilation
     (`library/memo.mbt`), upstream's comemo cache for the session;
   - [ ] the HTTP server of `watch` (HTML export), `--open`, `--timings`,
@@ -179,7 +179,7 @@ goldens with `scripts/goldens.sh <stage>` (needs Rust; builds `oracle/`).
   reused. Two located elements that are equal including their spans and
   differ only in such a value used to share a key where upstream's differ,
   which measurement observes (`Introspector::locator`):
-  `typst/oracle_wbtest.mbt` (`scripts/gen_typst_oracle.py`, group "location
+  `typst/oracle_wbtest.mbt` (`scripts/gen_typst_oracle.mbtx`, group "location
   keys") records upstream's answers, e.g. 10pt, 20pt, 30pt for
   `(1.001pt, 1.002pt, 1.003pt).map(s => [#rect(stroke: s)<r>])` under
   `#show <r>: it => context box(width: c.at(it.location()).first() * 10pt)`

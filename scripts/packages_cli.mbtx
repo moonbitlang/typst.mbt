@@ -1,0 +1,818 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+---
+
+///|
+/// Compare the port's CLI with an upstream `typst` binary on the package
+/// documents (tests/packages/docs), end to end.
+///
+/// Usage:
+///   moonx scripts/packages_cli.mbtx [-j N] [--repeat N] [--no-png]
+///       [--out DIR] [--tsv FILE] [--upstream BIN] [--port BIN]
+///       [--packages DIR] [filter ...]
+
+///|
+async fn die(msg : String, code~ : Int32 = 1) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  @env.exit(code)
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("packages_cli: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("packages_cli: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+let scrubbed_vars : Map[String, Bool] = {
+  let m : Map[String, Bool] = Map([])
+  for
+    k in [
+      "TYPST_FONT_PATHS", "TYPST_IGNORE_SYSTEM_FONTS", "TYPST_IGNORE_EMBEDDED_FONTS",
+      "TYPST_PACKAGE_PATH", "TYPST_PACKAGE_CACHE_PATH", "TYPST_ROOT", "TYPST_FEATURES",
+      "SOURCE_DATE_EPOCH",
+    ] {
+    m[k] = true
+  }
+  m
+}
+
+///|
+fn clean_env() -> Map[String, String] {
+  let out : Map[String, String] = Map([])
+  for k, v in @env.get_env_vars() {
+    if !scrubbed_vars.contains(k) {
+      out[k] = v
+    }
+  }
+  out
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn u32_be(b : Bytes, off : Int32) -> UInt32 {
+  (b[off].to_int().reinterpret_as_uint() << 24) |
+  (b[off + 1].to_int().reinterpret_as_uint() << 16) |
+  (b[off + 2].to_int().reinterpret_as_uint() << 8) |
+  b[off + 3].to_int().reinterpret_as_uint()
+}
+
+///|
+let crc_table : FixedArray[UInt32] = {
+  let t = FixedArray::make(256, 0U)
+  for n in 0..<256 {
+    let mut c = n.reinterpret_as_uint()
+    for _ in 0..<8 {
+      if (c & 1U) != 0U {
+        c = 0xedb88320U ^ (c >> 1)
+      } else {
+        c = c >> 1
+      }
+    }
+    t[n] = c
+  }
+  t
+}
+
+///|
+fn crc32_slice(b : Bytes, start : Int32, len : Int32) -> UInt32 {
+  let mut c = 0xffffffffU
+  for i in start..<(start + len) {
+    let idx = ((c ^ b[i].to_int().reinterpret_as_uint()) & 0xffU).reinterpret_as_int()
+    c = crc_table[idx] ^ (c >> 8)
+  }
+  c ^ 0xffffffffU
+}
+
+///|
+suberror BadPng {
+  BadPng(String)
+}
+
+///|
+async fn decode_png(path : String) -> (Int32, Int32, Bytes) raise BadPng {
+  let d = @fs.read_file(path).binary() catch {
+    e => raise BadPng("\{path}: \{e}")
+  }
+  let sig = b"\x89PNG\r\n\x1a\n"
+  if d.length() < 8 || d[:8].to_owned() != sig {
+    raise BadPng("\{path}: not a PNG")
+  }
+  let mut i = 8
+  let idat = Buffer(capacity=1024)
+  let mut has_hdr = false
+  let mut w = 0
+  let mut h = 0
+  let mut depth = 0
+  let mut ct = 0
+  let mut comp = 0
+  let mut filt = 0
+  let mut interlace = 0
+  let mut ended = false
+  while i + 12 <= d.length() {
+    let n = u32_be(d, i).reinterpret_as_int()
+    if n < 0 || i + 12 + n > d.length() {
+      raise BadPng("\{path}: bad chunk length")
+    }
+    let kind = d[i + 4:i + 8].to_owned()
+    let crc = u32_be(d, i + 8 + n)
+    if crc32_slice(d, i + 4, 4 + n) != crc {
+      raise BadPng("\{path}: bad chunk CRC")
+    }
+    let body_start = i + 8
+    i += 12 + n
+    if kind == b"IHDR" {
+      if n != 13 {
+        raise BadPng("\{path}: bad IHDR length")
+      }
+      w = u32_be(d, body_start).reinterpret_as_int()
+      h = u32_be(d, body_start + 4).reinterpret_as_int()
+      depth = d[body_start + 8].to_int()
+      ct = d[body_start + 9].to_int()
+      comp = d[body_start + 10].to_int()
+      filt = d[body_start + 11].to_int()
+      interlace = d[body_start + 12].to_int()
+      has_hdr = true
+    } else if kind == b"IDAT" {
+      idat.write_bytesview(d[body_start:body_start + n])
+    } else if kind == b"PLTE" || kind == b"tRNS" {
+      let kstr = @utf8.decode_lossy(kind[:])
+      raise BadPng("\{path}: \{kstr} chunks are not supported")
+    } else if kind == b"IEND" {
+      ended = true
+      break
+    }
+  }
+  if !has_hdr || !ended {
+    raise BadPng("\{path}: truncated")
+  }
+  let bpp = match ct {
+    0 => 1
+    2 => 3
+    4 => 2
+    6 => 4
+    _ => -1
+  }
+  if depth != 8 || bpp < 0 || comp != 0 || filt != 0 || interlace != 0 {
+    raise BadPng(
+      "\{path}: unsupported format (\{w}, \{h}, \{depth}, \{ct}, \{comp}, \{filt}, \{interlace})",
+    )
+  }
+  let raw = @zlib.decompress(idat.to_bytes()) catch {
+    e => raise BadPng("\{path}: \{e}")
+  }
+  let stride = w * bpp
+  if raw.length() != h * (stride + 1) {
+    raise BadPng(
+      "\{path}: \{raw.length()} bytes of image data, expected \{h * (stride + 1)}",
+    )
+  }
+  let rows = FixedArray::make(h * stride, b'\x00')
+  let mut prev = FixedArray::make(stride, 0)
+  let mut p = 0
+  for row_idx in 0..<h {
+    let f = raw[p].to_int()
+    let line = FixedArray::make(stride, 0)
+    for x in 0..<stride {
+      line[x] = raw[p + 1 + x].to_int()
+    }
+    p += 1 + stride
+    if f == 0 {
+      ()
+    } else if f == 1 {
+      for x in bpp..<stride {
+        line[x] = (line[x] + line[x - bpp]) & 255
+      }
+    } else if f == 2 {
+      for x in 0..<stride {
+        line[x] = (line[x] + prev[x]) & 255
+      }
+    } else if f == 3 {
+      for x in 0..<stride {
+        let a = if x >= bpp { line[x - bpp] } else { 0 }
+        line[x] = (line[x] + ((a + prev[x]) >> 1)) & 255
+      }
+    } else if f == 4 {
+      for x in 0..<stride {
+        let a = if x >= bpp { line[x - bpp] } else { 0 }
+        let b = prev[x]
+        let c = if x >= bpp { prev[x - bpp] } else { 0 }
+        let pa = (b - c).abs()
+        let pb = (a - c).abs()
+        let pc = (a + b - 2 * c).abs()
+        let pred = if pa <= pb && pa <= pc {
+          a
+        } else if pb <= pc {
+          b
+        } else {
+          c
+        }
+        line[x] = (line[x] + pred) & 255
+      }
+    } else {
+      raise BadPng("\{path}: filter type \{f}")
+    }
+    let base = row_idx * stride
+    for x in 0..<stride {
+      rows[base + x] = line[x].to_byte()
+    }
+    prev = line
+  }
+  let rgba = if ct == 6 {
+    Bytes::from_array(rows)
+  } else {
+    let out = FixedArray::make(w * h * 4, b'\x00')
+    for k in 0..<(w * h) {
+      let s = k * bpp
+      let o = k * 4
+      if ct == 0 {
+        out[o] = rows[s]
+        out[o + 1] = rows[s]
+        out[o + 2] = rows[s]
+        out[o + 3] = b'\xff'
+      } else if ct == 4 {
+        out[o] = rows[s]
+        out[o + 1] = rows[s]
+        out[o + 2] = rows[s]
+        out[o + 3] = rows[s + 1]
+      } else {
+        out[o] = rows[s]
+        out[o + 1] = rows[s + 1]
+        out[o + 2] = rows[s + 2]
+        out[o + 3] = b'\xff'
+      }
+    }
+    Bytes::from_array(out)
+  }
+  (w, h, rgba)
+}
+
+///|
+async fn same_pixels(a : String, b : String) -> Bool raise BadPng {
+  let ba = @fs.read_file(a).binary() catch { e => raise BadPng("\{a}: \{e}") }
+  let bb = @fs.read_file(b).binary() catch { e => raise BadPng("\{b}: \{e}") }
+  if ba == bb {
+    return true
+  }
+  decode_png(a) == decode_png(b)
+}
+
+///|
+struct RunRes {
+  code : Int32?
+  stderr : Bytes
+  pages : Map[String, Bytes]
+  secs : Double
+}
+
+///|
+struct Config {
+  docs : String
+  out_dir : String
+  upstream : String
+  port : String
+  packages : String
+  no_png : Bool
+  repeat : Int32
+}
+
+///|
+fn relpath(path : String, base : String) -> String {
+  let pref = if base.has_suffix("/") { base } else { base + "/" }
+  if path.has_prefix(pref) {
+    path[pref.length():].to_owned()
+  } else {
+    path
+  }
+}
+
+///|
+fn count_bytes(hay : Bytes, needle : Bytes) -> Int32 {
+  let n = hay.length()
+  let m = needle.length()
+  if m == 0 || m > n {
+    return 0
+  }
+  let mut cnt = 0
+  let mut i = 0
+  while i + m <= n {
+    let mut ok = true
+    for j in 0..<m {
+      if hay[i + j] != needle[j] {
+        ok = false
+        break
+      }
+    }
+    if ok {
+      cnt += 1
+      i += m
+    } else {
+      i += 1
+    }
+  }
+  cnt
+}
+
+///|
+async fn run_compile(
+  cfg : Config,
+  binary : String,
+  doc : String,
+  out_dir : String,
+  fmt : String,
+  repeat : Int32,
+) -> Result[RunRes, String] {
+  let cmd : Array[String] = [
+    "compile",
+    "--ignore-system-fonts",
+    "--package-path",
+    cfg.packages,
+    "--package-cache-path",
+    cfg.packages,
+    "--creation-timestamp",
+    "43200",
+  ]
+  if fmt == "png" {
+    cmd.push("--ppi")
+    cmd.push("72")
+  }
+  cmd.push("--root")
+  cmd.push(".")
+  cmd.push(relpath(doc, cfg.docs))
+  cmd.push(out_dir + "/p-{0p}." + fmt)
+  let env = clean_env()
+  let mut best : Double? = None
+  let mut first : (Int32, Bytes, Map[String, Bytes])? = None
+  for _ in 0..<repeat {
+    if @fs.exists(out_dir) {
+      @fs.rmdir(out_dir, recursive=true) catch {
+        _ => ()
+      }
+    }
+    @fs.mkdir(out_dir, permission=0o755, recursive=true, allow_exist=true)
+    let t0 = @async.now()
+    let (code, _, stderr_data) = @process.collect_output(
+      binary,
+      cmd,
+      cwd=cfg.docs[:],
+      extra_env=env,
+      inherit_env=false,
+    )
+    let elapsed = (@async.now() - t0).to_double() / 1000.0
+    best = match best {
+      None => Some(elapsed)
+      Some(b) => Some(if elapsed < b { elapsed } else { b })
+    }
+    let stderr = stderr_data.binary()
+    let pages : Map[String, Bytes] = Map([])
+    let entries = @fs.readdir(out_dir, include_hidden=false, sort=true)
+    for name in entries {
+      pages[name] = @fs.read_file(out_dir + "/" + name).binary()
+    }
+    match first {
+      None => first = Some((code, stderr, pages))
+      Some((c0, e0, p0)) => {
+        let mut eq = c0 == code && e0 == stderr && p0.length() == pages.length()
+        if eq {
+          for k, v in p0 {
+            if pages.get(k) != Some(v) {
+              eq = false
+              break
+            }
+          }
+        }
+        if !eq {
+          return Err("\{binary} is not deterministic on \{doc} (\{fmt})")
+        }
+      }
+    }
+  }
+  let (code, stderr, pages) = first.unwrap()
+  Ok({ code: Some(code), stderr, pages, secs: best.unwrap_or(0.0), })
+}
+
+///|
+struct CaseResult {
+  case_name : String
+  pages : Int32
+  status : Int32?
+  warnings : Int32
+  errors : Int32
+  rs_secs : Double
+  mbt_secs : Double
+  problems : Array[String]
+}
+
+///|
+async fn compare_case(
+  cfg : Config,
+  pkg : String,
+  name : String,
+  doc : String,
+) -> CaseResult {
+  let out = "\{cfg.out_dir}/\{pkg}/\{name}"
+  if @fs.exists(out) {
+    @fs.rmdir(out, recursive=true) catch {
+      _ => ()
+    }
+  }
+  @fs.mkdir(out, permission=0o755, recursive=true, allow_exist=true)
+  let problems : Array[String] = []
+  let expected = if name.has_prefix("error-") { 1 } else { 0 }
+  let formats = if cfg.no_png { ["svg"] } else { ["svg", "png"] }
+  let runs : Map[String, RunRes] = Map([])
+  for fmt in formats {
+    for pair in [("rs", cfg.upstream), ("mbt", cfg.port)] {
+      let side = pair.0
+      let binary = pair.1
+      let rep = if fmt == "svg" { cfg.repeat } else { 1 }
+      let r = match
+        run_compile(cfg, binary, doc, "\{out}/\{side}/\{fmt}", fmt, rep) {
+        Ok(res) => res
+        Err(msg) => {
+          problems.push(msg)
+          { code: None, stderr: b"", pages: Map([]), secs: 0.0, }
+        }
+      }
+      runs["\{fmt}:\{side}"] = r
+      @fs.write_file(
+        "\{out}/\{side}.\{fmt}.stderr",
+        r.stderr,
+        create_mode=CreateOrTruncate,
+      )
+    }
+  }
+  let svg_rs = runs["svg:rs"]
+  let svg_mbt = runs["svg:mbt"]
+  for fmt in formats {
+    let r = runs["\{fmt}:rs"]
+    let m = runs["\{fmt}:mbt"]
+    let rc_s = match r.code {
+      Some(c) => c.to_string()
+      None => "None"
+    }
+    let mc_s = match m.code {
+      Some(c) => c.to_string()
+      None => "None"
+    }
+    if r.code != Some(expected) {
+      problems.push(
+        "\{fmt}: upstream exit status \{rc_s}, expected \{expected}",
+      )
+    }
+    if m.code != Some(expected) {
+      problems.push("\{fmt}: port exit status \{mc_s}, expected \{expected}")
+    }
+    if r.stderr != m.stderr {
+      problems.push("\{fmt}: diagnostics differ")
+    }
+    let rkeys : Array[String] = []
+    for k, _ in r.pages {
+      rkeys.push(k)
+    }
+    rkeys.sort_by(lex_compare)
+    let mkeys : Array[String] = []
+    for k, _ in m.pages {
+      mkeys.push(k)
+    }
+    mkeys.sort_by(lex_compare)
+    if rkeys != mkeys {
+      let symdiff : Array[String] = []
+      for k in rkeys {
+        if !m.pages.contains(k) {
+          symdiff.push(k)
+        }
+      }
+      for k in mkeys {
+        if !r.pages.contains(k) {
+          symdiff.push(k)
+        }
+      }
+      symdiff.sort_by(lex_compare)
+      let shown : Array[String] = []
+      for i in 0..<(if symdiff.length() < 3 { symdiff.length() } else { 3 }) {
+        shown.push(symdiff[i])
+      }
+      let shown_s = shown.join(", ")
+      problems.push(
+        "\{fmt}: pages \{rkeys.length()} vs \{mkeys.length()} ([\{shown_s}])",
+      )
+    }
+    if expected == 0 && r.pages.is_empty() {
+      problems.push("\{fmt}: no pages")
+    }
+    if expected == 1 && (!r.pages.is_empty() || !m.pages.is_empty()) {
+      problems.push("\{fmt}: pages of a document that fails")
+    }
+    let differ : Array[String] = []
+    for page in rkeys {
+      if !m.pages.contains(page) {
+        continue
+      }
+      let same = if fmt == "svg" {
+        r.pages[page] == m.pages[page]
+      } else {
+        same_pixels("\{out}/rs/\{fmt}/\{page}", "\{out}/mbt/\{fmt}/\{page}") catch {
+          BadPng(msg) => {
+            problems.push(msg)
+            true
+          }
+        }
+      }
+      if !same {
+        differ.push(page)
+      }
+    }
+    if !differ.is_empty() {
+      let what = if fmt == "svg" { "bytes" } else { "pixels" }
+      problems.push(
+        "\{fmt}: \{what} differ on \{differ.length()} page(s): \{differ[0]}",
+      )
+    }
+  }
+  if !cfg.no_png {
+    let png_rs = runs["png:rs"]
+    if png_rs.pages.length() != svg_rs.pages.length() {
+      problems.push(
+        "\{svg_rs.pages.length()} svg pages but \{png_rs.pages.length()} png pages",
+      )
+    }
+  }
+  {
+    case_name: "\{pkg}/\{name}",
+    pages: svg_rs.pages.length(),
+    status: svg_rs.code,
+    warnings: count_bytes(svg_rs.stderr, b"warning: "),
+    errors: count_bytes(svg_rs.stderr, b"error: "),
+    rs_secs: svg_rs.secs,
+    mbt_secs: svg_mbt.secs,
+    problems,
+  }
+}
+
+///|
+fn fmt_fixed(x : Double, digits : Int32) -> String {
+  let neg = x < 0.0
+  let ax = if neg { -x } else { x }
+  let mut mul = 1.0
+  let mut div = 1
+  for _ in 0..<digits {
+    mul *= 10.0
+    div *= 10
+  }
+  let scaled = (ax * mul + 0.5).to_int64()
+  let whole = scaled / div.to_int64()
+  let frac = (scaled % div.to_int64()).to_string()
+  let pad = StringBuilder()
+  for _ in 0..<(digits - frac.length()) {
+    pad.write_char('0')
+  }
+  let prefix = if neg { "-" } else { "" }
+  "\{prefix}\{whole}.\{pad.to_string()}\{frac}"
+}
+
+///|
+fn abs_path(p : String, cwd : String) -> String {
+  if p.has_prefix("/") {
+    p
+  } else {
+    cwd + "/" + p
+  }
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let docs = root + "/tests/packages/docs"
+  let default_packages = root + "/.repos/typst-packages"
+  let cwd = @env.current_dir().unwrap_or(root)
+  let mut jobs = 1
+  let mut repeat = 1
+  let mut no_png = false
+  let mut out_dir = root + "/_build/packages-cli"
+  let mut tsv_path : String? = None
+  let mut upstream = @env.get_env_var("TYPST_UPSTREAM").unwrap_or(
+    root + "/.repos/typst/target/release/typst",
+  )
+  let mut port = @env.get_env_var("TYPST_PORT").unwrap_or(
+    root + "/_build/native/release/build/cli/cli.exe",
+  )
+  let mut packages = @env.get_env_var("TYPST_PACKAGES").unwrap_or(
+    default_packages,
+  )
+  let filters : Array[String] = []
+  let args = @env.args()
+  let mut i = 1
+  while i < args.length() {
+    let a = args[i]
+    if a == "-j" && i + 1 < args.length() {
+      i += 1
+      jobs = @string.parse_int(args[i]) catch {
+        _ => {
+          die("packages_cli: invalid -j value", code=2)
+          1
+        }
+      }
+    } else if a.has_prefix("-j") && a.length() > 2 {
+      jobs = @string.parse_int(a[2:].to_owned()) catch {
+        _ => {
+          die("packages_cli: invalid -j value", code=2)
+          1
+        }
+      }
+    } else if a == "--repeat" && i + 1 < args.length() {
+      i += 1
+      repeat = @string.parse_int(args[i]) catch {
+        _ => {
+          die("packages_cli: invalid --repeat value", code=2)
+          1
+        }
+      }
+    } else if a.has_prefix("--repeat=") {
+      repeat = @string.parse_int(a[9:].to_owned()) catch {
+        _ => {
+          die("packages_cli: invalid --repeat value", code=2)
+          1
+        }
+      }
+    } else if a == "--no-png" {
+      no_png = true
+    } else if a == "--out" && i + 1 < args.length() {
+      i += 1
+      out_dir = args[i]
+    } else if a.has_prefix("--out=") {
+      out_dir = a[6:].to_owned()
+    } else if a == "--tsv" && i + 1 < args.length() {
+      i += 1
+      tsv_path = Some(args[i])
+    } else if a.has_prefix("--tsv=") {
+      tsv_path = Some(a[6:].to_owned())
+    } else if a == "--upstream" && i + 1 < args.length() {
+      i += 1
+      upstream = args[i]
+    } else if a.has_prefix("--upstream=") {
+      upstream = a[11:].to_owned()
+    } else if a == "--port" && i + 1 < args.length() {
+      i += 1
+      port = args[i]
+    } else if a.has_prefix("--port=") {
+      port = a[7:].to_owned()
+    } else if a == "--packages" && i + 1 < args.length() {
+      i += 1
+      packages = args[i]
+    } else if a.has_prefix("--packages=") {
+      packages = a[11:].to_owned()
+    } else if a.has_prefix("-") {
+      die("packages_cli: unknown option: " + a, code=2)
+    } else {
+      filters.push(a)
+    }
+    i += 1
+  }
+  upstream = abs_path(upstream, cwd)
+  port = abs_path(port, cwd)
+  packages = abs_path(packages, cwd)
+  out_dir = abs_path(out_dir, cwd)
+  for
+    pair in [
+      ("upstream binary", upstream),
+      ("port binary", port),
+      ("packages", packages),
+    ] {
+    if !@fs.exists(pair.1) {
+      die("packages_cli.mbtx: \{pair.0} not found: \{pair.1}")
+    }
+  }
+  let rp_pkg = @fs.realpath(packages) catch { _ => packages }
+  let rp_def = @fs.realpath(default_packages) catch { _ => default_packages }
+  if rp_pkg == rp_def {
+    let (ccode, _, cerr) = @process.collect_output(
+      root + "/scripts/packages.sh",
+      ["--check"],
+    )
+    if ccode != 0 {
+      die("packages_cli.mbtx: " + cerr.text().trim().to_owned())
+    }
+  }
+  let cases : Array[(String, String, String)] = []
+  let pkgs = @fs.readdir(docs, include_hidden=false, sort=true)
+  for pkg in pkgs {
+    let d = docs + "/" + pkg
+    let k = @fs.kind(d, follow_symlink=false) catch { _ => continue }
+    if !(k is Directory) {
+      continue
+    }
+    let files = @fs.readdir(d, include_hidden=false, sort=true)
+    for f in files {
+      if f.has_suffix(".typ") {
+        let name = f[:f.length() - 4].to_owned()
+        let key = "\{pkg}/\{name}"
+        let matched = filters.is_empty() ||
+          filters.iter().any(fn(x) { key.contains(x) })
+        if matched {
+          cases.push((pkg, name, d + "/" + f))
+        }
+      }
+    }
+  }
+  if cases.is_empty() {
+    die("packages_cli.mbtx: no document matches")
+  }
+  let cfg : Config = {
+    docs,
+    out_dir,
+    upstream,
+    port,
+    packages,
+    no_png,
+    repeat,
+  }
+  let conc = if jobs > 1 { jobs } else { 1 }
+  let tasks : Array[async () -> CaseResult] = cases.map(fn(c) {
+    async fn() { compare_case(cfg, c.0, c.1, c.2) }
+  })
+  let results = @async.all(tasks, max_concurrent=conc)
+  let rows : Array[String] = [
+    "case\tpages\tstatus\twarnings\terrors\tupstream_s\tport_s\tratio\tresult",
+  ]
+  let mut bad = 0
+  let mut total_pages = 0
+  let mut total_rs = 0.0
+  let mut total_mbt = 0.0
+  for r in results {
+    total_pages += r.pages
+    total_rs += r.rs_secs
+    total_mbt += r.mbt_secs
+    let ratio = if r.rs_secs > 0.0 { r.mbt_secs / r.rs_secs } else { 0.0 }
+    let verdict = if r.problems.is_empty() {
+      "identical"
+    } else {
+      bad += 1
+      r.problems.join("; ")
+    }
+    let st_s = match r.status {
+      Some(c) => c.to_string()
+      None => "None"
+    }
+    rows.push(
+      "\{r.case_name}\t\{r.pages}\t\{st_s}\t\{r.warnings}\t\{r.errors}\t\{fmt_fixed(r.rs_secs, 2)}\t\{fmt_fixed(r.mbt_secs, 2)}\t\{fmt_fixed(ratio, 2)}\t\{verdict}",
+    )
+  }
+  let table = rows.join("\n")
+  println(table)
+  match tsv_path {
+    Some(p) => @fs.write_file(p, table + "\n", create_mode=CreateOrTruncate)
+    None => ()
+  }
+  let total_ratio = if total_rs > 0.0 { total_mbt / total_rs } else { 0.0 }
+  println(
+    "packages-cli: \{results.length()} documents, \{total_pages} pages, \{results.length() - bad} identical, \{bad} differ; upstream \{fmt_fixed(total_rs, 1)} s, port \{fmt_fixed(total_mbt, 1)} s (\{fmt_fixed(total_ratio, 2)}x)",
+  )
+  if bad > 0 {
+    @env.exit(1)
+  }
+}

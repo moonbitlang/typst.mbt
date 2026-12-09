@@ -225,7 +225,7 @@ Timers around the evaluation, each layout iteration and the export; `sample`
 (`/usr/bin/sample`, 1 ms) on a process that repeats the recompilation for
 "where the rest goes". Upstream's numbers are the status lines of
 `typst watch` on a copy of the same files with the same edits
-(`scripts/watch_check.py`'s `Session`), its phases are from `--timings`
+(`scripts/watch_check.mbtx`'s `Session`), its phases are from `--timings`
 (which slows a compilation with many function calls: phases are given for
 the bench documents only).
 
@@ -1856,7 +1856,7 @@ All five are built.
    `library/visualize_hash.mbt` (`SvgImage::links`). What proves it:
    `typst/state_outside_wbtest.mbt`, `library/works_wbtest.mbt`, the
    recording check, the page images of the `recompile` stage with the
-   project `linked`, the scenario `linked` of `scripts/watch_check.py`,
+   project `linked`, the scenario `linked` of `scripts/watch_check.mbtx`,
    and the mutation checks of 9.1 that belong to this step. It changes one
    output: the pages that `typst watch` writes as images after an image
    that an SVG links has changed. It costs nothing that can be measured,
@@ -2292,7 +2292,7 @@ and edits (the first box of `getter` and `nan`, the first three of
 `modules`, red after a comment in `a.typ` and until an edit changes what
 the module holds). The port's command line with every store kept gives
 the same boxes in a real watch session (the sessions of
-`scripts/watch_check.py`). No difference was found that upstream's watch
+`scripts/watch_check.mbtx`). No difference was found that upstream's watch
 does not show.
 
 **Mutation checks.** Each put in by hand, one at a time, never
@@ -2505,7 +2505,7 @@ and "Measured" below):
 the module of a plugin is one object for as long as comemo's entry lives,
 and `==` compares module objects. With closure calls kept, a document can
 see the age of that entry. What upstream's watch does was recorded with
-the upstream binary (`plugin.rs:261`; `scripts/gen_recompile_upstream.py`,
+the upstream binary (`plugin.rs:261`; `scripts/gen_recompile_upstream.mbtx`,
 scenario `plugin`; `tests/recompile/upstream/plugin.json`, 15 steps): a
 project with three plugins that export no function, one loaded by the main
 file and two by imported files, with getters `mine() = q`, `early() = p`,
@@ -2652,7 +2652,7 @@ no difference.
 
 **Hosts.**
 
-- *`typst watch`*: as above. The scenarios of `scripts/watch_check.py`
+- *`typst watch`*: as above. The scenarios of `scripts/watch_check.mbtx`
   pass on native and on wasm (14 scenarios on native; on wasm 13, and
   `links` skipped as before: that build cannot tell a symbolic link);
   five of them are new, `pinned-*`, which replay the fixtures of
@@ -2782,7 +2782,7 @@ the step ran on the machine): 1638 runs, 7930 sequences, 90 237 steps, 267
 new process; 0 failures, 0 aborts.
 
 **Measured.** aarch64 macOS, native release, PDF output,
-`--ignore-system-fonts`, `scripts/watch_check.py --bench`: per document
+`--ignore-system-fonts`, `scripts/watch_check.mbtx --bench`: per document
 five watch sessions of every binary in turns, each a first compilation and
 five edits of every kind (every edit from the file as it was at first; the
 durations of the status lines; medians of the 25 recompilations, of the
@@ -2962,7 +2962,7 @@ existed before anything was kept: introspector reads replayed (0.5 to
 compared exactly (2 to 4 %, deviation 3), keys fingerprinted (1 to 5 %).
 
 **Memory.** The resident set size of the watching process (`ps`, after
-the status line; `scripts/watch_check.py --bench-memory`), PDF output,
+the status line; `scripts/watch_check.mbtx --bench-memory`), PDF output,
 after the first compilation and after 10, 50 and 200 edits, every edit a
 text that the session has not had. "Before" is the base of the step,
 which emptied its stores when a compilation started.
@@ -3449,7 +3449,7 @@ runs, 6150 sequences, 70 015 steps, 207 225 compilations, 3760 cold
 references; 0 failures, 0 aborts.
 
 **Measured.** As in step 5: aarch64 macOS, native release, PDF output,
-`--ignore-system-fonts`, `scripts/watch_check.py --bench`, five watch
+`--ignore-system-fonts`, `scripts/watch_check.mbtx --bench`, five watch
 sessions of every binary in turns, each a first compilation and five
 edits of every kind; medians of the 25 recompilations and of the five
 first compilations, milliseconds. "Before" is `main` at `565eac6`. The
@@ -3564,7 +3564,7 @@ arguments (deviation 3: the realized table with its grid) until the
 process ends. The budget of 5.2, 1 % of a compilation from scratch, holds
 for every document of the measurements and not for that one.
 
-**Memory.** `scripts/watch_check.py --bench-memory`, `longer.typ`, the
+**Memory.** `scripts/watch_check.mbtx --bench-memory`, `longer.typ`, the
 resident set size of the watching process after the first compilation
 and after 10, 50 and 200 edits, every edit a text that the session has
 not had:
@@ -3903,7 +3903,7 @@ its locations, is the one that the later iterations were computed with.
   whose footers and headers get their locations from it.
 
 **Memory.** The resident set size of the watching process
-(`scripts/watch_check.py --bench-memory`), PDF output, after the first
+(`scripts/watch_check.mbtx --bench-memory`), PDF output, after the first
 compilation and after 10, 50 and 200 edits, every edit a text that the
 session has not had. "Before" is `main` at `565eac6` (step 5's table,
 measured again); upstream is the binary of `e58a63af`.
@@ -4068,7 +4068,7 @@ steps, 165 729 compilations, 3008 steps compiled again as the first
 compilation of a new process; 0 failures, 0 aborts.
 
 **Measured.** aarch64 macOS, native release, PDF output,
-`--ignore-system-fonts`, `scripts/watch_check.py --bench`: per document
+`--ignore-system-fonts`, `scripts/watch_check.mbtx --bench`: per document
 five watch sessions of every binary in turns, each a first compilation
 and five edits of every kind; medians of the 25 recompilations and of the
 five first compilations, in milliseconds. "Before" is `main` at
@@ -4439,7 +4439,7 @@ the two that fail on this machine without the change: one stale golden
 of `pdf-semantic`, short inputs of `wasm-validate`). The recording check:
 `paged` 51 339 entries, `edsl` 122 740, `recompile` 131 678, `packages`
 1 360 939; no entry differs, 18 pinned steps under it.
-`scripts/tracked_world_check.mbtx`: nothing. `scripts/watch_check.py`: 14
+`scripts/tracked_world_check.mbtx`: nothing. `scripts/watch_check.mbtx`: 14
 scenarios pass on native. The EDSL conversion sweep: 4549 cases pass,
 none fails. The soak: 128 documents, seeds 9300 to 9311, 21.9 minutes
 with 8 jobs: 1536 runs, 7440 sequences, 84 712 steps, 250 752
@@ -4564,7 +4564,7 @@ blocks alone and +4.0 % with both. That row is over the budget of 5.2
 for the reason that slice 2's note gives, and the page level is 0.1 of
 it.
 
-**Memory.** `scripts/watch_check.py --bench-memory`, resident set size
+**Memory.** `scripts/watch_check.mbtx --bench-memory`, resident set size
 after 200 edits (the plateau; megabytes):
 
 | document | edits | step 5 | blocks | pages | merged | upstream |
@@ -4780,7 +4780,7 @@ upstream's own and is not a stale result: `==` between a module that a
 kept call returned and the module of the same file evaluated now. The
 harness accepts it at the steps of sequences that are recorded from the
 upstream binary's `typst watch` (`tests/recompile/upstream/`,
-`scripts/gen_recompile_upstream.py`), and only if the pages of the step
+`scripts/gen_recompile_upstream.mbtx`), and only if the pages of the step
 are byte for byte what upstream's watch wrote there, the dependencies and
 diagnostics are those of a compilation from scratch, and the other
 outputs are those of the same document; a compilation from scratch of
@@ -4993,7 +4993,7 @@ compiler and its page images (`tests/recompile/README.md`).
 | --- | --- | --- |
 | 16 | (a) the works are found by the engine's introspector object and the elements again, in a cell (the code as it was) | S: "one engine in two scopes, with a bibliography that changes in between" (the second scope has the book of the first), "an entry of the store is found by its key and taken if the files answer the same", "a CSL style that changes behind its path", "generated once for all the calls of an iteration that cite" (75 generations for 3). Not the recording check and no document, as said above: a memoized call has an introspector object of its own, so the cell hid no read from an entry, only from a host that keeps an engine |
 | | (b) the works are found by their elements alone, in a cache of the process that `evict` drops with the decode caches (what the cell is as soon as two calls share an introspector object) | check: `paged` 6 entries in 3 tests (the entry of a layout has the read of the `.bib` file that its run from scratch, which finds the works, does not make); the `recompile` stage: 7 sequences, among them the sweeps of `bibliography-multiple-files` and `bibliography-before-content`; `paged`: 15 tests |
-| 20a | the fingerprint of an SVG image leaves out its linked images | the `recompile` stage: 3 sequences, "page images differ from a fresh compilation" at the step of the sweep that gives `art/photo.png` the content of another PNG (`project/linked`, the project of this step) and in the sweep and the random sequence of `image-svg-linked-many-formats`: the page hashed the same, so the watch loop kept its image. S: "a linked image that changes is another page", "a tiling of an SVG is as good as the images the SVG links". L: "an image is its data, its fonts and the data of the images it links". `scripts/watch_check.py`, scenario `linked` (what the code before the step fails) |
+| 20a | the fingerprint of an SVG image leaves out its linked images | the `recompile` stage: 3 sequences, "page images differ from a fresh compilation" at the step of the sweep that gives `art/photo.png` the content of another PNG (`project/linked`, the project of this step) and in the sweep and the random sequence of `image-svg-linked-many-formats`: the page hashed the same, so the watch loop kept its image. S: "a linked image that changes is another page", "a tiling of an SVG is as good as the images the SVG links". L: "an image is its data, its fonts and the data of the images it links". `scripts/watch_check.mbtx`, scenario `linked` (what the code before the step fails) |
 | 20b | the equality of an SVG image leaves them out | S: "a tiling of an SVG is as good as the images the SVG links"; L: the same test as for 20a. No document: nothing that compares arguments is kept across compilations yet |
 | | the equality of an SVG image leaves out which font was chosen for what | `doc/svg_identity_test.mbt`: "an image is also which font was chosen for which text" (two pages with other pixels and one image) |
 | | the math of a bibliography entry is evaluated without `with_own_route` | S: "math in an entry is evaluated on a route of its own" (the works are generated again by the second call) |
@@ -5082,7 +5082,7 @@ upstream's, and for images far more until slice 0c. The numbers of 3.3 are
 not targets: they are restated after the first step of slice 1 has measured
 recording and validation, and each slice reports its rows against that.
 
-Measured locally with `scripts/watch_check.py --bench`, extended to the
+Measured locally with `scripts/watch_check.mbtx --bench`, extended to the
 documents and edits of section 3 (it needs the upstream binary and real
 file events, like the rest of that script). In CI, where times mean
 little: the harness reports, per step, the hits and misses of every store,
@@ -5370,7 +5370,7 @@ key alone.
 Drivers (Python, outside the tree): a matrix of configurations and edits
 that prints the median of the recompilations; `sample` for ten seconds on
 the repeating process and inclusive shares by symbol; `typst watch` of the
-upstream binary through `scripts/watch_check.py`'s `Session` with the same
+upstream binary through `scripts/watch_check.mbtx`'s `Session` with the same
 edits; the generator of the stand-in deck.
 
 Commands, with `P` the probe build of `cli` and `U`

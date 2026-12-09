@@ -1,0 +1,576 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Generates `tests/recompile/upstream/*.json`: what the upstream binary's
+/// `typst watch` gives, step by step, for sequences of edits after which a
+/// recompilation is known to give something else than a compilation from
+/// scratch.
+///
+/// Usage:
+///   moonx scripts/gen_recompile_upstream.mbtx <path to upstream typst binary> [--check]
+///   (`--check`: compare with the committed fixtures instead of writing)
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  @env.exit(1)
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("gen_recompile_upstream: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("gen_recompile_upstream: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+enum FileContent {
+  Text(String)
+  Bin(Bytes)
+}
+
+///|
+struct Step {
+  note : String
+  files : Array[(String, FileContent)]
+}
+
+///|
+struct Scenario {
+  name : String
+  what : String
+  steps : Array[Step]
+}
+
+///|
+const CELL : String = "#let cell(on) = box(width: 10pt, height: 10pt, fill: if on { black } else { red })\n"
+
+///|
+let getter_main : String = "#set page(width: 60pt, height: 20pt, margin: 0pt)\n#import \"a.typ\" as m\n#let get() = m\n" +
+  CELL +
+  "#cell(get() == m)#cell(m == m)#cell(get().v == 1)\n"
+
+///|
+let modules_main : String = "#set page(width: 100pt, height: 20pt, margin: 0pt)\n#import \"a.typ\" as m\n#import \"b.typ\": held, get as theirs\n#let get() = m\n#let pick(d) = d.m\n#let s = state(\"s\", m)\n" +
+  CELL +
+  "#metadata(m) <meta>\n// A getter that captured the module.\n#cell(get() == m)\n// The module as an argument, inside a dictionary.\n#cell(pick((m: m)) == m)\n// A module that another file imported and hands on.\n#cell(held == theirs())\n// The value of a state, and of a queried element.\n#context cell(s.get() == m)\n#context cell(query(<meta>).first().value == m)\n// What does not compare modules is what it was.\n#cell(get().v == 1)\n"
+
+///|
+const MODULES_B : String = "#import \"a.typ\" as held\n#let get() = held\n"
+
+///|
+fn module_a(comment : Int32) -> String {
+  "#let v = 1\n// comment \{comment}\n"
+}
+
+///|
+let nan_main : String = "#set page(width: 60pt, height: 20pt, margin: 0pt)\n#import \"a.typ\" as m\n#let get() = m\n" +
+  CELL +
+  "#cell(get() == m)#cell(m == m)#cell(get().v == m.v)#cell(m.v == m.v)\n"
+
+///|
+fn module_nan(comment : Int32) -> String {
+  "#let v = float.nan\n// comment \{comment}\n"
+}
+
+///|
+fn memory_only_plugin(pages : Int32) -> Bytes {
+  let buf = Buffer(capacity=25)
+  buf.write_bytesview(b"\x00asm\x01\x00\x00\x00"[:])
+  buf.write_bytesview(b"\x05\x03\x01\x00"[:])
+  buf.write_byte(pages.to_byte())
+  buf.write_bytesview(b"\x07\x0a\x01\x06memory\x02\x00"[:])
+  buf.to_bytes()
+}
+
+///|
+let plugin_main : String = "#set page(width: 60pt, height: 20pt, margin: 0pt)\n#import \"early.typ\": p\n#import \"late.typ\": r\n#let q = plugin(\"q.wasm\")\n#let early() = p\n#let late() = r\n#let mine() = q\n" +
+  CELL +
+  "// A plugin that the main file loads in every compilation.\n#cell(mine() == q)\n// Plugins that imported files loaded, which are not evaluated again\n// while they do not change.\n#cell(early() == p)#cell(late() == r)\n"
+
+///|
+fn plugin_file(name : String, comment : Int32) -> String {
+  "#let \{name} = plugin(\"\{name}.wasm\")\n// comment \{comment}\n"
+}
+
+///|
+fn plugin_steps() -> Array[Step] {
+  let steps : Array[Step] = [
+    {
+      note: "the project",
+      files: [
+        ("main.typ", Text(plugin_main)),
+        ("early.typ", Text(plugin_file("p", 0))),
+        ("late.typ", Text(plugin_file("r", 0))),
+        ("p.wasm", Bin(memory_only_plugin(1))),
+        ("q.wasm", Bin(memory_only_plugin(2))),
+        ("r.wasm", Bin(memory_only_plugin(3))),
+      ],
+    },
+  ]
+  for i in 1..<11 {
+    steps.push({
+      note: "the main file, with nothing that matters (\{i})",
+      files: [("main.typ", Text(plugin_main + "// \{i}\n"))],
+    })
+  }
+  steps.push({
+    note: "a comment in early.typ, ten evictions after its plugin was loaded",
+    files: [("early.typ", Text(plugin_file("p", 1)))],
+  })
+  steps.push({
+    note: "a comment in late.typ, eleven evictions after its plugin was loaded",
+    files: [("late.typ", Text(plugin_file("r", 1)))],
+  })
+  steps.push({
+    note: "the main file, with nothing that matters",
+    files: [("main.typ", Text(plugin_main + "// 11\n"))],
+  })
+  steps.push({
+    note: "another comment in early.typ",
+    files: [("early.typ", Text(plugin_file("p", 2)))],
+  })
+  steps
+}
+
+///|
+let limit_main : String = "#set page(width: 60pt, height: 20pt, margin: 0pt)\n#import \"a.typ\" as m\n// A function that reads a file and returns the module it captured: a\n// result per content of the file, under one key.\n#let get() = { let ignored = read(\"flag.txt\"); m }\n" +
+  CELL +
+  "#cell(get() == m)#cell(m == m)\n"
+
+///|
+fn limit_steps() -> Array[Step] {
+  let steps : Array[Step] = [
+    {
+      note: "the project",
+      files: [
+        ("main.typ", Text(limit_main)),
+        ("a.typ", Text(module_a(0))),
+        ("flag.txt", Text("0")),
+      ],
+    },
+  ]
+  for i in 1..<6 {
+    steps.push({
+      note: "the flag is \{i}, and a comment in a.typ",
+      files: [("flag.txt", Text(i.to_string())), ("a.typ", Text(module_a(i)))],
+    })
+  }
+  steps.push({
+    note: "the flag is 0 again, and a comment in a.typ",
+    files: [("flag.txt", Text("0")), ("a.typ", Text(module_a(6)))],
+  })
+  steps.push({ note: "the flag is 3 again", files: [("flag.txt", Text("3"))], })
+  steps
+}
+
+///|
+fn all_scenarios() -> Array[Scenario] {
+  [
+    {
+      name: "getter",
+      what: "The smallest case: a function that returns the module it captured, compared with the module. A comment in the module's file changes.",
+      steps: [
+        {
+          note: "the project",
+          files: [("main.typ", Text(getter_main)), ("a.typ", Text(module_a(0)))],
+        },
+        { note: "a comment in a.typ", files: [("a.typ", Text(module_a(1)))], },
+        { note: "another", files: [("a.typ", Text(module_a(2)))], },
+        {
+          note: "the main file, with nothing that matters",
+          files: [("main.typ", Text(getter_main + "\n"))],
+        },
+        { note: "a comment in a.typ", files: [("a.typ", Text(module_a(3)))], },
+      ],
+    },
+    {
+      name: "nan",
+      what: "A module that exports `float.nan`. Its hash has the bits of the float, so the module of the file evaluated again has the hash of the one before and the getter is found, although the exported values are not `==` to themselves in either process.",
+      steps: [
+        {
+          note: "the project",
+          files: [("main.typ", Text(nan_main)), ("a.typ", Text(module_nan(0)))],
+        },
+        { note: "a comment in a.typ", files: [("a.typ", Text(module_nan(1)))], },
+        { note: "another", files: [("a.typ", Text(module_nan(2)))], },
+      ],
+    },
+    {
+      name: "modules",
+      what: "A module through a getter, as an argument inside a dictionary and through another file that imported it, and where upstream's watch gives what a fresh compilation gives: a state's value and a queried element (their context expressions are found again as a whole), and an edit that changes what the module holds.",
+      steps: [
+        {
+          note: "the project",
+          files: [
+            ("main.typ", Text(modules_main)),
+            ("a.typ", Text(module_a(0))),
+            ("b.typ", Text(MODULES_B)),
+          ],
+        },
+        { note: "a comment in a.typ", files: [("a.typ", Text(module_a(1)))], },
+        { note: "another", files: [("a.typ", Text(module_a(2)))], },
+        {
+          note: "the main file, with nothing that matters",
+          files: [("main.typ", Text(modules_main + "\n"))],
+        },
+        { note: "a comment in a.typ", files: [("a.typ", Text(module_a(3)))], },
+        {
+          note: "a.typ as it was at first",
+          files: [("a.typ", Text(module_a(0)))],
+        },
+        {
+          note: "b.typ, with nothing that matters",
+          files: [("b.typ", Text(MODULES_B + "\n"))],
+        },
+        {
+          note: "a.typ with another binding",
+          files: [("a.typ", Text("#let v = 1\n#let w = 2\n"))],
+        },
+        {
+          note: "a.typ as it was at first",
+          files: [("a.typ", Text(module_a(0)))],
+        },
+      ],
+    },
+    {
+      name: "plugin",
+      what: "The modules of plugins, which are memoized by the plugin's bytes (`Plugin::module`) and compare by identity. A plugin that is loaded in every compilation stays one module however long the session is; one that an imported file loaded is the module of that evaluation until its entry is evicted, ten recompilations after the last one that asked for it, and then another module than the one a kept call returns.",
+      steps: plugin_steps(),
+    },
+    {
+      name: "limit",
+      what: "More results under one key than the port keeps of one compilation: a function that reads a file and returns a module it captured has one result per content of the file, and comemo keeps them all until they are old. After six contents the first comes back, and the call of the first compilation is found, with the module it returned then.",
+      steps: limit_steps(),
+    },
+  ]
+}
+
+///|
+let re_status : @regexp.Regexp = @regexp.compile(
+  "^\\[\\d\\d:\\d\\d:\\d\\d\\] (compiled (?:successfully in .*|with warnings in .*|with errors))$",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_compiling : @regexp.Regexp = @regexp.compile(
+  "^\\[\\d\\d:\\d\\d:\\d\\d\\] compiling \\.\\.\\.$",
+) catch {
+  _ => panic()
+}
+
+///|
+struct WatchState {
+  out : Buffer
+  mut changed : Int64
+  mut exited : Int32?
+}
+
+///|
+fn watch_text(st : WatchState, start : Int32) -> String {
+  let b = st.out.to_bytes()
+  if start >= b.length() {
+    ""
+  } else {
+    @utf8.decode_lossy(b[start:])
+  }
+}
+
+///|
+fn watch_statuses(st : WatchState, start : Int32) -> Array[String] {
+  let out : Array[String] = []
+  for line_v in watch_text(st, start).split("\n") {
+    let m = re_status.execute(line_v)
+    if m.matched() {
+      out.push(m.get(1).unwrap().to_owned())
+    }
+  }
+  out
+}
+
+///|
+fn watch_busy(st : WatchState, start : Int32) -> Bool {
+  let mut last : Bool? = None
+  for line_v in watch_text(st, start).split("\n") {
+    if re_status.execute(line_v).matched() {
+      last = Some(false)
+    } else if re_compiling.execute(line_v).matched() {
+      last = Some(true)
+    }
+  }
+  match last {
+    None => true
+    Some(b) => b
+  }
+}
+
+///|
+async fn wait_compiled(st : WatchState, start : Int32) -> Unit {
+  let deadline = @async.now() + 120000L
+  while true {
+    let now = @async.now()
+    match st.exited {
+      Some(code) =>
+        die("`typst watch` exited with \{code}:\n" + watch_text(st, start))
+      None => ()
+    }
+    if !watch_busy(st, start) && now - st.changed >= 700L {
+      return
+    }
+    if now > deadline {
+      die(
+        "no recompilation within 120 s; printed since the change:\n" +
+        watch_text(st, start),
+      )
+    }
+    @async.sleep(100)
+  }
+}
+
+///|
+async fn write_content(path : String, c : FileContent) -> Unit {
+  match c {
+    Text(s) => @fs.write_file(path, s, create_mode=CreateOrTruncate)
+    Bin(b) => @fs.write_file(path, b, create_mode=CreateOrTruncate)
+  }
+}
+
+///|
+async fn record_scenario(
+  binary : String,
+  steps : Array[Step],
+) -> Array[(String, String)] {
+  let work = @fs.tmpdir(prefix="recompile-upstream-")
+  let recorded : Array[(String, String)] = []
+  for pair in steps[0].files {
+    write_content(work + "/" + pair.0, pair.1)
+  }
+  @async.with_task_group(async fn(group) {
+    let (reader, writer) = @process.read_from_process(shared=true)
+    let devnull = @process.redirect_from_file("/dev/null")
+    let proc = @process.spawn(
+      group,
+      binary,
+      ["watch", "main.typ", "out.svg", "--ignore-system-fonts"],
+      cwd=work[:],
+      stdin=devnull,
+      stdout=writer,
+      stderr=writer,
+      no_wait=true,
+    )
+    let st : WatchState = {
+      out: Buffer(capacity=4096),
+      changed: @async.now(),
+      exited: None,
+    }
+    group.spawn_bg(no_wait=true, async fn() {
+      while true {
+        match (reader.read_some() catch { _ => None }) {
+          Some(chunk) => {
+            st.out.write_bytesview(chunk[:])
+            st.changed = @async.now()
+          }
+          None => break
+        }
+      }
+      st.exited = Some(proc.wait() catch { _ => -1 })
+    })
+    wait_compiled(st, 0)
+    let st0 = watch_statuses(st, 0)
+    if st0.is_empty() ||
+      !st0[st0.length() - 1].has_prefix("compiled successfully") {
+      let s0 = st0.join(", ")
+      die("the first compilation failed: [\{s0}]")
+    }
+    for i in 0..<steps.length() {
+      if i > 0 {
+        @async.sleep(300)
+        let mark = st.out.length()
+        for pair in steps[i].files {
+          write_content(work + "/" + pair.0, pair.1)
+        }
+        wait_compiled(st, mark)
+        let sts = watch_statuses(st, mark)
+        if sts.is_empty() ||
+          !sts[sts.length() - 1].has_prefix("compiled successfully") {
+          let ss = sts.join(", ")
+          die("step \{i}: no successful recompilation: [\{ss}]")
+        }
+      }
+      let watched = @fs.read_file(work + "/out.svg").text()
+      let fresh_path = work + "/fresh.svg"
+      let devnull2 = @process.redirect_from_file("/dev/null")
+      let (code, _, serr) = @process.collect_output(
+        binary,
+        ["compile", "main.typ", fresh_path, "--ignore-system-fonts"],
+        cwd=work[:],
+        stdin=devnull2,
+      )
+      if code != 0 {
+        die("step \{i}: " + serr.text())
+      }
+      let fresh = @fs.read_file(fresh_path).text()
+      @fs.remove(fresh_path, allow_missing=true)
+      if fresh.contains("<use") || fresh.contains("<text") {
+        die("step \{i}: the document sets text, its SVG depends on the fonts")
+      }
+      recorded.push((fresh, watched))
+    }
+    proc.cancel()
+    reader.close()
+  })
+  @fs.rmdir(work, recursive=true, allow_missing=true)
+  recorded
+}
+
+///|
+fn bytes_hex(b : Bytes) -> String {
+  let digits = "0123456789abcdef"
+  let buf = StringBuilder()
+  for i in 0..<b.length() {
+    let v = b[i].to_int()
+    buf.write_char(digits[(v >> 4) & 0xf].to_int().unsafe_to_char())
+    buf.write_char(digits[v & 0xf].to_int().unsafe_to_char())
+  }
+  buf.to_string()
+}
+
+///|
+fn step_json(step : Step, fresh : String, watched : String) -> Json {
+  let files_obj : Map[String, Json] = Map([])
+  let bin_obj : Map[String, Json] = Map([])
+  for pair in step.files {
+    match pair.1 {
+      Text(s) => files_obj[pair.0] = Json::string(s)
+      Bin(b) => bin_obj[pair.0] = Json::string(bytes_hex(b))
+    }
+  }
+  let obj : Map[String, Json] = Map([
+    ("edit", Json::string(step.note)),
+    ("files", Json::object(files_obj)),
+  ])
+  if !bin_obj.is_empty() {
+    obj["binary"] = Json::object(bin_obj)
+  }
+  obj["fresh"] = Json::string(fresh)
+  obj["watch"] = if watched != fresh {
+    Json::string(watched)
+  } else {
+    Json::null()
+  }
+  Json::object(obj)
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let out_dir = root + "/tests/recompile/upstream"
+  let args = @env.args()
+  let pos : Array[String] = []
+  let mut check = false
+  for i in 1..<args.length() {
+    if args[i] == "--check" {
+      check = true
+    } else {
+      pos.push(args[i])
+    }
+  }
+  if pos.length() != 1 {
+    die(
+      "Usage: moonx scripts/gen_recompile_upstream.mbtx <path to upstream typst binary> [--check]",
+    )
+  }
+  let cwd = @env.current_dir().unwrap_or(root)
+  let binary = if pos[0].has_prefix("/") { pos[0] } else { cwd + "/" + pos[0] }
+  let (_, vout) = @process.collect_stdout(binary, ["--version"])
+  let version = vout.text().trim().to_owned()
+  @fs.mkdir(out_dir, permission=0o755, recursive=true, allow_exist=true)
+  let stale : Array[String] = []
+  for sc in all_scenarios() {
+    let recorded = record_scenario(binary, sc.steps)
+    if recorded[0].0 != recorded[0].1 {
+      die(
+        "\{sc.name}: the first compilation of a watching process is not a fresh one",
+      )
+    }
+    let differing : Array[Int32] = []
+    for i in 0..<recorded.length() {
+      if recorded[i].0 != recorded[i].1 {
+        differing.push(i)
+      }
+    }
+    if differing.is_empty() {
+      die(
+        "\{sc.name}: upstream's watch gives what a fresh compilation gives at every step",
+      )
+    }
+    let step_jsons : Array[Json] = []
+    for i in 0..<sc.steps.length() {
+      step_jsons.push(step_json(sc.steps[i], recorded[i].0, recorded[i].1))
+    }
+    let fixture = Json::object(
+      Map([
+        (
+          "generated",
+          Json::string(
+            "by scripts/gen_recompile_upstream.mbtx from the upstream binary. DO NOT EDIT.",
+          ),
+        ),
+        ("upstream", Json::string(version)),
+        ("what", Json::string(sc.what)),
+        ("steps", Json::array(step_jsons)),
+      ]),
+    )
+    let text = fixture.stringify(indent=1) + "\n"
+    let path = out_dir + "/" + sc.name + ".json"
+    if check {
+      let existing = @fs.read_file(path).text() catch { _ => "" }
+      if existing != text {
+        stale.push(sc.name)
+      }
+    } else {
+      @fs.write_file(path, text, create_mode=CreateOrTruncate)
+    }
+    let diff_s = differing.map(fn(x) { x.to_string() }).join(", ")
+    println(
+      "\{sc.name}: \{sc.steps.length()} steps, watch differs from fresh at [\{diff_s}]",
+    )
+  }
+  if !stale.is_empty() {
+    die("not what the upstream binary gives: " + stale.join(", "))
+  }
+}

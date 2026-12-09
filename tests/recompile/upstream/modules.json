@@ -1,5 +1,5 @@
 {
- "generated": "by scripts/gen_recompile_upstream.py from the upstream binary. DO NOT EDIT.",
+ "generated": "by scripts/gen_recompile_upstream.mbtx from the upstream binary. DO NOT EDIT.",
  "upstream": "typst 0.15.1 (e58a63af)",
  "what": "A module through a getter, as an argument inside a dictionary and through another file that imported it, and where upstream's watch gives what a fresh compilation gives: a state's value and a queried element (their context expressions are found again as a whole), and an edit that changes what the module holds.",
  "steps": [

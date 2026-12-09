@@ -25,7 +25,7 @@
 //!   `\n` per completed row; chunks expanded). Checked by
 //!   `hayro/ccitt/oracle_test.mbt` (`testdata/oracle.tsv`).
 //! - `jbig2 <cases.tsv>`: decodes the JBIG2 files listed in `cases.tsv`
-//!   (written by `scripts/gen_jbig2_test_files.py`; files relative to its
+//!   (written by `scripts/gen_jbig2_test_files.mbtx`; files relative to its
 //!   `files/` directory) with `hayro_jbig2::Image::new` (kind `file`) or
 //!   `Image::new_embedded` (kind `embedded`, with the listed globals or
 //!   none); one line per case: `file<TAB>case index<TAB>result<TAB>pixels`,

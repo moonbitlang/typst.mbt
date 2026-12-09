@@ -52,7 +52,7 @@ both. They compare
 - `packages svg`: the SVG of the `svg` stage (merged pages), after renaming
   the hash-derived ids; the stage also reports how many are byte-identical.
 
-`scripts/packages_cli.py` runs the same documents through the two command
+`scripts/packages_cli.mbtx` runs the same documents through the two command
 line programs instead (an upstream `typst` binary and the port's `cli`) and
 compares what the stage cannot: the rendered diagnostics on stderr, the
 exit status (1 for `error-*.typ`, else 0), the PNG pixels at 72 ppi, and
@@ -62,7 +62,7 @@ the time both need.
 
 Reduce it to a document without the package, find the upstream code that
 defines the behaviour, fix the port, and add the reduction as a `packages:`
-case to `scripts/gen_typst_oracle.py` (`typst/oracle_wbtest.mbt` records
+case to `scripts/gen_typst_oracle.mbtx` (`typst/oracle_wbtest.mbt` records
 what the upstream binary reports). Never change a document to hide a
 difference, and never edit a golden.
 
