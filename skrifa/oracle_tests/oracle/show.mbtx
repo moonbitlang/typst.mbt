@@ -1,0 +1,40 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+}
+---
+
+///|
+async fn main {
+  let argv = @env.args()
+  for i in 1..<argv.length() {
+    let path = argv[i]
+    println("===== \{path}")
+    let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+    let lines : Array[String] = []
+    for raw in text.split("\n") {
+      lines.push(raw.to_owned())
+    }
+    let has_nl = text.has_suffix("\n")
+    let total = if has_nl && !lines.is_empty() {
+      lines.length() - 1
+    } else {
+      lines.length()
+    }
+    for j in 0..<total {
+      let line = lines[j]
+      let s = line.trim()
+      if s.has_prefix("#[cfg(test)]") {
+        break
+      }
+      if s.has_prefix("///") || s.has_prefix("//!") {
+        continue
+      }
+      let end_nl = if j + 1 < total || has_nl { "\n" } else { "" }
+      @stdio.stdout.write(line + end_nl)
+    }
+  }
+}

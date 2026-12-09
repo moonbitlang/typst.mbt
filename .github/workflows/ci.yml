@@ -44,14 +44,14 @@ jobs:
       - name: Check scripts
         if: matrix.target == 'wasm'
         run: |
-          for f in scripts/*.mbtx scripts/ci/*.mbtx; do
+          for f in $(git ls-files '*.mbtx'); do
             [ -f "$f" ] || continue
             moon check --deny-warn "$f"
           done
       - name: Format
         run: |
           moon fmt
-          for f in scripts/*.mbtx scripts/ci/*.mbtx; do
+          for f in $(git ls-files '*.mbtx'); do
             [ -f "$f" ] || continue
             moon fmt "$f"
           done

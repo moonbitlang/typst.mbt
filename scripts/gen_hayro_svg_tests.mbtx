@@ -1,0 +1,122 @@
+---
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+}
+---
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+fn fnv1a64(data : Bytes) -> UInt64 {
+  let mut h : UInt64 = 0xcbf29ce484222325UL
+  for b in data {
+    h = h ^ b.to_uint64()
+    h = h * 0x100000001b3UL
+  }
+  h
+}
+
+///|
+fn hex16(v : UInt64) -> String {
+  let digits = "0123456789abcdef"
+  let buf = StringBuilder()
+  let mut shift = 60
+  while shift >= 0 {
+    let nibble = ((v >> shift) & 0xFUL).to_int()
+    buf.write_char(digits.code_unit_at(nibble).to_int().unsafe_to_char())
+    shift -= 4
+  }
+  buf.to_string()
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  if argv.length() < 3 {
+    println(
+      "Usage: moonx scripts/gen_hayro_svg_tests.mbtx <oracle-binary> <pdf>[@page] ...",
+    )
+    @env.exit(2)
+  }
+  let root = find_root()
+  let root_prefix = if root.has_suffix("/") { root } else { root + "/" }
+  let oracle = argv[1]
+  let lines : Array[String] = [
+    "# path\tpage\tlength\tfnv1a64 of hayro_svg::convert (Typst settings)",
+  ]
+  for i in 2..<argv.length() {
+    let arg = argv[i]
+    let (path, page) = match arg.find("@") {
+      Some(idx) => {
+        let p_str = arg[idx + 1:].to_owned()
+        let pg = if p_str.is_empty() { 0 } else { @string.parse_int(p_str) }
+        (arg[:idx].to_owned(), pg)
+      }
+      None => (arg, 0)
+    }
+    let (code, stdout_data, _) = @process.collect_output(oracle, [
+      "svg",
+      path,
+      page.to_string(),
+    ])
+    if code != 0 {
+      println("gen_hayro_svg_tests: oracle exited with \{code} for \{arg}")
+      @env.exit(1)
+    }
+    let out = stdout_data.binary()
+    let rel = if path.has_prefix("/") && path.has_prefix(root_prefix) {
+      path[root_prefix.length():].to_owned()
+    } else {
+      path
+    }
+    lines.push("\{rel}\t\{page}\t\{out.length()}\t\{hex16(fnv1a64(out))}")
+  }
+  let out_path = join_path(root, "hayro/svg/testdata/expected.tsv")
+  @fs.mkdir(dirname(out_path), recursive=true, allow_exist=true)
+  @fs.write_file(
+    out_path,
+    lines.join("\n") + "\n",
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+}
