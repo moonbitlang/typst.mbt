@@ -1,0 +1,4453 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+// Generate JBIG2 test files for `hayro/jbig2/oracle_test.mbt`.
+//
+// A small deterministic JBIG2 *encoder* (ITU-T T.88): MQ arithmetic coder
+// (Annex E), integer/IAID coders (Annex A), generic regions (templates 0-3,
+// TPGDON, custom AT pixels, MMR via the T.6 encoder), generic refinement
+// regions (GRTEMPLATE 0/1, TPGRON, AT pixels), pattern dictionaries and
+// halftone regions (MMR and arithmetic, HENABLESKIP, HCOMBOP, gray-coded
+// bitplanes, grid vectors), symbol dictionaries and text regions (arithmetic
+// and Huffman with the standard tables and user-defined table segments,
+// refinement/aggregation, REFCORNER/TRANSPOSED, SBDSOFFSET, strips),
+// composition operators, page default pixels, striped pages with unknown
+// height, intermediate regions, end-of-page/end-of-file segments, standalone
+// files (sequential and random-access organization) and embedded streams with
+// globals, plus truncated and corrupted variants.
+//
+// Writes the files to `hayro/jbig2/testdata/files/` and the case list to
+// `hayro/jbig2/testdata/cases.tsv`
+// (`file<TAB>globals<TAB>kind<TAB>tags<TAB>intended`).
+//
+// The expected decodings come from the real hayro-jbig2:
+// `cargo run --release --offline --bin gen_hayro_codec_tests -- jbig2 ../hayro/jbig2/testdata/cases.tsv > ../hayro/jbig2/testdata/oracle.tsv`
+// (in `oracle/`).
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write("gen_jbig2_test_files: \{msg}\n")
+  @env.exit(1)
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  die("could not find repository root (moon.mod)")
+  "."
+}
+
+///|
+// Exact CPython MT19937 PRNG so generated test files match Python byte for byte.
+struct PyRng {
+  mt : Array[UInt32]
+  mut index : Int32
+}
+
+///|
+fn PyRng::new(seed : Int32) -> PyRng {
+  let mt : Array[UInt32] = Array::make(624, 0U)
+  let r : PyRng = { mt, index: 624, }
+  let key : Array[UInt32] = if seed == 0 {
+    [0U]
+  } else {
+    [seed.reinterpret_as_uint()]
+  }
+  r.init_by_array(key)
+  r
+}
+
+///|
+fn PyRng::init_genrand(self : PyRng, s : UInt32) -> Unit {
+  self.mt[0] = s
+  for i in 1..<624 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = 1812433253U * (prev ^ (prev >> 30)) + i.reinterpret_as_uint()
+  }
+  self.index = 624
+}
+
+///|
+fn PyRng::init_by_array(self : PyRng, init_key : Array[UInt32]) -> Unit {
+  self.init_genrand(19650218U)
+  let key_len = init_key.length()
+  let mut i = 1
+  let mut j = 0
+  let mut k = if 624 > key_len { 624 } else { key_len }
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1664525U)) +
+      init_key[j] +
+      j.reinterpret_as_uint()
+    i += 1
+    j += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    if j >= key_len {
+      j = 0
+    }
+    k -= 1
+  }
+  k = 623
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941U)) -
+      i.reinterpret_as_uint()
+    i += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    k -= 1
+  }
+  self.mt[0] = 0x80000000U
+}
+
+///|
+fn PyRng::genrand_u32(self : PyRng) -> UInt32 {
+  if self.index >= 624 {
+    let upper = 0x80000000U
+    let lower = 0x7fffffffU
+    let matrix_a = 0x9908b0dfU
+    for kk in 0..<227 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk + 397] ^ (y >> 1) ^ mag
+    }
+    for kk in 227..<623 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk - 227] ^ (y >> 1) ^ mag
+    }
+    let y = (self.mt[623] & upper) | (self.mt[0] & lower)
+    let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+    self.mt[623] = self.mt[396] ^ (y >> 1) ^ mag
+    self.index = 0
+  }
+  let mut y = self.mt[self.index]
+  self.index += 1
+  y = y ^ (y >> 11)
+  y = y ^ ((y << 7) & 0x9d2c5680U)
+  y = y ^ ((y << 15) & 0xefc60000U)
+  y = y ^ (y >> 18)
+  y
+}
+
+///|
+fn PyRng::random(self : PyRng) -> Double {
+  let a = self.genrand_u32() >> 5
+  let b = self.genrand_u32() >> 6
+  (a.to_double() * 67108864.0 + b.to_double()) * (1.0 / 9007199254740992.0)
+}
+
+///|
+fn bit_length(n : Int32) -> Int32 {
+  let mut v = n
+  let mut bits = 0
+  while v > 0 {
+    bits += 1
+    v = v >> 1
+  }
+  bits
+}
+
+///|
+fn PyRng::randbelow(self : PyRng, n : Int32) -> Int32 {
+  if n <= 1 {
+    return 0
+  }
+  let k = bit_length(n)
+  while true {
+    let r = (self.genrand_u32() >> (32 - k)).reinterpret_as_int()
+    if r < n {
+      return r
+    }
+  }
+  0
+}
+
+///|
+fn PyRng::randrange(self : PyRng, lo : Int32, hi : Int32) -> Int32 {
+  lo + self.randbelow(hi - lo)
+}
+
+///|
+fn PyRng::randrange1(self : PyRng, hi : Int32) -> Int32 {
+  self.randbelow(hi)
+}
+
+///|
+fn[T] PyRng::choice(self : PyRng, arr : Array[T]) -> T {
+  arr[self.randbelow(arr.length())]
+}
+
+///|
+fn floor_div(a : Int32, b : Int32) -> Int32 {
+  let q = a / b
+  let r = a % b
+  if r != 0 && (r < 0) != (b < 0) {
+    q - 1
+  } else {
+    q
+  }
+}
+
+///|
+fn iabs(x : Int32) -> Int32 {
+  if x < 0 {
+    -x
+  } else {
+    x
+  }
+}
+
+///|
+// ---------------------------------------------------------------------------
+// CCITT T.6 MMR encoder (matches scripts/gen_ccitt_test_files.mbtx)
+
+///|
+struct CcittTables {
+  white_term : Map[Int32, (Int32, Int32)]
+  white_makeup : Map[Int32, (Int32, Int32)]
+  black_term : Map[Int32, (Int32, Int32)]
+  black_makeup : Map[Int32, (Int32, Int32)]
+}
+
+///|
+fn parse_bin(s : StringView) -> Int32 {
+  let mut v = 0
+  for i in 0..<s.length() {
+    v = (v << 1) | (if s.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+  }
+  v
+}
+
+///|
+async fn load_ccitt_tables(root : String) -> CcittTables {
+  let src = @utf8.decode_lossy(
+    @fs.read_file(join_path(root, "hayro/ccitt/state_machine.mbt")).binary(),
+  )
+  let tuple_re = @regexp.compile("\\((\\d+), (\\d+), 0b([01]+)\\)")
+  fn parse_table(name : String) -> Map[Int32, (Int32, Int32)] {
+    let marker = "let \{name} : FixedArray[(Int, Int, Int)] = ["
+    let start = match src.find(marker) {
+      Some(i) => i + marker.length()
+      None => abort("ccitt table \{name} not found")
+    }
+    let end = match src[start:].find("]") {
+      Some(rel) => start + rel
+      None => src.length()
+    }
+    let out : Map[Int32, (Int32, Int32)] = Map([])
+    let mut rest : StringView = src[start:end]
+    while true {
+      let m = tuple_re.execute(rest)
+      if !m.matched() {
+        break
+      }
+      let r = @string.parse_int(m.get(1).unwrap()) catch { _ => 0 }
+      let l = @string.parse_int(m.get(2).unwrap()) catch { _ => 0 }
+      let c = parse_bin(m.get(3).unwrap())
+      out[r] = (l, c)
+      rest = m.after()
+    }
+    out
+  }
+
+  let wt = parse_table("white_terminating")
+  let wm = parse_table("white_makeup")
+  let bt = parse_table("black_terminating")
+  let bm = parse_table("black_makeup")
+  let cm = parse_table("common_makeup")
+  for k, v in cm {
+    wm[k] = v
+    bm[k] = v
+  }
+  { white_term: wt, white_makeup: wm, black_term: bt, black_makeup: bm, }
+}
+
+///|
+fn ccitt_put_run(
+  t : CcittTables,
+  bw : BitWriter,
+  run_in : Int32,
+  white : Bool,
+) -> Unit {
+  let term = if white { t.white_term } else { t.black_term }
+  let makeup = if white { t.white_makeup } else { t.black_makeup }
+  let mut run = run_in
+  while run >= 64 {
+    let raw = run - run % 64
+    let m = if raw < 2560 { raw } else { 2560 }
+    let (l, c) = makeup.get(m).unwrap()
+    bw.put(l, c)
+    run -= m
+  }
+  let (l, c) = term.get(run).unwrap()
+  bw.put(l, c)
+}
+
+///|
+fn ccitt_changes(line : Array[Int32]) -> Array[Int32] {
+  let mut prev = 0
+  let out : Array[Int32] = []
+  for i, p in line {
+    if p != prev {
+      out.push(i)
+    }
+    prev = p
+  }
+  out
+}
+
+///|
+fn ccitt_next_change(chs : Array[Int32], after : Int32, w : Int32) -> Int32 {
+  for c in chs {
+    if c > after {
+      return c
+    }
+  }
+  w
+}
+
+///|
+fn ccitt_encode_2d(
+  t : CcittTables,
+  bw : BitWriter,
+  line : Array[Int32],
+  ref_line : Array[Int32],
+) -> Unit {
+  let w = line.length()
+  let cl = ccitt_changes(line)
+  let rl = ccitt_changes(ref_line)
+  let mut a0 = -1
+  let mut color = 0
+  while true {
+    let a1 = ccitt_next_change(cl, a0, w)
+    let mut b1 = w
+    for c in rl {
+      let rc = if c >= 0 && c < w { ref_line[c] } else { 0 }
+      if c > a0 && rc != color {
+        b1 = c
+        break
+      }
+    }
+    let b2 = ccitt_next_change(rl, b1, w)
+    if b2 < a1 {
+      bw.put_code("0001")
+      a0 = b2
+    } else if iabs(a1 - b1) <= 3 {
+      let code = match a1 - b1 {
+        0 => "1"
+        1 => "011"
+        2 => "000011"
+        3 => "0000011"
+        -1 => "010"
+        -2 => "000010"
+        _ => "0000010"
+      }
+      bw.put_code(code)
+      a0 = a1
+      color = 1 - color
+    } else {
+      let a2 = ccitt_next_change(cl, a1, w)
+      bw.put_code("001")
+      let a0_pos = if a0 > 0 { a0 } else { 0 }
+      ccitt_put_run(t, bw, a1 - a0_pos, color == 0)
+      ccitt_put_run(t, bw, a2 - a1, color != 0)
+      a0 = a2
+    }
+    if a0 >= w {
+      break
+    }
+  }
+}
+
+///|
+fn mmr(
+  t : CcittTables,
+  img : Array[Array[Int32]],
+  eofb~ : Bool = false,
+) -> Bytes {
+  let w = if img.is_empty() { 0 } else { img[0].length() }
+  let bw = BitWriter::new()
+  let mut ref_line = Array::make(w, 0)
+  for line in img {
+    ccitt_encode_2d(t, bw, line, ref_line)
+    ref_line = line
+  }
+  if eofb {
+    bw.put_code("000000000001")
+    bw.put_code("000000000001")
+  }
+  bw.to_bytes()
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Bitmaps (lists of rows of 0/1, 1 = black)
+
+///|
+fn blank(w : Int32, h : Int32, v~ : Int32 = 0) -> Array[Array[Int32]] {
+  let out : Array[Array[Int32]] = []
+  for _ in 0..<h {
+    out.push(Array::make(w, v))
+  }
+  out
+}
+
+///|
+fn clone_img(img : Array[Array[Int32]]) -> Array[Array[Int32]] {
+  let out : Array[Array[Int32]] = []
+  for row in img {
+    out.push(row.copy())
+  }
+  out
+}
+
+///|
+fn get_pix(img : Array[Array[Int32]], x : Int32, y : Int32) -> Int32 {
+  if !img.is_empty() &&
+    y >= 0 &&
+    y < img.length() &&
+    x >= 0 &&
+    x < img[0].length() {
+    img[y][x]
+  } else {
+    0
+  }
+}
+
+///|
+fn dims(img : Array[Array[Int32]]) -> (Int32, Int32) {
+  (if img.is_empty() { 0 } else { img[0].length() }, img.length())
+}
+
+///|
+fn combop_code(op : String) -> Int32 {
+  match op {
+    "or" => 0
+    "and" => 1
+    "xor" => 2
+    "xnor" => 3
+    "replace" => 4
+    _ => abort("unknown combop: \{op}")
+  }
+}
+
+///|
+fn combine(
+  dst : Array[Array[Int32]],
+  src : Array[Array[Int32]],
+  x0 : Int32,
+  y0 : Int32,
+  op : String,
+) -> Unit {
+  let (dw, dh) = dims(dst)
+  let (sw, sh) = dims(src)
+  for sy in 0..<sh {
+    let y = y0 + sy
+    if y < 0 || y >= dh {
+      continue
+    }
+    for sx in 0..<sw {
+      let x = x0 + sx
+      if x < 0 || x >= dw {
+        continue
+      }
+      let d = dst[y][x]
+      let s = src[sy][sx]
+      dst[y][x] = match op {
+        "or" => d | s
+        "and" => d & s
+        "xor" => d ^ s
+        "xnor" => 1 - (d ^ s)
+        "replace" => s
+        _ => abort("unknown combop: \{op}")
+      }
+    }
+  }
+}
+
+///|
+fn fnv(data : Bytes) -> UInt64 {
+  let mut h : UInt64 = 0xcbf29ce484222325UL
+  for i in 0..<data.length() {
+    h = (h ^ data[i].to_uint64()) * 0x100000001b3UL
+  }
+  h
+}
+
+///|
+fn hex16(v : UInt64) -> String {
+  let digits = "0123456789abcdef"
+  let sb = StringBuilder()
+  let mut shift = 60
+  while shift >= 0 {
+    let nib = ((v >> shift) & 0xFUL).to_int()
+    sb.write_char(digits.code_unit_at(nib).to_int().unsafe_to_char())
+    shift -= 4
+  }
+  sb.to_string()
+}
+
+///|
+fn pad3(n : Int32) -> String {
+  let s = n.to_string()
+  if s.length() == 1 {
+    "00" + s
+  } else if s.length() == 2 {
+    "0" + s
+  } else {
+    s
+  }
+}
+
+///|
+fn record(img : Array[Array[Int32]]) -> String {
+  let (w, h) = dims(img)
+  let out = Buffer(capacity=w * h / 4 + h * 2)
+  let bpr = (w + 7) / 8
+  fn flush(buf : Buffer, chunk : Int32, cnt : Int32) {
+    let bit = if chunk == 0xFF { "1" } else { "0" }
+    buf.write_bytesview(@utf8.encode("[\{bit}\{cnt}]"))
+  }
+
+  for row in img {
+    let mut x = 0
+    let mut chunk : Int32? = None
+    let mut cnt = 0
+    for i in 0..<bpr {
+      let mut byte = 0
+      for k in 0..<8 {
+        if i * 8 + k < w {
+          byte = byte | (row[i * 8 + k] << (7 - k))
+        }
+      }
+      let rem = w - x
+      if rem >= 8 && (byte == 0 || byte == 0xFF) {
+        match chunk {
+          Some(c) if c == byte => {
+            cnt += 1
+            x += 8
+            continue
+          }
+          Some(c) => flush(out, c, cnt)
+          None => ()
+        }
+        chunk = Some(byte)
+        cnt = 1
+        x += 8
+        continue
+      }
+      match chunk {
+        Some(c) => {
+          flush(out, c, cnt)
+          chunk = None
+          cnt = 0
+        }
+        None => ()
+      }
+      let lim = if rem < 8 { rem } else { 8 }
+      for k in 0..<lim {
+        out.write_byte(if ((byte >> (7 - k)) & 1) != 0 { b'1' } else { b'0' })
+      }
+      x += lim
+    }
+    match chunk {
+      Some(c) => flush(out, c, cnt)
+      None => ()
+    }
+    out.write_byte(b'\n')
+  }
+  let data = out.to_bytes()
+  "\{h} \{data.length()}:\{hex16(fnv(data))}"
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Bit writer (MSB first)
+
+///|
+struct BitWriter {
+  bits : Array[Int32]
+}
+
+///|
+fn BitWriter::new() -> BitWriter {
+  { bits: [], }
+}
+
+///|
+fn BitWriter::put(self : BitWriter, n : Int32, v : Int32) -> Unit {
+  let mut i = n - 1
+  while i >= 0 {
+    self.bits.push((v >> i) & 1)
+    i -= 1
+  }
+}
+
+///|
+fn BitWriter::put64(self : BitWriter, n : Int32, v : Int64) -> Unit {
+  let mut i = n - 1
+  while i >= 0 {
+    self.bits.push(((v >> i) & 1L).to_int())
+    i -= 1
+  }
+}
+
+///|
+fn BitWriter::put_code(self : BitWriter, code : String) -> Unit {
+  for i in 0..<code.length() {
+    self.bits.push(if code.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+  }
+}
+
+///|
+fn BitWriter::align(self : BitWriter) -> Unit {
+  while self.bits.length() % 8 != 0 {
+    self.bits.push(0)
+  }
+}
+
+///|
+fn BitWriter::extend_bytes(self : BitWriter, data : Bytes) -> Unit {
+  self.align()
+  for i in 0..<data.length() {
+    self.put(8, data[i].to_int())
+  }
+}
+
+///|
+fn BitWriter::to_bytes(self : BitWriter) -> Bytes {
+  let total = self.bits.length()
+  let pad = (8 - total % 8) % 8
+  let padded_len = total + pad
+  let out = Buffer(capacity=padded_len / 8)
+  let mut i = 0
+  while i < padded_len {
+    let mut b = 0
+    for j in 0..<8 {
+      let bit = if i + j < total { self.bits[i + j] } else { 0 }
+      b = (b << 1) | bit
+    }
+    out.write_byte(b.to_byte())
+    i += 8
+  }
+  out.to_bytes()
+}
+
+///|
+// ---------------------------------------------------------------------------
+// MQ arithmetic coder (Annex E), contexts packed as `index | mps << 7`
+
+///|
+let qe_table : ReadOnlyArray[(Int64, Int32, Int32, Int32)] = [
+  (0x5601L, 1, 1, 1),
+  (0x3401L, 2, 6, 0),
+  (0x1801L, 3, 9, 0),
+  (0x0AC1L, 4, 12, 0),
+  (0x0521L, 5, 29, 0),
+  (0x0221L, 38, 33, 0),
+  (0x5601L, 7, 6, 1),
+  (0x5401L, 8, 14, 0),
+  (0x4801L, 9, 14, 0),
+  (0x3801L, 10, 14, 0),
+  (0x3001L, 11, 17, 0),
+  (0x2401L, 12, 18, 0),
+  (0x1C01L, 13, 20, 0),
+  (0x1601L, 29, 21, 0),
+  (0x5601L, 15, 14, 1),
+  (0x5401L, 16, 14, 0),
+  (0x5101L, 17, 15, 0),
+  (0x4801L, 18, 16, 0),
+  (0x3801L, 19, 17, 0),
+  (0x3401L, 20, 18, 0),
+  (0x3001L, 21, 19, 0),
+  (0x2801L, 22, 19, 0),
+  (0x2401L, 23, 20, 0),
+  (0x2201L, 24, 21, 0),
+  (0x1C01L, 25, 22, 0),
+  (0x1801L, 26, 23, 0),
+  (0x1601L, 27, 24, 0),
+  (0x1401L, 28, 25, 0),
+  (0x1201L, 29, 26, 0),
+  (0x1101L, 30, 27, 0),
+  (0x0AC1L, 31, 28, 0),
+  (0x09C1L, 32, 29, 0),
+  (0x08A1L, 33, 30, 0),
+  (0x0521L, 34, 31, 0),
+  (0x0441L, 35, 32, 0),
+  (0x02A1L, 36, 33, 0),
+  (0x0221L, 37, 34, 0),
+  (0x0141L, 38, 35, 0),
+  (0x0111L, 39, 36, 0),
+  (0x0085L, 40, 37, 0),
+  (0x0049L, 41, 38, 0),
+  (0x0025L, 42, 39, 0),
+  (0x0015L, 43, 40, 0),
+  (0x0009L, 44, 41, 0),
+  (0x0005L, 45, 42, 0),
+  (0x0001L, 45, 43, 0),
+  (0x5601L, 46, 46, 0),
+]
+
+///|
+struct MQEncoder {
+  mut a : Int64
+  mut c : Int64
+  mut ct : Int32
+  mut b : Int32
+  mut bp : Int32
+  out : Buffer
+}
+
+///|
+fn MQEncoder::new() -> MQEncoder {
+  { a: 0x8000L, c: 0L, ct: 12, b: 0, bp: -1, out: Buffer(capacity=64), }
+}
+
+///|
+fn MQEncoder::encode(
+  self : MQEncoder,
+  ctx : Array[Int32],
+  i : Int32,
+  d : Int32,
+) -> Unit {
+  let st = ctx[i]
+  let idx = st & 0x7F
+  let mut mps = st >> 7
+  let (qe, nmps, nlps, sw) = qe_table[idx]
+  self.a -= qe
+  if d == mps {
+    if (self.a & 0x8000L) == 0L {
+      if self.a < qe {
+        self.a = qe
+      } else {
+        self.c += qe
+      }
+      ctx[i] = (mps << 7) | nmps
+      self.renorme()
+    } else {
+      self.c += qe
+    }
+  } else {
+    if self.a < qe {
+      self.c += qe
+    } else {
+      self.a = qe
+    }
+    if sw != 0 {
+      mps = 1 - mps
+    }
+    ctx[i] = (mps << 7) | nlps
+    self.renorme()
+  }
+}
+
+///|
+fn MQEncoder::renorme(self : MQEncoder) -> Unit {
+  while true {
+    self.a = self.a << 1
+    self.c = self.c << 1
+    self.ct -= 1
+    if self.ct == 0 {
+      self.byteout()
+    }
+    if (self.a & 0x8000L) != 0L {
+      break
+    }
+  }
+}
+
+///|
+fn MQEncoder::emit(self : MQEncoder) -> Unit {
+  if self.bp >= 0 {
+    self.out.write_byte(self.b.to_byte())
+  }
+  self.bp += 1
+}
+
+///|
+fn MQEncoder::byteout(self : MQEncoder) -> Unit {
+  let rblock = if self.b == 0xFF {
+    true
+  } else if self.c < 0x8000000L {
+    false
+  } else {
+    self.b += 1
+    if self.b == 0xFF {
+      self.c = self.c & 0x7FFFFFFL
+      true
+    } else {
+      false
+    }
+  }
+  self.emit()
+  if rblock {
+    self.b = ((self.c >> 20) & 0xFFL).to_int()
+    self.c = self.c & 0xFFFFFL
+    self.ct = 7
+  } else {
+    self.b = ((self.c >> 19) & 0xFFL).to_int()
+    self.c = self.c & 0x7FFFFL
+    self.ct = 8
+  }
+}
+
+///|
+fn MQEncoder::flush(self : MQEncoder) -> Bytes {
+  let tempc = self.c + self.a
+  self.c = self.c | 0xFFFFL
+  if self.c >= tempc {
+    self.c -= 0x8000L
+  }
+  self.c = self.c << self.ct
+  self.byteout()
+  self.c = self.c << self.ct
+  self.byteout()
+  self.emit()
+  self.out.write_byte(b'\xFF')
+  self.out.write_byte(b'\xAC')
+  self.out.to_bytes()
+}
+
+///|
+struct MQDecoder {
+  data : Bytes
+  mut bp : Int32
+  mut c : Int64
+  mut ct : Int32
+  mut a : Int64
+}
+
+///|
+fn MQDecoder::byte(self : MQDecoder, p : Int32) -> Int64 {
+  if p < self.data.length() {
+    self.data[p].to_int64()
+  } else {
+    0xFFL
+  }
+}
+
+///|
+fn MQDecoder::read_byte(self : MQDecoder) -> Unit {
+  if self.byte(self.bp) == 0xFFL {
+    if self.byte(self.bp + 1) > 0x8FL {
+      self.ct = 8
+    } else {
+      self.bp += 1
+      self.c = (self.c + 0xFE00L - (self.byte(self.bp) << 9)) & 0xFFFFFFFFL
+      self.ct = 7
+    }
+  } else {
+    self.bp += 1
+    self.c = (self.c + 0xFF00L - (self.byte(self.bp) << 8)) & 0xFFFFFFFFL
+    self.ct = 8
+  }
+}
+
+///|
+fn MQDecoder::new(data : Bytes) -> MQDecoder {
+  let d : MQDecoder = { data, bp: 0, c: 0L, ct: 0, a: 0x8000L, }
+  d.c = (d.byte(0) ^ 0xFFL) << 16
+  d.read_byte()
+  d.c = (d.c << 7) & 0xFFFFFFFFL
+  d.ct -= 7
+  d
+}
+
+///|
+fn MQDecoder::decode(self : MQDecoder, ctx : Array[Int32], i : Int32) -> Int32 {
+  let st = ctx[i]
+  let idx = st & 0x7F
+  let mut mps = st >> 7
+  let (qe, nmps, nlps, sw) = qe_table[idx]
+  self.a -= qe
+  let d = if self.c >> 16 < self.a {
+    if (self.a & 0x8000L) != 0L {
+      return mps
+    }
+    if self.a < qe {
+      let res = 1 - mps
+      if sw != 0 {
+        mps = 1 - mps
+      }
+      ctx[i] = (mps << 7) | nlps
+      res
+    } else {
+      ctx[i] = (mps << 7) | nmps
+      mps
+    }
+  } else {
+    self.c = (self.c - (self.a << 16)) & 0xFFFFFFFFL
+    if self.a < qe {
+      self.a = qe
+      ctx[i] = (mps << 7) | nmps
+      mps
+    } else {
+      self.a = qe
+      let res = 1 - mps
+      if sw != 0 {
+        mps = 1 - mps
+      }
+      ctx[i] = (mps << 7) | nlps
+      res
+    }
+  }
+  while (self.a & 0x8000L) == 0L {
+    if self.ct == 0 {
+      self.read_byte()
+    }
+    self.a = self.a << 1
+    self.c = (self.c << 1) & 0xFFFFFFFFL
+    self.ct -= 1
+  }
+  d
+}
+
+///|
+fn mq_self_test() -> Unit {
+  let rng = PyRng::new(7)
+  let ns = [1, 5, 100, 5000]
+  let ps = [0.01, 0.3, 0.5, 0.97]
+  for n in ns {
+    for p in ps {
+      let ctxs = Array::make(64, 0)
+      let seq : Array[(Int32, Int32)] = []
+      for _ in 0..<n {
+        let ci = rng.randrange1(64)
+        let bit = if rng.random() < p { 1 } else { 0 }
+        seq.push((ci, bit))
+      }
+      let enc = MQEncoder::new()
+      for item in seq {
+        enc.encode(ctxs, item.0, item.1)
+      }
+      let data = enc.flush()
+      let dctx = Array::make(64, 0)
+      let dec = MQDecoder::new(data)
+      for item in seq {
+        let got = dec.decode(dctx, item.0)
+        if got != item.1 {
+          abort("mq_self_test failed for n=\{n}, p=\{p}")
+        }
+      }
+    }
+  }
+}
+
+///|
+struct IntCoder {
+  ctx : Array[Int32]
+}
+
+///|
+fn IntCoder::new() -> IntCoder {
+  { ctx: Array::make(512, 0), }
+}
+
+///|
+fn IntCoder::encode(self : IntCoder, enc : MQEncoder, v : Int32?) -> Unit {
+  let prev = Ref(1)
+  fn bit(d : Int32) {
+    enc.encode(self.ctx, prev.val & 0x1FF, d)
+    if prev.val < 256 {
+      prev.val = (prev.val << 1) | d
+    } else {
+      prev.val = (((prev.val << 1) | d) & 511) | 256
+    }
+  }
+
+  fn bits(val : Int64, n : Int32) {
+    let mut i = n - 1
+    while i >= 0 {
+      bit(((val >> i) & 1L).to_int())
+      i -= 1
+    }
+  }
+
+  match v {
+    None => {
+      bit(1)
+      bit(0)
+      bits(0L, 2)
+      return
+    }
+    Some(val) => {
+      bit(if val < 0 { 1 } else { 0 })
+      let m = iabs(val).to_int64()
+      let tiers : ReadOnlyArray[(Int32, Int32, Int64)] = [
+        (0, 2, 0L),
+        (1, 4, 4L),
+        (2, 6, 20L),
+        (3, 8, 84L),
+        (4, 12, 340L),
+      ]
+      for tier in tiers {
+        let (prefix, n, base) = tier
+        if m < base + (1L << n) {
+          for _ in 0..<prefix {
+            bit(1)
+          }
+          bit(0)
+          bits(m - base, n)
+          return
+        }
+      }
+      for _ in 0..<5 {
+        bit(1)
+      }
+      bits(m - 4436L, 32)
+    }
+  }
+}
+
+///|
+struct IdCoder {
+  codelen : Int32
+  ctx : Array[Int32]
+}
+
+///|
+fn IdCoder::new(codelen : Int32) -> IdCoder {
+  { codelen, ctx: Array::make(1 << codelen, 0), }
+}
+
+///|
+fn IdCoder::encode(self : IdCoder, enc : MQEncoder, v : Int32) -> Unit {
+  let mut prev = 1
+  let mut i = self.codelen - 1
+  while i >= 0 {
+    let d = (v >> i) & 1
+    enc.encode(self.ctx, prev, d)
+    prev = (prev << 1) | d
+    i -= 1
+  }
+}
+
+///|
+fn symcodelen(n : Int32) -> Int32 {
+  bit_length(n - 1)
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Generic regions (6.2)
+
+///|
+fn default_at(t : Int32) -> Array[(Int32, Int32)] {
+  match t {
+    0 => [(3, -1), (-3, -1), (2, -2), (-2, -2)]
+    1 => [(3, -1)]
+    2 => [(2, -1)]
+    _ => [(2, -1)]
+  }
+}
+
+///|
+fn sltp_val(t : Int32) -> Int32 {
+  match t {
+    0 => 0x9B25
+    1 => 0x0795
+    2 => 0x00E5
+    _ => 0x0195
+  }
+}
+
+///|
+fn ctx_bits(t : Int32) -> Int32 {
+  match t {
+    0 => 16
+    1 => 13
+    _ => 10
+  }
+}
+
+///|
+fn generic_context(
+  img : Array[Array[Int32]],
+  x : Int32,
+  y : Int32,
+  t : Int32,
+  at : Array[(Int32, Int32)],
+) -> Int32 {
+  fn g(dx : Int32, dy : Int32) -> Int32 {
+    get_pix(img, x + dx, y + dy)
+  }
+
+  if t == 0 {
+    g(-1, 0) |
+    (g(-2, 0) << 1) |
+    (g(-3, 0) << 2) |
+    (g(-4, 0) << 3) |
+    (g(at[0].0, at[0].1) << 4) |
+    (g(2, -1) << 5) |
+    (g(1, -1) << 6) |
+    (g(0, -1) << 7) |
+    (g(-1, -1) << 8) |
+    (g(-2, -1) << 9) |
+    (g(at[1].0, at[1].1) << 10) |
+    (g(at[2].0, at[2].1) << 11) |
+    (g(1, -2) << 12) |
+    (g(0, -2) << 13) |
+    (g(-1, -2) << 14) |
+    (g(at[3].0, at[3].1) << 15)
+  } else if t == 1 {
+    g(-1, 0) |
+    (g(-2, 0) << 1) |
+    (g(-3, 0) << 2) |
+    (g(at[0].0, at[0].1) << 3) |
+    (g(2, -1) << 4) |
+    (g(1, -1) << 5) |
+    (g(0, -1) << 6) |
+    (g(-1, -1) << 7) |
+    (g(-2, -1) << 8) |
+    (g(2, -2) << 9) |
+    (g(1, -2) << 10) |
+    (g(0, -2) << 11) |
+    (g(-1, -2) << 12)
+  } else if t == 2 {
+    g(-1, 0) |
+    (g(-2, 0) << 1) |
+    (g(at[0].0, at[0].1) << 2) |
+    (g(1, -1) << 3) |
+    (g(0, -1) << 4) |
+    (g(-1, -1) << 5) |
+    (g(-2, -1) << 6) |
+    (g(1, -2) << 7) |
+    (g(0, -2) << 8) |
+    (g(-1, -2) << 9)
+  } else {
+    g(-1, 0) |
+    (g(-2, 0) << 1) |
+    (g(-3, 0) << 2) |
+    (g(-4, 0) << 3) |
+    (g(at[0].0, at[0].1) << 4) |
+    (g(1, -1) << 5) |
+    (g(0, -1) << 6) |
+    (g(-1, -1) << 7) |
+    (g(-2, -1) << 8) |
+    (g(-3, -1) << 9)
+  }
+}
+
+///|
+fn rows_equal(a : Array[Int32], b : Array[Int32]) -> Bool {
+  if a.length() != b.length() {
+    return false
+  }
+  for i in 0..<a.length() {
+    if a[i] != b[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn encode_generic(
+  enc : MQEncoder,
+  ctx : Array[Int32],
+  img : Array[Array[Int32]],
+  t : Int32,
+  at : Array[(Int32, Int32)],
+  tpgdon~ : Bool = false,
+  skip~ : ((Int32, Int32) -> Bool)? = None,
+) -> Unit {
+  let (w, h) = dims(img)
+  let mut ltp = 0
+  let cur = clone_img(img)
+  match skip {
+    Some(sk) =>
+      for y in 0..<h {
+        for x in 0..<w {
+          if sk(x, y) {
+            cur[y][x] = 0
+          }
+        }
+      }
+    None => ()
+  }
+  let zero_row = Array::make(w, 0)
+  for y in 0..<h {
+    if tpgdon {
+      let prev = if y > 0 { cur[y - 1] } else { zero_row }
+      let typical = if rows_equal(cur[y], prev) { 1 } else { 0 }
+      enc.encode(ctx, sltp_val(t), typical ^ ltp)
+      ltp = typical
+      if typical != 0 {
+        continue
+      }
+    }
+    for x in 0..<w {
+      match skip {
+        Some(sk) if sk(x, y) => continue
+        _ => ()
+      }
+      enc.encode(ctx, generic_context(cur, x, y, t, at), cur[y][x])
+    }
+  }
+}
+
+///|
+fn write_i8(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte((v & 0xFF).to_byte())
+}
+
+///|
+fn write_u16_be(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+  buf.write_byte((v & 0xFF).to_byte())
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xFF).to_byte())
+  buf.write_byte(((v >> 16) & 0xFF).to_byte())
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+  buf.write_byte((v & 0xFF).to_byte())
+}
+
+///|
+fn u32_bytes(v : Int32) -> Bytes {
+  let b = Buffer(capacity=4)
+  write_u32_be(b, v)
+  b.to_bytes()
+}
+
+///|
+fn at_bytes(t : Int32, at : Array[(Int32, Int32)]) -> Bytes {
+  let n = if t == 0 { 4 } else { 1 }
+  let buf = Buffer(capacity=n * 2)
+  for i in 0..<n {
+    write_i8(buf, at[i].0)
+    write_i8(buf, at[i].1)
+  }
+  buf.to_bytes()
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Generic refinement regions (6.3), context layout as hayro-jbig2's
+
+///|
+struct RefView {
+  ref_img : Array[Array[Int32]]
+  rw : Int32
+  padded : Int32
+  y : Int32
+  dy : Int32
+  pad : Int32
+  rx : Int32
+  cur_x : Int32
+  zero : Bool
+}
+
+///|
+fn RefView::at(self : RefView, ax : Int32, ay : Int32) -> Int32 {
+  let c = self.rx + ax
+  if self.zero || c - self.cur_x < 0 || c - self.cur_x >= 32 {
+    return 0
+  }
+  let ry = self.y - self.dy + ay
+  if c >= self.rw && c < self.padded && ry >= 0 && ry < self.ref_img.length() {
+    return self.pad
+  }
+  get_pix(self.ref_img, c, ry)
+}
+
+///|
+fn ref_views(
+  ref_img : Array[Array[Int32]],
+  w : Int32,
+  y : Int32,
+  dx : Int32,
+  dy : Int32,
+  pad : Int32,
+) -> Array[RefView] {
+  let (rw, _) = dims(ref_img)
+  let padded = (rw + 31) / 32 * 32
+  let views : Array[RefView] = []
+  let mut cur_x = 0
+  let mut zero = false
+  for x in 0..<w {
+    let rx = x - dx
+    if rx < 0 {
+      zero = true
+      cur_x = 0
+    } else if rx + 1 >= cur_x + 32 || rx < cur_x {
+      cur_x = if rx - 1 > 0 { rx - 1 } else { 0 }
+      zero = false
+    }
+    views.push({ ref_img, rw, padded, y, dy, pad, rx, cur_x, zero, })
+  }
+  views
+}
+
+///|
+fn refine_context(
+  img : Array[Array[Int32]],
+  f : RefView,
+  x : Int32,
+  y : Int32,
+  t : Int32,
+  at : ((Int32, Int32), (Int32, Int32)),
+  ref_img : Array[Array[Int32]],
+  dx : Int32,
+  dy : Int32,
+  default_at_flag : Bool,
+) -> Int32 {
+  fn r(ax : Int32, ay : Int32) -> Int32 {
+    get_pix(img, x + ax, y + ay)
+  }
+
+  if t == 0 {
+    let a2 = if default_at_flag {
+      f.at(at.1.0, at.1.1)
+    } else {
+      get_pix(ref_img, x - dx + at.1.0, y - dy + at.1.1)
+    }
+    (r(at.0.0, at.0.1) << 12) |
+    (r(0, -1) << 11) |
+    (r(1, -1) << 10) |
+    (r(-1, 0) << 9) |
+    (a2 << 8) |
+    (f.at(0, -1) << 7) |
+    (f.at(1, -1) << 6) |
+    (f.at(-1, 0) << 5) |
+    (f.at(0, 0) << 4) |
+    (f.at(1, 0) << 3) |
+    (f.at(-1, 1) << 2) |
+    (f.at(0, 1) << 1) |
+    f.at(1, 1)
+  } else {
+    (r(-1, -1) << 9) |
+    (r(0, -1) << 8) |
+    (r(1, -1) << 7) |
+    (r(-1, 0) << 6) |
+    (f.at(0, -1) << 5) |
+    (f.at(-1, 0) << 4) |
+    (f.at(0, 0) << 3) |
+    (f.at(1, 0) << 2) |
+    (f.at(0, 1) << 1) |
+    f.at(1, 1)
+  }
+}
+
+///|
+fn view_uniform(v : RefView) -> Bool {
+  let first = v.at(-1, -1)
+  for i in -1..<=1 {
+    for j in -1..<=1 {
+      if v.at(i, j) != first {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
+fn encode_refinement(
+  enc : MQEncoder,
+  ctx : Array[Int32],
+  img : Array[Array[Int32]],
+  ref_img : Array[Array[Int32]],
+  dx : Int32,
+  dy : Int32,
+  t : Int32,
+  at : ((Int32, Int32), (Int32, Int32)),
+  tpgron~ : Bool = false,
+  pad~ : Int32 = 0,
+) -> Unit {
+  let (w, h) = dims(img)
+  let mut ltp = 0
+  let sltp = if t == 0 { 0x10 } else { 0x8 }
+  let default_at_flag = t == 0 &&
+    at.0.0 == -1 &&
+    at.0.1 == -1 &&
+    at.1.0 == -1 &&
+    at.1.1 == -1
+  for y in 0..<h {
+    let views = ref_views(ref_img, w, y, dx, dy, pad)
+    if tpgron {
+      let mut typical = 1
+      for x in 0..<w {
+        if view_uniform(views[x]) && img[y][x] != views[x].at(0, 0) {
+          typical = 0
+          break
+        }
+      }
+      enc.encode(ctx, sltp, typical ^ ltp)
+      ltp = typical
+    }
+    for x in 0..<w {
+      if ltp != 0 && view_uniform(views[x]) {
+        continue
+      }
+      let f = views[x]
+      enc.encode(
+        ctx,
+        refine_context(img, f, x, y, t, at, ref_img, dx, dy, default_at_flag),
+        img[y][x],
+      )
+    }
+  }
+}
+
+///|
+fn rat_bytes(at : ((Int32, Int32), (Int32, Int32))) -> Bytes {
+  let b = Buffer(capacity=4)
+  write_i8(b, at.0.0)
+  write_i8(b, at.0.1)
+  write_i8(b, at.1.0)
+  write_i8(b, at.1.1)
+  b.to_bytes()
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Huffman tables (Annex B)
+
+///|
+struct HuffLeaf {
+  code : String
+  low : Int64
+  rangelen : Int32
+  is_lower : Bool
+  is_oob : Bool
+}
+
+///|
+enum TableNode {
+  Inter(Int32, Int32)
+  Leaf(Int64, Int32, Bool, Bool)
+  Empty
+}
+
+///|
+async fn load_standard_tables(root : String) -> Map[String, Array[HuffLeaf]] {
+  let src = @utf8.decode_lossy(
+    @fs.read_file(
+      join_path(
+        root, "target/hayro/hayro-jbig2/src/huffman_tables_generated.rs",
+      ),
+    ).binary(),
+  )
+  let inter_re = @regexp.compile(
+    "N::Intermediate \\{ zero: (?:Some\\(nz\\((\\d+)\\)\\)|None), one: (?:Some\\(nz\\((\\d+)\\)\\)|None) \\},",
+  )
+  let leaf_re = @regexp.compile(
+    "N::Leaf\\(L \\{ range_low: (-?\\d+), range_length: (\\d+), is_lower: (\\w+), is_out_of_band: (\\w+) \\}\\),",
+  )
+  let header_re = @regexp.compile(
+    "const TABLE_(\\w): \\[N; INLINE_TABLE_SIZE\\] = \\[\\n",
+  )
+  let out : Map[String, Array[HuffLeaf]] = Map([])
+  let mut rest : StringView = src[:]
+  while true {
+    let hm = header_re.execute(rest)
+    if !hm.matched() {
+      break
+    }
+    let name = hm.get(1).unwrap().to_owned()
+    let after_hdr = hm.after()
+    let end_idx = match after_hdr.find("\n];") {
+      Some(idx) => idx
+      None => abort("unterminated TABLE_\{name}")
+    }
+    let body = after_hdr[:end_idx]
+    rest = after_hdr[end_idx + 3:]
+    let nodes : Array[TableNode] = []
+    for line_v in body.split("\n") {
+      let line = line_v.trim()
+      let im = inter_re.execute(line)
+      if im.matched() {
+        let z = match im.get(1) {
+          Some(s) if !s.is_empty() => @string.parse_int(s) catch { _ => 0 }
+          _ => 0
+        }
+        let o = match im.get(2) {
+          Some(s) if !s.is_empty() => @string.parse_int(s) catch { _ => 0 }
+          _ => 0
+        }
+        nodes.push(Inter(z, o))
+        continue
+      }
+      let lm = leaf_re.execute(line)
+      if lm.matched() {
+        let rl_low = @string.parse_int64(lm.get(1).unwrap()) catch { _ => 0L }
+        let rlen = @string.parse_int(lm.get(2).unwrap()) catch { _ => 0 }
+        let is_low = lm.get(3).unwrap() == "true"
+        let is_oob = lm.get(4).unwrap() == "true"
+        nodes.push(Leaf(rl_low, rlen, is_low, is_oob))
+        continue
+      }
+      nodes.push(Empty)
+    }
+    let leaves : Array[HuffLeaf] = []
+    fn walk(idx : Int32, code : String) {
+      match nodes[idx] {
+        Inter(z, o) => {
+          if z != 0 {
+            walk(z, code + "0")
+          }
+          if o != 0 {
+            walk(o, code + "1")
+          }
+        }
+        Leaf(low, rangelen, is_lower, is_oob) =>
+          leaves.push({ code, low, rangelen, is_lower, is_oob, })
+        Empty => ()
+      }
+    }
+
+    walk(0, "")
+    let tnum = name.code_unit_at(0).to_int() - 65 + 1
+    out["B\{tnum}"] = leaves
+  }
+  out
+}
+
+///|
+fn fmt_bin(v : Int32, width : Int32) -> String {
+  let sb = StringBuilder()
+  let mut i = width - 1
+  while i >= 0 {
+    sb.write_char(if ((v >> i) & 1) != 0 { '1' } else { '0' })
+    i -= 1
+  }
+  sb.to_string()
+}
+
+///|
+// B.3: lines are (range_low, preflen, rangelen, is_lower, is_oob)
+fn assign_codes(
+  lines : Array[(Int64, Int32, Int32, Bool, Bool)],
+) -> Array[HuffLeaf] {
+  let mut lenmax = 0
+  for l in lines {
+    if l.1 > lenmax {
+      lenmax = l.1
+    }
+  }
+  let count = Array::make(lenmax + 1, 0)
+  for l in lines {
+    count[l.1] += 1
+  }
+  count[0] = 0
+  let first = Array::make(lenmax + 1, 0)
+  let codes : Array[String?] = Array::make(lines.length(), None)
+  for cur in 1..<=lenmax {
+    first[cur] = (first[cur - 1] + count[cur - 1]) * 2
+    let mut code = first[cur]
+    for i, l in lines {
+      if l.1 == cur {
+        codes[i] = Some(fmt_bin(code, cur))
+        code += 1
+      }
+    }
+  }
+  let out : Array[HuffLeaf] = []
+  for i, l in lines {
+    if l.1 > 0 {
+      out.push({
+        code: codes[i].unwrap(),
+        low: l.0,
+        rangelen: l.2,
+        is_lower: l.3,
+        is_oob: l.4,
+      })
+    }
+  }
+  out
+}
+
+///|
+fn huff_encode(bw : BitWriter, table : Array[HuffLeaf], v : Int32?) -> Unit {
+  for leaf in table {
+    match v {
+      None => {
+        if leaf.is_oob {
+          bw.put_code(leaf.code)
+          return
+        }
+        continue
+      }
+      Some(iv) => {
+        if leaf.is_oob {
+          continue
+        }
+        let v64 = iv.to_int64()
+        let span = 1L << leaf.rangelen
+        if leaf.is_lower {
+          if v64 <= leaf.low && leaf.low - v64 < span {
+            bw.put_code(leaf.code)
+            bw.put64(leaf.rangelen, leaf.low - v64)
+            return
+          }
+        } else if v64 >= leaf.low && v64 < leaf.low + span {
+          bw.put_code(leaf.code)
+          bw.put64(leaf.rangelen, v64 - leaf.low)
+          return
+        }
+      }
+    }
+  }
+  abort("value not in huffman table")
+}
+
+///|
+fn custom_table(
+  htoob : Bool,
+  htps : Int32,
+  htrs : Int32,
+  low : Int32,
+  high : Int32,
+  prefs : Array[Int32],
+  rangelens : Array[Int32],
+  lowpref : Int32,
+  highpref : Int32,
+  oobpref : Int32,
+) -> (Bytes, Array[HuffLeaf]) {
+  let bw = BitWriter::new()
+  bw.put(8, (if htoob { 1 } else { 0 }) | ((htps - 1) << 1) | ((htrs - 1) << 4))
+  bw.put64(32, low.to_int64() & 0xFFFFFFFFL)
+  bw.put64(32, high.to_int64() & 0xFFFFFFFFL)
+  let lines : Array[(Int64, Int32, Int32, Bool, Bool)] = []
+  let mut cur = low.to_int64()
+  let mut i = 0
+  while cur < high.to_int64() {
+    bw.put(htps, prefs[i])
+    bw.put(htrs, rangelens[i])
+    lines.push((cur, prefs[i], rangelens[i], false, false))
+    cur += 1L << rangelens[i]
+    i += 1
+  }
+  bw.put(htps, lowpref)
+  lines.push((low.to_int64() - 1L, lowpref, 32, true, false))
+  bw.put(htps, highpref)
+  lines.push((cur, highpref, 32, false, false))
+  if htoob {
+    bw.put(htps, oobpref)
+    lines.push((0L, oobpref, 0, false, true))
+  }
+  (bw.to_bytes(), assign_codes(lines))
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Segments and files
+
+///|
+fn region_info(
+  w : Int32,
+  h : Int32,
+  x : Int32,
+  y : Int32,
+  op~ : String = "or",
+  extra~ : Int32 = 0,
+) -> Bytes {
+  let b = Buffer(capacity=17)
+  write_u32_be(b, w)
+  write_u32_be(b, h)
+  write_u32_be(b, x)
+  write_u32_be(b, y)
+  b.write_byte((combop_code(op) | extra).to_byte())
+  b.to_bytes()
+}
+
+///|
+struct Seg {
+  num : Int32
+  typ : Int32
+  data : Bytes
+  referred : Array[Int32]
+  page : Int32
+  unknown_len : Bool
+  retain : Bool
+}
+
+///|
+fn seg(
+  num : Int32,
+  typ : Int32,
+  data : Bytes,
+  referred~ : Array[Int32] = [],
+  page~ : Int32 = 1,
+  unknown_len~ : Bool = false,
+  retain~ : Bool = true,
+) -> Seg {
+  { num, typ, data, referred, page, unknown_len, retain, }
+}
+
+///|
+fn Seg::header(self : Seg) -> Bytes {
+  let out = Buffer(capacity=32)
+  write_u32_be(out, self.num)
+  out.write_byte(
+    (self.typ |
+    (if self.page > 255 { 0x40 } else { 0 }) |
+    (if self.retain { 0 } else { 0x80 })).to_byte(),
+  )
+  let n = self.referred.length()
+  if n <= 4 {
+    out.write_byte((n << 5).to_byte())
+  } else {
+    write_u32_be(out, 0xE0000000 | n)
+    for _ in 0..<((n + 8) / 8) {
+      out.write_byte(b'\x00')
+    }
+  }
+  for r in self.referred {
+    if self.num <= 256 {
+      out.write_byte((r & 0xFF).to_byte())
+    } else if self.num <= 65536 {
+      write_u16_be(out, r)
+    } else {
+      write_u32_be(out, r)
+    }
+  }
+  if self.page > 255 {
+    write_u32_be(out, self.page)
+  } else {
+    out.write_byte((self.page & 0xFF).to_byte())
+  }
+  write_u32_be(out, if self.unknown_len { -1 } else { self.data.length() })
+  out.to_bytes()
+}
+
+///|
+fn Seg::to_bytes(self : Seg) -> Bytes {
+  let out = Buffer(capacity=self.data.length() + 32)
+  out.write_bytesview(self.header())
+  out.write_bytesview(self.data)
+  out.to_bytes()
+}
+
+///|
+let file_id : Bytes = b"\x97\x4A\x42\x32\x0D\x0A\x1A\x0A"
+
+///|
+fn embedded(segs : Array[Seg]) -> Bytes {
+  let out = Buffer(capacity=256)
+  for s in segs {
+    out.write_bytesview(s.to_bytes())
+  }
+  out.to_bytes()
+}
+
+///|
+fn standalone(
+  segs : Array[Seg],
+  random_access~ : Bool = false,
+  pages~ : Int32? = Some(1),
+) -> Bytes {
+  let mut flags = if random_access { 0 } else { 1 }
+  match pages {
+    None => flags = flags | 2
+    Some(_) => ()
+  }
+  let out = Buffer(capacity=256)
+  out.write_bytesview(file_id)
+  out.write_byte(flags.to_byte())
+  match pages {
+    Some(p) => write_u32_be(out, p)
+    None => ()
+  }
+  if random_access {
+    for s in segs {
+      out.write_bytesview(s.header())
+    }
+    for s in segs {
+      out.write_bytesview(s.data)
+    }
+  } else {
+    out.write_bytesview(embedded(segs))
+  }
+  out.to_bytes()
+}
+
+///|
+fn page_info(
+  w : Int32,
+  h : Int32,
+  default_pix~ : Int32 = 0,
+  striped~ : Bool = false,
+  stripe~ : Int32 = 0,
+) -> Seg {
+  let flags = (default_pix << 2) | 1
+  let b = Buffer(capacity=19)
+  write_u32_be(b, w)
+  write_u32_be(b, h)
+  write_u32_be(b, 0)
+  write_u32_be(b, 0)
+  b.write_byte(flags.to_byte())
+  write_u16_be(b, (if striped { 0x8000 } else { 0 }) | stripe)
+  seg(0, 48, b.to_bytes())
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Region encoders (segment data)
+
+///|
+struct Env {
+  ccitt : CcittTables
+  std : Map[String, Array[HuffLeaf]]
+}
+
+///|
+fn generic_segment(
+  env : Env,
+  img : Array[Array[Int32]],
+  t~ : Int32 = 0,
+  at~ : Array[(Int32, Int32)]? = None,
+  tpgdon~ : Bool = false,
+  mmr_~ : Bool = false,
+  eofb~ : Bool = false,
+  x~ : Int32 = 0,
+  y~ : Int32 = 0,
+  op~ : String = "or",
+  unknown_len~ : Bool = false,
+  row_count~ : Int32? = None,
+) -> Bytes {
+  let (w, h) = dims(img)
+  let use_at = match at {
+    Some(a) => a
+    None => default_at(t)
+  }
+  let flags = (if mmr_ { 1 } else { 0 }) |
+    (t << 1) |
+    (if tpgdon { 8 } else { 0 })
+  let data = Buffer(capacity=128)
+  data.write_bytesview(region_info(w, h, x, y, op~))
+  data.write_byte(flags.to_byte())
+  let coded = if mmr_ {
+    mmr(env.ccitt, img, eofb=eofb || unknown_len)
+  } else {
+    data.write_bytesview(at_bytes(t, use_at))
+    let enc = MQEncoder::new()
+    encode_generic(
+      enc,
+      Array::make(1 << ctx_bits(t), 0),
+      img,
+      t,
+      use_at,
+      tpgdon~,
+    )
+    enc.flush()
+  }
+  data.write_bytesview(coded)
+  if unknown_len {
+    if mmr_ {
+      data.write_bytesview(b"\x00\x00")
+    }
+    write_u32_be(
+      data,
+      match row_count {
+        Some(rc) => rc
+        None => h
+      },
+    )
+  }
+  data.to_bytes()
+}
+
+///|
+let default_rat : ((Int32, Int32), (Int32, Int32)) = ((-1, -1), (-1, -1))
+
+///|
+fn refinement_segment(
+  img : Array[Array[Int32]],
+  ref_img : Array[Array[Int32]],
+  dx : Int32,
+  dy : Int32,
+  t~ : Int32 = 0,
+  at~ : ((Int32, Int32), (Int32, Int32)) = default_rat,
+  tpgron~ : Bool = false,
+  x~ : Int32 = 0,
+  y~ : Int32 = 0,
+  op~ : String = "or",
+  pad~ : Int32 = 0,
+) -> Bytes {
+  let (w, h) = dims(img)
+  let data = Buffer(capacity=128)
+  data.write_bytesview(region_info(w, h, x, y, op~))
+  data.write_byte((t | (if tpgron { 2 } else { 0 })).to_byte())
+  if t == 0 {
+    data.write_bytesview(rat_bytes(at))
+  }
+  let enc = MQEncoder::new()
+  encode_refinement(
+    enc,
+    Array::make(1 << (if t == 0 { 13 } else { 10 }), 0),
+    img,
+    ref_img,
+    dx,
+    dy,
+    t,
+    at,
+    tpgron~,
+    pad~,
+  )
+  data.write_bytesview(enc.flush())
+  data.to_bytes()
+}
+
+///|
+fn gray_planes(
+  gi : Array[Array[Int32]],
+  bpp : Int32,
+) -> Array[Array[Array[Int32]]] {
+  let planes : Array[Array[Array[Int32]]] = []
+  let mut j = bpp - 1
+  while j >= 0 {
+    let p : Array[Array[Int32]] = []
+    for row in gi {
+      let r : Array[Int32] = []
+      for v in row {
+        let mut b = (v >> j) & 1
+        if j < bpp - 1 {
+          b = b ^ ((v >> (j + 1)) & 1)
+        }
+        r.push(b)
+      }
+      p.push(r)
+    }
+    planes.push(p)
+    j -= 1
+  }
+  planes
+}
+
+///|
+fn pattern_dict_segment(
+  env : Env,
+  patterns : Array[Array[Array[Int32]]],
+  t~ : Int32 = 0,
+  mmr_~ : Bool = false,
+) -> Bytes {
+  let (pw, ph) = dims(patterns[0])
+  let coll : Array[Array[Int32]] = []
+  for y in 0..<ph {
+    let row : Array[Int32] = []
+    for p in patterns {
+      for v in p[y] {
+        row.push(v)
+      }
+    }
+    coll.push(row)
+  }
+  let data = Buffer(capacity=128)
+  data.write_byte(((if mmr_ { 1 } else { 0 }) | (t << 1)).to_byte())
+  data.write_byte(pw.to_byte())
+  data.write_byte(ph.to_byte())
+  write_u32_be(data, patterns.length() - 1)
+  if mmr_ {
+    data.write_bytesview(mmr(env.ccitt, coll, eofb=true))
+    return data.to_bytes()
+  }
+  let at = if t == 0 {
+    [(-pw, 0), (-3, -1), (2, -2), (-2, -2)]
+  } else {
+    [(-pw, 0)]
+  }
+  let enc = MQEncoder::new()
+  encode_generic(enc, Array::make(1 << ctx_bits(t), 0), coll, t, at)
+  data.write_bytesview(enc.flush())
+  data.to_bytes()
+}
+
+///|
+fn halftone(
+  env : Env,
+  region_w : Int32,
+  region_h : Int32,
+  patterns : Array[Array[Array[Int32]]],
+  gi_in : Array[Array[Int32]],
+  hgx : Int32,
+  hgy : Int32,
+  hrx : Int32,
+  hry : Int32,
+  t~ : Int32 = 0,
+  mmr_~ : Bool = false,
+  skip~ : Bool = false,
+  hop~ : String = "or",
+  defpix~ : Int32 = 0,
+  x~ : Int32 = 0,
+  y~ : Int32 = 0,
+  op~ : String = "or",
+) -> (Bytes, Array[Array[Int32]]) {
+  let gh = gi_in.length()
+  let gw = gi_in[0].length()
+  let (pw, ph) = dims(patterns[0])
+  let n = patterns.length()
+  let bpp = if n > 1 { bit_length(n - 1) } else { 1 }
+  let skipped : Map[(Int32, Int32), Bool] = Map([])
+  let gi = clone_img(gi_in)
+  if skip {
+    for m in 0..<gh {
+      for k in 0..<gw {
+        let px = (hgx + m * hry + k * hrx) >> 8
+        let py = (hgy + m * hrx - k * hry) >> 8
+        if px + pw <= 0 || px >= region_w || py + ph <= 0 || py >= region_h {
+          skipped[(k, m)] = true
+          gi[m][k] = 0
+        }
+      }
+    }
+  }
+  let flags = (if mmr_ { 1 } else { 0 }) |
+    (t << 1) |
+    (if skip { 8 } else { 0 }) |
+    (combop_code(hop) << 4) |
+    (if defpix != 0 { 0x80 } else { 0 })
+  let data = Buffer(capacity=256)
+  data.write_bytesview(region_info(region_w, region_h, x, y, op~))
+  data.write_byte(flags.to_byte())
+  write_u32_be(data, gw)
+  write_u32_be(data, gh)
+  write_u32_be(data, hgx)
+  write_u32_be(data, hgy)
+  write_u16_be(data, hrx)
+  write_u16_be(data, hry)
+  let planes = gray_planes(gi, bpp)
+  if mmr_ {
+    for p in planes {
+      data.write_bytesview(mmr(env.ccitt, p, eofb=false))
+    }
+  } else {
+    let enc = MQEncoder::new()
+    let ctx = Array::make(1 << ctx_bits(t), 0)
+    let sk : ((Int32, Int32) -> Bool)? = if skip {
+      Some(fn(xx, yy) { skipped.contains((xx, yy)) })
+    } else {
+      None
+    }
+    for p in planes {
+      encode_generic(enc, ctx, p, t, default_at(t), tpgdon=false, skip=sk)
+    }
+    data.write_bytesview(enc.flush())
+  }
+  let region = blank(region_w, region_h, v=defpix)
+  for m in 0..<gh {
+    for k in 0..<gw {
+      let px = (hgx + m * hry + k * hrx) >> 8
+      let py = (hgy + m * hrx - k * hry) >> 8
+      combine(region, patterns[gi[m][k]], px, py, hop)
+    }
+  }
+  (data.to_bytes(), region)
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Text regions (6.4) and symbol dictionaries (6.5)
+
+///|
+fn corner_code(corner : String) -> Int32 {
+  match corner {
+    "bl" => 0
+    "tl" => 1
+    "br" => 2
+    "tr" => 3
+    _ => abort("unknown corner: \{corner}")
+  }
+}
+
+///|
+struct RefineInfo {
+  rdw : Int32
+  rdh : Int32
+  rdx : Int32
+  rdy : Int32
+  target : Array[Array[Int32]]
+}
+
+///|
+struct TextInst {
+  sym : Int32
+  s : Int32
+  t : Int32
+  rf : RefineInfo?
+}
+
+///|
+fn text_inst(
+  sym : Int32,
+  s : Int32,
+  t : Int32,
+  rf~ : RefineInfo? = None,
+) -> TextInst {
+  { sym, s, t, rf, }
+}
+
+///|
+struct ArithTextState {
+  enc : MQEncoder
+  ints : Map[String, IntCoder]
+  id : IdCoder
+  gr_ctx : Array[Int32]
+}
+
+///|
+struct HuffTextState {
+  bw : BitWriter
+  tables : Map[String, Array[HuffLeaf]]
+  codelen : Int32
+}
+
+///|
+enum TextCoder {
+  Arith(ArithTextState)
+  Huff(HuffTextState)
+}
+
+///|
+fn make_arith_text(
+  enc : MQEncoder,
+  codelen : Int32,
+  gr_ctx : Array[Int32],
+  ints_opt~ : Map[String, IntCoder]? = None,
+  id_opt~ : IdCoder? = None,
+) -> TextCoder {
+  let ints = match ints_opt {
+    Some(m) => m
+    None => Map([])
+  }
+  let keys = ["dt", "fs", "ds", "it", "ri", "rdw", "rdh", "rdx", "rdy"]
+  for k in keys {
+    if !ints.contains(k) {
+      ints[k] = IntCoder::new()
+    }
+  }
+  let id = match id_opt {
+    Some(c) => c
+    None => IdCoder::new(codelen)
+  }
+  Arith({ enc, ints, id, gr_ctx, })
+}
+
+///|
+fn TextCoder::put_int(self : TextCoder, k : String, v : Int32?) -> Unit {
+  match self {
+    Arith(st) => st.ints.get(k).unwrap().encode(st.enc, v)
+    Huff(st) => huff_encode(st.bw, st.tables.get(k).unwrap(), v)
+  }
+}
+
+///|
+fn TextCoder::put_sym(self : TextCoder, v : Int32) -> Unit {
+  match self {
+    Arith(st) => st.id.encode(st.enc, v)
+    Huff(st) => st.bw.put(st.codelen, v)
+  }
+}
+
+///|
+fn TextCoder::put_t(self : TextCoder, v : Int32, logss : Int32) -> Unit {
+  match self {
+    Arith(_) => self.put_int("it", Some(v))
+    Huff(st) => st.bw.put(logss, v)
+  }
+}
+
+///|
+fn TextCoder::put_ri(self : TextCoder, v : Int32) -> Unit {
+  match self {
+    Arith(_) => self.put_int("ri", Some(v))
+    Huff(st) => st.bw.put(1, v)
+  }
+}
+
+///|
+fn TextCoder::put_refine(
+  self : TextCoder,
+  target : Array[Array[Int32]],
+  ref_img : Array[Array[Int32]],
+  dx : Int32,
+  dy : Int32,
+  rt : Int32,
+  rat : ((Int32, Int32), (Int32, Int32)),
+) -> Unit {
+  match self {
+    Arith(st) =>
+      encode_refinement(st.enc, st.gr_ctx, target, ref_img, dx, dy, rt, rat)
+    Huff(st) => {
+      let enc = MQEncoder::new()
+      encode_refinement(
+        enc,
+        Array::make(1 << (if rt == 0 { 13 } else { 10 }), 0),
+        target,
+        ref_img,
+        dx,
+        dy,
+        rt,
+        rat,
+      )
+      let data = enc.flush()
+      huff_encode(st.bw, st.tables.get("rsize").unwrap(), Some(data.length()))
+      st.bw.extend_bytes(data)
+    }
+  }
+}
+
+///|
+fn text_encode(
+  coder : TextCoder,
+  symbols : Array[Array[Array[Int32]]],
+  insts : Array[TextInst],
+  logss~ : Int32 = 0,
+  corner~ : String = "tl",
+  transposed~ : Bool = false,
+  dsoffset~ : Int32 = 0,
+  refine~ : Bool = false,
+  rt~ : Int32 = 0,
+  rat~ : ((Int32, Int32), (Int32, Int32)) = default_rat,
+  region~ : Array[Array[Int32]]? = None,
+  op~ : String = "or",
+) -> Unit {
+  let ss = 1 << logss
+  let indexed : Array[(Int32, Int32, TextInst)] = []
+  for idx, inst in insts {
+    indexed.push((floor_div(inst.t, ss), idx, inst))
+  }
+  indexed.sort_by(fn(a, b) { if a.0 != b.0 { a.0 - b.0 } else { a.1 - b.1 } })
+  let strips : Array[(Int32, Array[TextInst])] = []
+  for item in indexed {
+    let base = item.0 * ss
+    if !strips.is_empty() && strips[strips.length() - 1].0 == base {
+      strips[strips.length() - 1].1.push(item.2)
+    } else {
+      strips.push((base, [item.2]))
+    }
+  }
+  let mut strip_t = -ss
+  coder.put_int("dt", Some(1))
+  let mut first_s = 0
+  for strip in strips {
+    let (base, sis) = strip
+    coder.put_int("dt", Some(floor_div(base - strip_t, ss)))
+    strip_t = base
+    let mut cur_s : Int32? = None
+    for inst in sis {
+      let ref_img = symbols[inst.sym]
+      let bm = match inst.rf {
+        Some(rf) => rf.target
+        None => ref_img
+      }
+      let (w, h) = dims(bm)
+      let pre = if !transposed && (corner == "tr" || corner == "br") {
+        w - 1
+      } else if transposed && (corner == "bl" || corner == "br") {
+        h - 1
+      } else {
+        0
+      }
+      let target = inst.s - pre
+      match cur_s {
+        None => {
+          coder.put_int("fs", Some(target - first_s))
+          first_s = target
+        }
+        Some(cs) => coder.put_int("ds", Some(target - (cs + dsoffset)))
+      }
+      if ss != 1 {
+        coder.put_t(inst.t - base, logss)
+      }
+      coder.put_sym(inst.sym)
+      if refine {
+        match inst.rf {
+          None => coder.put_ri(0)
+          Some(rf) => {
+            coder.put_ri(1)
+            coder.put_int("rdw", Some(rf.rdw))
+            coder.put_int("rdh", Some(rf.rdh))
+            coder.put_int("rdx", Some(rf.rdx))
+            coder.put_int("rdy", Some(rf.rdy))
+            coder.put_refine(
+              rf.target,
+              ref_img,
+              (rf.rdw >> 1) + rf.rdx,
+              (rf.rdh >> 1) + rf.rdy,
+              rt,
+              rat,
+            )
+          }
+        }
+      }
+      match region {
+        Some(reg) => {
+          let (x, y) = if !transposed {
+            match corner {
+              "tl" => (inst.s, inst.t)
+              "tr" => (inst.s - w + 1, inst.t)
+              "bl" => (inst.s, inst.t - h + 1)
+              _ => (inst.s - w + 1, inst.t - h + 1)
+            }
+          } else {
+            match corner {
+              "tl" => (inst.t, inst.s)
+              "tr" => (inst.t - w + 1, inst.s)
+              "bl" => (inst.t, inst.s - h + 1)
+              _ => (inst.t - w + 1, inst.s - h + 1)
+            }
+          }
+          combine(reg, bm, x, y, op)
+        }
+        None => ()
+      }
+      let post = if !transposed && (corner == "tl" || corner == "bl") {
+        w - 1
+      } else if transposed && (corner == "tl" || corner == "tr") {
+        h - 1
+      } else {
+        0
+      }
+      cur_s = Some(inst.s + post)
+    }
+    coder.put_int("ds", None)
+  }
+}
+
+///|
+fn text_segment(
+  env : Env,
+  w : Int32,
+  h : Int32,
+  symbols : Array[Array[Array[Int32]]],
+  insts : Array[TextInst],
+  huffman~ : Bool = false,
+  logss~ : Int32 = 0,
+  corner~ : String = "tl",
+  transposed~ : Bool = false,
+  dsoffset~ : Int32 = 0,
+  refine~ : Bool = false,
+  rt~ : Int32 = 0,
+  rat~ : ((Int32, Int32), (Int32, Int32)) = default_rat,
+  sbop~ : String = "or",
+  defpix~ : Int32 = 0,
+  x~ : Int32 = 0,
+  y~ : Int32 = 0,
+  op~ : String = "or",
+  hflags~ : Array[Int32] = [0, 0, 0, 0, 0, 0, 0, 0],
+  custom~ : Array[Array[HuffLeaf]] = [],
+  idlen~ : Int32? = None,
+) -> (Bytes, Array[Array[Int32]]) {
+  let region = blank(w, h, v=defpix)
+  let flags = (if huffman { 1 } else { 0 }) |
+    (if refine { 2 } else { 0 }) |
+    (logss << 2) |
+    (corner_code(corner) << 4) |
+    (if transposed { 0x40 } else { 0 }) |
+    (combop_code(sbop) << 7) |
+    (if defpix != 0 { 0x200 } else { 0 }) |
+    ((dsoffset & 0x1F) << 10) |
+    (rt << 15)
+  let data = Buffer(capacity=256)
+  data.write_bytesview(region_info(w, h, x, y, op~))
+  write_u16_be(data, flags)
+  if huffman {
+    write_u16_be(
+      data,
+      hflags[0] |
+      (hflags[1] << 2) |
+      (hflags[2] << 4) |
+      (hflags[3] << 6) |
+      (hflags[4] << 8) |
+      (hflags[5] << 10) |
+      (hflags[6] << 12) |
+      (hflags[7] << 14),
+    )
+  }
+  if refine && rt == 0 {
+    data.write_bytesview(rat_bytes(rat))
+  }
+  write_u32_be(data, insts.length())
+  if huffman {
+    let mut cust_idx = 0
+    let tables : Map[String, Array[HuffLeaf]] = Map([])
+    let specs : Array[(String, Int32, Array[String])] = [
+      ("fs", hflags[0], ["B6", "B7"]),
+      ("ds", hflags[1], ["B8", "B9", "B10"]),
+      ("dt", hflags[2], ["B11", "B12", "B13"]),
+      ("rdw", hflags[3], ["B14", "B15"]),
+      ("rdh", hflags[4], ["B14", "B15"]),
+      ("rdy", hflags[5], ["B14", "B15"]),
+      ("rdx", hflags[6], ["B14", "B15"]),
+      ("rsize", hflags[7], ["B1"]),
+    ]
+    for sp in specs {
+      let (k, sel, stds) = sp
+      if sel == 3 || (k == "rsize" && sel == 1) {
+        tables[k] = custom[cust_idx]
+        cust_idx += 1
+      } else {
+        tables[k] = env.std.get(stds[sel]).unwrap()
+      }
+    }
+    let bw = BitWriter::new()
+    let n = symbols.length()
+    let l = match idlen {
+      Some(v) => v
+      None => {
+        let scl = symcodelen(n)
+        if scl > 1 {
+          scl
+        } else {
+          1
+        }
+      }
+    }
+    let rl = Array::make(35, 0)
+    rl[l] = 1
+    rl[32] = 2
+    rl[33] = 3
+    for v in rl {
+      bw.put(4, v)
+    }
+    let rl_lines : Array[(Int64, Int32, Int32, Bool, Bool)] = []
+    for i in 0..<35 {
+      rl_lines.push((i.to_int64(), rl[i], 0, false, false))
+    }
+    let rcodes : Map[Int32, String] = Map([])
+    for lf in assign_codes(rl_lines) {
+      rcodes[lf.low.to_int()] = lf.code
+    }
+    let mut i = 0
+    while i < n {
+      if i > 0 && n - i >= 3 {
+        let rep = if n - i < 6 { n - i } else { 6 }
+        bw.put_code(rcodes.get(32).unwrap())
+        bw.put(2, rep - 3)
+        i += rep
+      } else {
+        bw.put_code(rcodes.get(l).unwrap())
+        i += 1
+      }
+    }
+    bw.align()
+    let coder = Huff({ bw, tables, codelen: l, })
+    text_encode(
+      coder,
+      symbols,
+      insts,
+      logss~,
+      corner~,
+      transposed~,
+      dsoffset~,
+      refine~,
+      rt~,
+      rat~,
+      region=Some(region),
+      op=sbop,
+    )
+    data.write_bytesview(bw.to_bytes())
+  } else {
+    let enc = MQEncoder::new()
+    let coder = make_arith_text(
+      enc,
+      if symbols.is_empty() {
+        0
+      } else {
+        symcodelen(symbols.length())
+      },
+      Array::make(1 << (if rt == 0 { 13 } else { 10 }), 0),
+    )
+    text_encode(
+      coder,
+      symbols,
+      insts,
+      logss~,
+      corner~,
+      transposed~,
+      dsoffset~,
+      refine~,
+      rt~,
+      rat~,
+      region=Some(region),
+      op=sbop,
+    )
+    data.write_bytesview(enc.flush())
+  }
+  (data.to_bytes(), region)
+}
+
+///|
+enum SymEntry {
+  Bitmap(Array[Array[Int32]])
+  RefSym(Int32, Int32, Int32, Array[Array[Int32]])
+  AggSym(Array[TextInst], Array[Array[Int32]])
+}
+
+///|
+fn entry_bitmap(e : SymEntry) -> Array[Array[Int32]] {
+  match e {
+    Bitmap(b) => b
+    RefSym(_, _, _, b) => b
+    AggSym(_, b) => b
+  }
+}
+
+///|
+fn export_runs(flags : Array[Bool]) -> Array[Int32] {
+  let runs : Array[Int32] = []
+  let mut cur = false
+  let mut i = 0
+  while i < flags.length() {
+    let mut n = 0
+    while i < flags.length() && flags[i] == cur {
+      n += 1
+      i += 1
+    }
+    runs.push(n)
+    cur = !cur
+  }
+  runs
+}
+
+///|
+fn symbol_dict(
+  env : Env,
+  input_syms : Array[Array[Array[Int32]]],
+  classes : Array[(Int32, Array[SymEntry])],
+  exports : Array[Bool],
+  huffman~ : Bool = false,
+  refagg~ : Bool = false,
+  t~ : Int32 = 0,
+  at~ : Array[(Int32, Int32)]? = None,
+  rt~ : Int32 = 0,
+  rat~ : ((Int32, Int32), (Int32, Int32)) = default_rat,
+  dh~ : Int32 = 0,
+  dw~ : Int32 = 0,
+  bmsize_custom~ : Bool = false,
+  agg_custom~ : Bool = false,
+  ctx_used~ : (Array[Int32], Array[Int32])? = None,
+  retain~ : Bool = false,
+  mmr_coll~ : Bool = false,
+  custom~ : Array[Array[HuffLeaf]] = [],
+) -> (
+  Bytes,
+  Array[Array[Array[Int32]]],
+  Array[Array[Array[Int32]]],
+  (Array[Int32], Array[Int32])?,
+) {
+  let use_at = match at {
+    Some(a) => a
+    None => default_at(t)
+  }
+  let new_syms : Array[Array[Array[Int32]]] = []
+  let mut n_new = 0
+  for c in classes {
+    n_new += c.1.length()
+  }
+  let total = input_syms.length() + n_new
+  let mut n_ex = 0
+  for e in exports {
+    if e {
+      n_ex += 1
+    }
+  }
+  let flags = (if huffman { 1 } else { 0 }) |
+    (if refagg { 2 } else { 0 }) |
+    (dh << 2) |
+    (dw << 4) |
+    (if bmsize_custom { 0x40 } else { 0 }) |
+    (if agg_custom { 0x80 } else { 0 }) |
+    (match ctx_used {
+      Some(_) => 0x100
+      None => 0
+    }) |
+    (if retain { 0x200 } else { 0 }) |
+    (t << 10) |
+    (rt << 12)
+  let data = Buffer(capacity=256)
+  write_u16_be(data, flags)
+  if !huffman {
+    data.write_bytesview(at_bytes(t, use_at))
+  }
+  if refagg && rt == 0 {
+    data.write_bytesview(rat_bytes(rat))
+  }
+  write_u32_be(data, n_ex)
+  write_u32_be(data, n_new)
+  let codelen = symcodelen(total)
+  let mut cust_idx = 0
+  let all_syms : Array[Array[Array[Int32]]] = input_syms.copy()
+  if !huffman {
+    let enc = MQEncoder::new()
+    let (gctx, rctx) = match ctx_used {
+      Some((g, r)) => (g.copy(), r.copy())
+      None =>
+        (
+          Array::make(1 << ctx_bits(t), 0),
+          Array::make(1 << (if rt == 0 { 13 } else { 10 }), 0),
+        )
+    }
+    let dh_c = IntCoder::new()
+    let dw_c = IntCoder::new()
+    let ex_c = IntCoder::new()
+    let ai_c = IntCoder::new()
+    let text_ints : Map[String, IntCoder] = Map([])
+    let mut text_id : IdCoder? = None
+    let mut prev_h = 0
+    for cls in classes {
+      let (hgt, entries) = cls
+      dh_c.encode(enc, Some(hgt - prev_h))
+      prev_h = hgt
+      let mut sw = 0
+      for e in entries {
+        let mut bm = entry_bitmap(e)
+        dw_c.encode(enc, Some(dims(bm).0 - sw))
+        sw = dims(bm).0
+        if !refagg {
+          encode_generic(enc, gctx, bm, t, use_at)
+        } else {
+          let id_coder = match text_id {
+            Some(ic) => ic
+            None => {
+              let ic = IdCoder::new(codelen)
+              text_id = Some(ic)
+              ic
+            }
+          }
+          match e {
+            RefSym(ref_id, rdx, rdy, _) => {
+              ai_c.encode(enc, Some(1))
+              let coder = make_arith_text(
+                enc,
+                codelen,
+                rctx,
+                ints_opt=Some(text_ints),
+                id_opt=Some(id_coder),
+              )
+              coder.put_sym(ref_id)
+              coder.put_int("rdx", Some(rdx))
+              coder.put_int("rdy", Some(rdy))
+              encode_refinement(
+                enc,
+                rctx,
+                bm,
+                all_syms[ref_id],
+                rdx,
+                rdy,
+                rt,
+                rat,
+              )
+            }
+            AggSym(insts, _) => {
+              ai_c.encode(enc, Some(insts.length()))
+              let coder = make_arith_text(
+                enc,
+                codelen,
+                rctx,
+                ints_opt=Some(text_ints),
+                id_opt=Some(id_coder),
+              )
+              let (bw, bh) = dims(bm)
+              bm = blank(bw, bh)
+              text_encode(
+                coder,
+                all_syms,
+                insts,
+                refine=true,
+                rt~,
+                rat~,
+                region=Some(bm),
+              )
+            }
+            Bitmap(_) => abort("unexpected Bitmap in refagg symbol_dict")
+          }
+        }
+        new_syms.push(bm)
+        all_syms.push(bm)
+      }
+      dw_c.encode(enc, None)
+    }
+    for run in export_runs(exports) {
+      ex_c.encode(enc, Some(run))
+    }
+    data.write_bytesview(enc.flush())
+    let exported : Array[Array[Array[Int32]]] = []
+    for i, s in all_syms {
+      if exports[i] {
+        exported.push(s)
+      }
+    }
+    return (
+      data.to_bytes(),
+      new_syms,
+      exported,
+      if retain {
+        Some((gctx, rctx))
+      } else {
+        None
+      },
+    )
+  }
+  let bw = BitWriter::new()
+  let dh_t = if dh == 3 {
+    let t0 = custom[cust_idx]
+    cust_idx += 1
+    t0
+  } else {
+    env.std.get(if dh == 0 { "B4" } else { "B5" }).unwrap()
+  }
+  let dw_t = if dw == 3 {
+    let t0 = custom[cust_idx]
+    cust_idx += 1
+    t0
+  } else {
+    env.std.get(if dw == 0 { "B2" } else { "B3" }).unwrap()
+  }
+  let bm_t = if bmsize_custom {
+    let t0 = custom[cust_idx]
+    cust_idx += 1
+    t0
+  } else {
+    env.std.get("B1").unwrap()
+  }
+  let agg_t = if agg_custom {
+    let t0 = custom[cust_idx]
+    cust_idx += 1
+    t0
+  } else {
+    env.std.get("B1").unwrap()
+  }
+  let rctx = Array::make(1 << (if rt == 0 { 13 } else { 10 }), 0)
+  let mut prev_h = 0
+  for cls in classes {
+    let (hgt, entries) = cls
+    huff_encode(bw, dh_t, Some(hgt - prev_h))
+    prev_h = hgt
+    let mut sw = 0
+    for e in entries {
+      let mut bm = entry_bitmap(e)
+      huff_encode(bw, dw_t, Some(dims(bm).0 - sw))
+      sw = dims(bm).0
+      if refagg {
+        match e {
+          RefSym(ref_id, rdx, rdy, _) => {
+            huff_encode(bw, agg_t, Some(1))
+            bw.put(if codelen > 1 { codelen } else { 1 }, ref_id)
+            huff_encode(bw, env.std.get("B15").unwrap(), Some(rdx))
+            huff_encode(bw, env.std.get("B15").unwrap(), Some(rdy))
+            let enc = MQEncoder::new()
+            encode_refinement(
+              enc,
+              rctx,
+              bm,
+              all_syms[ref_id],
+              rdx,
+              rdy,
+              rt,
+              rat,
+            )
+            let coded = enc.flush()
+            huff_encode(bw, env.std.get("B1").unwrap(), Some(coded.length()))
+            bw.extend_bytes(coded)
+          }
+          AggSym(insts, _) => {
+            huff_encode(bw, agg_t, Some(insts.length()))
+            let tables : Map[String, Array[HuffLeaf]] = Map([
+              ("fs", env.std.get("B6").unwrap()),
+              ("ds", env.std.get("B8").unwrap()),
+              ("dt", env.std.get("B11").unwrap()),
+              ("rdw", env.std.get("B15").unwrap()),
+              ("rdh", env.std.get("B15").unwrap()),
+              ("rdx", env.std.get("B15").unwrap()),
+              ("rdy", env.std.get("B15").unwrap()),
+              ("rsize", env.std.get("B1").unwrap()),
+            ])
+            let coder = Huff({ bw, tables, codelen, })
+            let (bmw, bmh) = dims(bm)
+            bm = blank(bmw, bmh)
+            text_encode(
+              coder,
+              all_syms,
+              insts,
+              refine=true,
+              rt~,
+              rat~,
+              region=Some(bm),
+            )
+          }
+          Bitmap(_) => abort("unexpected Bitmap in huffman refagg")
+        }
+      }
+      new_syms.push(bm)
+      all_syms.push(bm)
+    }
+    huff_encode(bw, dw_t, None)
+    if !refagg {
+      let coll : Array[Array[Int32]] = []
+      for y in 0..<hgt {
+        let row : Array[Int32] = []
+        for e in entries {
+          for v in entry_bitmap(e)[y] {
+            row.push(v)
+          }
+        }
+        coll.push(row)
+      }
+      if mmr_coll {
+        let coded = mmr(env.ccitt, coll)
+        huff_encode(bw, bm_t, Some(coded.length()))
+        bw.extend_bytes(coded)
+      } else {
+        huff_encode(bw, bm_t, Some(0))
+        bw.align()
+        for row in coll {
+          let mut x = 0
+          while x < row.length() {
+            let mut byte = 0
+            for k in 0..<8 {
+              if x + k < row.length() {
+                byte = byte | (row[x + k] << (7 - k))
+              }
+            }
+            bw.put(8, byte)
+            x += 8
+          }
+        }
+      }
+    }
+  }
+  for run in export_runs(exports) {
+    huff_encode(bw, env.std.get("B1").unwrap(), Some(run))
+  }
+  let exported : Array[Array[Array[Int32]]] = []
+  for i, s in all_syms {
+    if exports[i] {
+      exported.push(s)
+    }
+  }
+  data.write_bytesview(bw.to_bytes())
+  (data.to_bytes(), new_syms, exported, None)
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Test images
+
+///|
+fn text_image(
+  rng : PyRng,
+  w : Int32,
+  h : Int32,
+  density~ : Double = 0.5,
+) -> Array[Array[Int32]] {
+  let img = blank(w, h)
+  for y in 0..<h {
+    if y % 9 < 6 {
+      let mut x = rng.randrange(0, 5)
+      while x < w {
+        let gw = rng.randrange(2, 7)
+        let lim = if x + gw < w { x + gw } else { w }
+        for i in x..<lim {
+          if rng.random() < density {
+            img[y][i] = 1
+          }
+        }
+        x += gw + rng.randrange(1, 5)
+      }
+    }
+  }
+  for y in 1..<h {
+    if rng.random() < 0.4 {
+      img[y] = img[y - 1].copy()
+    }
+  }
+  img
+}
+
+///|
+fn glyph(rng : PyRng, w : Int32, h : Int32) -> Array[Array[Int32]] {
+  let img = blank(w, h)
+  for y in 0..<h {
+    for x in 0..<w {
+      if (x == 0 || x == w - 1 || y == 0 || y == h - 1) && rng.random() < 0.8 {
+        img[y][x] = 1
+      } else if rng.random() < 0.25 {
+        img[y][x] = 1
+      }
+    }
+  }
+  img
+}
+
+///|
+fn perturb(
+  rng : PyRng,
+  img : Array[Array[Int32]],
+  n~ : Int32 = 3,
+) -> Array[Array[Int32]] {
+  let out = clone_img(img)
+  let (w, h) = dims(img)
+  for _ in 0..<n {
+    let x = rng.randrange1(w)
+    let y = rng.randrange1(h)
+    out[y][x] = out[y][x] ^ 1
+  }
+  out
+}
+
+///|
+fn resized(
+  rng : PyRng,
+  img : Array[Array[Int32]],
+  w : Int32,
+  h : Int32,
+) -> Array[Array[Int32]] {
+  let out = blank(w, h)
+  for y in 0..<h {
+    for x in 0..<w {
+      out[y][x] = get_pix(img, x, y)
+    }
+  }
+  perturb(rng, out, n=2)
+}
+
+///|
+fn crop_img(
+  img : Array[Array[Int32]],
+  x0 : Int32,
+  y0 : Int32,
+  w : Int32,
+  h : Int32,
+) -> Array[Array[Int32]] {
+  let out : Array[Array[Int32]] = []
+  for y in y0..<(y0 + h) {
+    let row : Array[Int32] = []
+    for x in x0..<(x0 + w) {
+      row.push(img[y][x])
+    }
+    out.push(row)
+  }
+  out
+}
+
+///|
+// ---------------------------------------------------------------------------
+// Cases
+
+///|
+struct Cases {
+  out_dir : String
+  files_dir : String
+  rows : Array[(String, String, String, String, String)]
+  mut n : Int32
+}
+
+///|
+async fn Cases::new(out_dir : String) -> Cases {
+  let files_dir = join_path(out_dir, "files")
+  @fs.mkdir(files_dir, permission=0o755, recursive=true, allow_exist=true)
+  let existing = @fs.readdir(files_dir, include_hidden=true)
+  for f in existing {
+    @fs.remove(join_path(files_dir, f), allow_missing=true)
+  }
+  { out_dir, files_dir, rows: [], n: 0, }
+}
+
+///|
+async fn Cases::write(self : Cases, name : String, data : Bytes) -> Unit {
+  @fs.write_file(
+    join_path(self.files_dir, name),
+    data,
+    create_mode=CreateOrTruncate,
+  )
+}
+
+///|
+fn split_ext(name : String) -> (String, String) {
+  match name.rev_find(".") {
+    Some(i) => (name[:i].to_owned(), name[i + 1:].to_owned())
+    None => (name, "")
+  }
+}
+
+///|
+async fn Cases::add(
+  self : Cases,
+  tag : String,
+  data : Bytes,
+  page : Array[Array[Int32]]?,
+  kind~ : String = "embedded",
+  globals_~ : Bytes? = None,
+  rng~ : PyRng? = None,
+  variants~ : Bool = true,
+) -> Unit {
+  let ext = if kind == "file" { "jb2" } else { "bin" }
+  let name = "j\{pad3(self.n)}_\{tag}.\{ext}"
+  self.n += 1
+  self.write(name, data)
+  let (stem, ext2) = split_ext(name)
+  let gname = match globals_ {
+    Some(gdata) => {
+      let gn = stem + ".glob"
+      self.write(gn, gdata)
+      gn
+    }
+    None => "-"
+  }
+  let rec = match page {
+    Some(p) => record(p)
+    None => "-"
+  }
+  self.rows.push((name, gname, kind, tag, rec))
+  if variants && data.length() > 30 {
+    match rng {
+      Some(r) => {
+        if r.random() < 0.35 {
+          let cut = r.randrange(data.length() / 3, data.length())
+          let tn = "\{stem}_trunc.\{ext2}"
+          self.write(tn, data[:cut].to_owned())
+          self.rows.push((tn, gname, kind, tag + ",truncated", "-"))
+        }
+        if r.random() < 0.35 {
+          let d = FixedArray::makei(data.length(), fn(i) { data[i] })
+          let flips = r.randrange(1, 4)
+          for _ in 0..<flips {
+            let idx = r.randrange1(d.length())
+            let bit = 1 << r.randrange1(8)
+            d[idx] = (d[idx].to_int() ^ bit).to_byte()
+          }
+          let cn = "\{stem}_corrupt.\{ext2}"
+          self.write(cn, Bytes::from_array(d[:]))
+          self.rows.push((cn, gname, kind, tag + ",corrupt", "-"))
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+///|
+async fn Cases::save(self : Cases) -> Unit {
+  let sb = StringBuilder()
+  sb.write_string(
+    "# file\tglobals\tkind\ttags\tintended (scripts/gen_jbig2_test_files.mbtx)\n",
+  )
+  for r in self.rows {
+    sb.write_string("\{r.0}\t\{r.1}\t\{r.2}\t\{r.3}\t\{r.4}\n")
+  }
+  @fs.write_file(
+    join_path(self.out_dir, "cases.tsv"),
+    sb.to_string(),
+    create_mode=CreateOrTruncate,
+  )
+}
+
+///|
+fn composed(
+  w : Int32,
+  h : Int32,
+  default_pix : Int32,
+  regions : Array[(Array[Array[Int32]], Int32, Int32, String)],
+) -> Array[Array[Int32]] {
+  let page = blank(w, h, v=default_pix)
+  for r in regions {
+    combine(page, r.0, r.1, r.2, r.3)
+  }
+  page
+}
+
+///|
+async fn gen_generic(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  let sizes : Array[(Int32, Int32)] = [
+    (67, 23),
+    (32, 17),
+    (101, 31),
+    (8, 5),
+    (300, 12),
+  ]
+  for t in 0..<4 {
+    for tpgdon in [false, true] {
+      for custom_at in [false, true] {
+        let (w, h) = rng.choice(sizes)
+        let img = text_image(rng, w, h)
+        let at = if custom_at {
+          let arr : Array[(Int32, Int32)] = []
+          let cnt = if t == 0 { 4 } else { 1 }
+          for _ in 0..<cnt {
+            arr.push((rng.randrange(-8, 9), rng.randrange(-6, 0)))
+          }
+          if t == 0 {
+            arr[1] = (-rng.randrange(1, 9), 0)
+          }
+          arr
+        } else {
+          default_at(t)
+        }
+        let op = rng.choice(["or", "replace"])
+        let segs = [
+          page_info(w, h),
+          seg(1, 38, generic_segment(env, img, t~, at=Some(at), tpgdon~, op~)),
+        ]
+        let tpg_s = if tpgdon { ",tpgdon" } else { "" }
+        let cat_s = if custom_at { ",customat" } else { "" }
+        let tag = "generic,t\{t}\{tpg_s}\{cat_s}"
+        cases.add(tag, embedded(segs), Some(img), rng=Some(rng))
+      }
+    }
+  }
+  let big_sizes : Array[(Int32, Int32)] = [(129, 40), (200, 50), (64, 64)]
+  for i in 0..<4 {
+    let (w, h) = rng.choice(big_sizes)
+    let img = text_image(rng, w - 10, h - 7, density=0.7)
+    let mut y = 0
+    while y < img.length() {
+      img[y] = Array::make(img[0].length(), y % 2)
+      y += 5
+    }
+    let t = i % 4
+    let segs = [
+      page_info(w, h),
+      seg(
+        1,
+        if i % 2 != 0 {
+          39
+        } else {
+          38
+        },
+        generic_segment(env, img, t~, tpgdon=i >= 2, x=7, y=3),
+      ),
+    ]
+    let page = composed(w, h, 0, [(img, 7, 3, "or")])
+    cases.add("generic,offset,t\{t}", embedded(segs), Some(page), rng=Some(rng))
+  }
+}
+
+///|
+async fn gen_mmr(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  let sizes : Array[(Int32, Int32)] = [
+    (67, 23),
+    (1, 1),
+    (32, 9),
+    (250, 40),
+    (17, 3),
+  ]
+  for i, sz in sizes {
+    let (w, h) = sz
+    let img = text_image(rng, w, h)
+    let eofb = i % 2 == 0
+    let segs = [
+      page_info(w, h),
+      seg(1, 38, generic_segment(env, img, mmr_=true, eofb~)),
+    ]
+    let eofb_s = if eofb { ",eofb" } else { "" }
+    cases.add("generic,mmr\{eofb_s}", embedded(segs), Some(img), rng=Some(rng))
+  }
+}
+
+///|
+async fn gen_unknown_length(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  for mmr_ in [false, true] {
+    for short in [false, true] {
+      let w = 60
+      let h = 20
+      let img = text_image(rng, w, h)
+      let rows = if short { 12 } else { h }
+      let segs = [
+        page_info(w, h),
+        seg(
+          1,
+          38,
+          generic_segment(
+            env,
+            img,
+            t=1,
+            mmr_~,
+            unknown_len=true,
+            row_count=Some(rows),
+          ),
+          unknown_len=true,
+        ),
+        seg(2, 49, b""),
+        seg(3, 51, b""),
+      ]
+      let clipped : Array[Array[Int32]] = []
+      for y in 0..<rows {
+        clipped.push(img[y])
+      }
+      let page = composed(w, h, 0, [(clipped, 0, 0, "or")])
+      let data = standalone(segs)
+      let mmr_s = if mmr_ { ",mmr" } else { "" }
+      let rc_s = if short { ",rowcount" } else { "" }
+      cases.add(
+        "generic,unknownlength\{mmr_s}\{rc_s}",
+        data,
+        Some(page),
+        kind="file",
+        rng=Some(rng),
+      )
+    }
+  }
+}
+
+///|
+async fn gen_compose(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  let ops = ["or", "and", "xor", "xnor", "replace"]
+  for default_pix in [0, 1] {
+    for op in ops {
+      let w = 80
+      let h = 30
+      let regions : Array[(Array[Array[Int32]], Int32, Int32, String)] = []
+      let segs : Array[Seg] = [page_info(w, h, default_pix~)]
+      let mut num = 1
+      for k in 0..<3 {
+        let rw = rng.randrange(10, 60)
+        let rh = rng.randrange(5, 25)
+        let img = text_image(rng, rw, rh)
+        let x = rng.randrange(0, w - 5)
+        let y = rng.randrange(0, h - 3)
+        let rop = if k != 0 { op } else { rng.choice(ops) }
+        segs.push(
+          seg(
+            num,
+            38,
+            generic_segment(env, img, t=k % 4, mmr_=k == 2, x~, y~, op=rop),
+          ),
+        )
+        regions.push((img, x, y, rop))
+        num += 1
+      }
+      let page = composed(w, h, default_pix, regions)
+      cases.add(
+        "compose,\{op},default\{default_pix}",
+        embedded(segs),
+        Some(page),
+        rng=Some(rng),
+      )
+    }
+  }
+  for default_pix in [0, 1] {
+    for op in ops {
+      let img = text_image(rng, 40, 12)
+      let segs = [
+        page_info(40, 12, default_pix~),
+        seg(1, 38, generic_segment(env, img, t=2, op~)),
+      ]
+      cases.add(
+        "compose,fullpage,\{op},default\{default_pix}",
+        embedded(segs),
+        Some(composed(40, 12, default_pix, [(img, 0, 0, op)])),
+        rng=Some(rng),
+      )
+    }
+  }
+}
+
+///|
+async fn gen_striped(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  for unknown in [true, false] {
+    let w = 50
+    let stripes : Array[(Int32, Int32)] = [(0, 10), (10, 25), (25, 31)]
+    let segs : Array[Seg] = [
+      page_info(
+        w,
+        if unknown {
+          -1
+        } else {
+          31
+        },
+        default_pix=0,
+        striped=true,
+        stripe=16,
+      ),
+    ]
+    let regions : Array[(Array[Array[Int32]], Int32, Int32, String)] = []
+    let mut num = 1
+    for st in stripes {
+      let (y0, y1) = st
+      let img = text_image(rng, w - 4, y1 - y0)
+      segs.push(seg(num, 38, generic_segment(env, img, t=0, x=2, y=y0)))
+      regions.push((img, 2, y0, "or"))
+      segs.push(seg(num + 1, 50, u32_bytes(y1 - 1)))
+      num += 2
+    }
+    segs.push(seg(num, 49, b""))
+    segs.push(seg(num + 1, 51, b""))
+    let page = composed(w, 31, 0, regions)
+    let unk_s = if unknown { ",unknownheight" } else { "" }
+    cases.add(
+      "striped\{unk_s}",
+      standalone(segs),
+      Some(page),
+      kind="file",
+      rng=Some(rng),
+    )
+  }
+  let segs = [
+    page_info(20, -1, default_pix=0, striped=true, stripe=8),
+    seg(1, 38, generic_segment(env, text_image(rng, 20, 4))),
+  ]
+  cases.add("striped,unknownheight,noeos", embedded(segs), None)
+}
+
+///|
+async fn gen_refinement(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  for t in [0, 1] {
+    for tpgron in [false, true] {
+      for custom_at in [false, true] {
+        if t == 1 && custom_at {
+          continue
+        }
+        let w = 70
+        let h = 25
+        let base = text_image(rng, w, h)
+        let target = perturb(rng, base, n=25)
+        let at = if custom_at {
+          (
+            (rng.randrange(-3, 0), rng.randrange(-2, 0)),
+            (rng.randrange(-2, 3), rng.randrange(-2, 3)),
+          )
+        } else {
+          default_rat
+        }
+        let rx = 5
+        let ry = 3
+        let rw = 50
+        let rh = 18
+        let page0 = composed(w, h, 0, [(base, 0, 0, "or")])
+        let ref_region = crop_img(page0, rx, ry, rw, rh)
+        let tgt = perturb(rng, ref_region, n=30)
+        let segs1 = [
+          page_info(w, h),
+          seg(1, 38, generic_segment(env, base, t=0)),
+          seg(
+            2,
+            42,
+            refinement_segment(
+              tgt,
+              page0,
+              -rx,
+              -ry,
+              t~,
+              at~,
+              tpgron~,
+              x=rx,
+              y=ry,
+              op="replace",
+            ),
+          ),
+        ]
+        let page = composed(w, h, 0, [
+          (base, 0, 0, "or"),
+          (tgt, rx, ry, "replace"),
+        ])
+        let tp_s = if tpgron { ",tpgron" } else { "" }
+        let cat_s = if custom_at { ",customat" } else { "" }
+        cases.add(
+          "refine,page,gr\{t}\{tp_s}\{cat_s}",
+          embedded(segs1),
+          Some(page),
+          rng=Some(rng),
+        )
+        let segs2 = [
+          page_info(w, h),
+          seg(1, 36, generic_segment(env, base, t=1)),
+          seg(2, 43, refinement_segment(target, base, 0, 0, t~, at~, tpgron~), referred=[
+            1,
+          ]),
+        ]
+        cases.add(
+          "refine,intermediate,gr\{t}\{tp_s}\{cat_s}",
+          embedded(segs2),
+          Some(target),
+          rng=Some(rng),
+        )
+      }
+    }
+  }
+  for t in [0, 1] {
+    let w = 45
+    let h = 14
+    let base = text_image(rng, 30, 10)
+    let page0 = composed(w, h, 1, [(base, 2, 2, "xor")])
+    let tgt = perturb(rng, crop_img(page0, 20, 1, 25, 12), n=20)
+    let segs = [
+      page_info(w, h, default_pix=1),
+      seg(1, 38, generic_segment(env, base, t=0, x=2, y=2, op="xor")),
+      seg(
+        2,
+        42,
+        refinement_segment(
+          tgt,
+          page0,
+          -20,
+          -1,
+          t~,
+          x=20,
+          y=1,
+          op="replace",
+          pad=1,
+        ),
+      ),
+    ]
+    cases.add(
+      "refine,page,default1,gr\{t}",
+      embedded(segs),
+      Some(composed(w, h, 1, [(base, 2, 2, "xor"), (tgt, 20, 1, "replace")])),
+      rng=Some(rng),
+    )
+  }
+  let w = 60
+  let h = 30
+  let base = text_image(rng, 40, 20)
+  let mid = perturb(rng, base, n=20)
+  let final_img = perturb(rng, mid, n=20)
+  let segs = [
+    page_info(w, h, default_pix=1),
+    seg(1, 36, generic_segment(env, base, t=3, x=10, y=5)),
+    seg(2, 40, refinement_segment(mid, base, 0, 0, t=1, x=10, y=5), referred=[1]),
+    seg(
+      3,
+      42,
+      refinement_segment(
+        final_img,
+        mid,
+        0,
+        0,
+        t=0,
+        at=((-2, -1), (1, 1)),
+        tpgron=true,
+        x=10,
+        y=5,
+        op="xor",
+      ),
+      referred=[2],
+    ),
+  ]
+  cases.add(
+    "refine,chain,intermediate",
+    embedded(segs),
+    Some(composed(w, h, 1, [(final_img, 10, 5, "xor")])),
+    rng=Some(rng),
+  )
+}
+
+///|
+struct HalftoneCfg {
+  t : Int32
+  mmr_ : Bool
+  skip : Bool
+  hop : String
+  n : Int32
+  pw : Int32
+  ph : Int32
+  defpix : Int32
+  rotated : Bool
+}
+
+///|
+async fn gen_halftone(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  let configs : Array[HalftoneCfg] = [
+    {
+      t: 0,
+      mmr_: false,
+      skip: false,
+      hop: "or",
+      n: 4,
+      pw: 4,
+      ph: 4,
+      defpix: 0,
+      rotated: false,
+    },
+    {
+      t: 1,
+      mmr_: false,
+      skip: true,
+      hop: "or",
+      n: 7,
+      pw: 6,
+      ph: 5,
+      defpix: 0,
+      rotated: false,
+    },
+    {
+      t: 2,
+      mmr_: false,
+      skip: false,
+      hop: "xor",
+      n: 16,
+      pw: 3,
+      ph: 3,
+      defpix: 0,
+      rotated: false,
+    },
+    {
+      t: 3,
+      mmr_: false,
+      skip: true,
+      hop: "and",
+      n: 2,
+      pw: 8,
+      ph: 8,
+      defpix: 1,
+      rotated: false,
+    },
+    {
+      t: 0,
+      mmr_: true,
+      skip: false,
+      hop: "replace",
+      n: 9,
+      pw: 5,
+      ph: 4,
+      defpix: 0,
+      rotated: false,
+    },
+    {
+      t: 0,
+      mmr_: true,
+      skip: false,
+      hop: "xnor",
+      n: 3,
+      pw: 40,
+      ph: 3,
+      defpix: 0,
+      rotated: false,
+    },
+    {
+      t: 0,
+      mmr_: false,
+      skip: true,
+      hop: "or",
+      n: 5,
+      pw: 33,
+      ph: 6,
+      defpix: 0,
+      rotated: true,
+    },
+    {
+      t: 1,
+      mmr_: false,
+      skip: false,
+      hop: "or",
+      n: 1,
+      pw: 4,
+      ph: 4,
+      defpix: 0,
+      rotated: false,
+    },
+    {
+      t: 0,
+      mmr_: false,
+      skip: true,
+      hop: "replace",
+      n: 12,
+      pw: 4,
+      ph: 4,
+      defpix: 1,
+      rotated: true,
+    },
+  ]
+  for i, c in configs {
+    let patterns : Array[Array[Array[Int32]]] = []
+    for _ in 0..<c.n {
+      patterns.push(glyph(rng, c.pw, c.ph))
+    }
+    let pdt = if !c.mmr_ { rng.choice([0, 1, 2, 3]) } else { 0 }
+    let rw = 90
+    let rh = 40
+    let gw = rw / c.pw + 2
+    let gh = rh / c.ph + 2
+    let (hrx, hry, hgx, hgy) = if c.rotated {
+      (c.pw * 230, c.ph * 90, -3 * 256, -10 * 256)
+    } else {
+      (c.pw * 256, 0, -256 * 2, -256)
+    }
+    let gi : Array[Array[Int32]] = []
+    for _ in 0..<gh {
+      let row : Array[Int32] = []
+      for _ in 0..<gw {
+        row.push(rng.randrange1(c.n))
+      }
+      gi.push(row)
+    }
+    let (data, region) = halftone(
+      env,
+      rw,
+      rh,
+      patterns,
+      gi,
+      hgx,
+      hgy,
+      hrx,
+      hry,
+      t=c.t,
+      mmr_=c.mmr_,
+      skip=c.skip,
+      hop=c.hop,
+      defpix=c.defpix,
+      x=4,
+      y=2,
+      op="or",
+    )
+    let immediate = i % 3 != 2
+    let segs : Array[Seg] = [
+      page_info(rw + 8, rh + 4),
+      seg(1, 16, pattern_dict_segment(env, patterns, t=pdt, mmr_=c.mmr_)),
+    ]
+    let page = if immediate {
+      segs.push(seg(2, if i % 2 != 0 { 22 } else { 23 }, data, referred=[1]))
+      composed(rw + 8, rh + 4, 0, [(region, 4, 2, "or")])
+    } else {
+      let target = perturb(rng, region, n=15)
+      segs.push(seg(2, 20, data, referred=[1]))
+      segs.push(
+        seg(
+          3,
+          42,
+          refinement_segment(target, region, 0, 0, t=1, x=4, y=2, pad=c.defpix),
+          referred=[2],
+        ),
+      )
+      composed(rw + 8, rh + 4, 0, [(target, 4, 2, "or")])
+    }
+    let mmr_s = if c.mmr_ { ",mmr" } else { "" }
+    let sk_s = if c.skip { ",skip" } else { "" }
+    let rot_s = if c.rotated { ",rotated" } else { "" }
+    let int_s = if immediate { "" } else { ",intermediate" }
+    let tag = "halftone,ht\{c.t}\{mmr_s}\{sk_s},\{c.hop},pd\{pdt}\{rot_s}\{int_s}"
+    cases.add(tag, embedded(segs), Some(page), rng=Some(rng))
+  }
+  let patterns = [glyph(rng, 4, 4), glyph(rng, 4, 4)]
+  let (data, _) = halftone(
+    env,
+    20,
+    20,
+    patterns,
+    [[0, 1], [1, 0]],
+    0,
+    0,
+    1024,
+    0,
+  )
+  cases.add(
+    "halftone,missingdict",
+    embedded([page_info(20, 20), seg(1, 22, data)]),
+    None,
+  )
+}
+
+///|
+async fn gen_symbols_arith(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  let hs = [5, 5, 6, 6, 6, 9]
+  let syms : Array[Array[Array[Int32]]] = []
+  for h in hs {
+    syms.push(glyph(rng, rng.randrange(3, 9), h))
+  }
+  let indexed_s : Array[(Int32, Int32, Array[Array[Int32]])] = []
+  for i, s in syms {
+    indexed_s.push((dims(s).1, i, s))
+  }
+  indexed_s.sort_by(fn(a, b) { if a.0 != b.0 { a.0 - b.0 } else { a.1 - b.1 } })
+  let classes : Array[(Int32, Array[SymEntry])] = []
+  let order : Array[Array[Array[Int32]]] = []
+  for item in indexed_s {
+    let h = item.0
+    let s = item.2
+    order.push(s)
+    if !classes.is_empty() && classes[classes.length() - 1].0 == h {
+      classes[classes.length() - 1].1.push(Bitmap(s))
+    } else {
+      classes.push((h, [Bitmap(s)]))
+    }
+  }
+  let variants : Array[(String, Bool)] = []
+  for corner in ["tl", "tr", "bl", "br"] {
+    for transposed in [false, true] {
+      variants.push((corner, transposed))
+    }
+  }
+  let dsoffsets = [0, 3, -2, 15, -16]
+  for i, v in variants {
+    let (corner, transposed) = v
+    let t = i % 4
+    let at = if i % 3 != 0 {
+      default_at(t)
+    } else {
+      let pair = (rng.randrange(-4, 5), rng.randrange(-4, 0))
+      if t == 0 {
+        [(-2, -1), (1, -1), (-1, -2), (2, -2)]
+      } else {
+        [pair]
+      }
+    }
+    let (sd, _, exported, _) = symbol_dict(
+      env,
+      [],
+      classes,
+      Array::make(order.length(), true),
+      t~,
+      at=Some(at),
+    )
+    let w = 100
+    let h = 40
+    let logss = i % 4
+    let dsoffset = dsoffsets[i % 5]
+    let insts : Array[TextInst] = []
+    for strip in 0..<3 {
+      let base = 6 + strip * 12
+      let mut s = rng.randrange(0, 10)
+      let cnt = rng.randrange(2, 6)
+      for _ in 0..<cnt {
+        let sym = rng.randrange1(exported.length())
+        insts.push(text_inst(sym, s, base + rng.randrange1(1 << logss)))
+        s += rng.randrange(-3, 12)
+      }
+    }
+    let sbop = rng.choice(["or", "xor"])
+    let (data, region) = text_segment(
+      env,
+      w,
+      h,
+      exported,
+      insts,
+      logss~,
+      corner~,
+      transposed~,
+      dsoffset~,
+      sbop~,
+      defpix=i % 2,
+      op="or",
+    )
+    let segs = [
+      page_info(w, h),
+      seg(1, 0, sd),
+      seg(2, if i % 2 != 0 { 6 } else { 7 }, data, referred=[1]),
+    ]
+    let tr_s = if transposed { ",transposed" } else { "" }
+    let tag = "symbol,text,arith,sd\{t},\{corner}\{tr_s},strips\{1 << logss},dsoff\{dsoffset},\{sbop}"
+    cases.add(
+      tag,
+      embedded(segs),
+      Some(composed(w, h, 0, [(region, 0, 0, "or")])),
+      rng=Some(rng),
+    )
+  }
+  for rt in [0, 1] {
+    let g1 : Array[SymEntry] = []
+    for _ in 0..<5 {
+      g1.push(Bitmap(glyph(rng, rng.randrange(4, 8), 7)))
+    }
+    let (sd1, _, ex1, _) = symbol_dict(
+      env,
+      [],
+      [(7, g1)],
+      [true, false, true, true, false],
+      t=1,
+    )
+    let g2 : Array[SymEntry] = []
+    for _ in 0..<3 {
+      g2.push(Bitmap(glyph(rng, rng.randrange(4, 8), 8)))
+    }
+    let (sd2, _, ex2, _) = symbol_dict(
+      env,
+      ex1,
+      [(8, g2)],
+      [false, true, true, false, true, true],
+      t=2,
+    )
+    let symbols : Array[Array[Array[Int32]]] = []
+    for s in ex1 {
+      symbols.push(s)
+    }
+    for s in ex2 {
+      symbols.push(s)
+    }
+    let insts : Array[TextInst] = []
+    let mut s = 2
+    for k in 0..<7 {
+      let sym = rng.randrange1(symbols.length())
+      let rf : RefineInfo? = if k % 2 != 0 {
+        let rdw = rng.randrange(-2, 3)
+        let rdh = rng.randrange(-2, 3)
+        let (sw, sh) = dims(symbols[sym])
+        let rdx = rng.randrange(-1, 2)
+        let rdy = rng.randrange(-1, 2)
+        Some({
+          rdw,
+          rdh,
+          rdx,
+          rdy,
+          target: resized(rng, symbols[sym], sw + rdw, sh + rdh),
+        })
+      } else {
+        None
+      }
+      insts.push(text_inst(sym, s, 10, rf~))
+      s += 10
+    }
+    let rat = if rt != 0 { default_rat } else { ((-2, -1), (0, 1)) }
+    let (data, region) = text_segment(
+      env,
+      90,
+      20,
+      symbols,
+      insts,
+      refine=true,
+      rt~,
+      rat~,
+    )
+    let globals_ = embedded([seg(0, 0, sd1, page=0)])
+    let segs = [
+      seg(1, 48, page_info(90, 20).data),
+      seg(2, 0, sd2, referred=[0]),
+      seg(3, 6, data, referred=[0, 2]),
+    ]
+    cases.add(
+      "symbol,text,arith,globals,export,refine,gr\{rt}",
+      embedded(segs),
+      Some(region),
+      globals_=Some(globals_),
+      rng=Some(rng),
+    )
+  }
+  for rt in [0, 1] {
+    let base : Array[Array[Array[Int32]]] = []
+    let base_e : Array[SymEntry] = []
+    for _ in 0..<3 {
+      let g = glyph(rng, 6, 7)
+      base.push(g)
+      base_e.push(Bitmap(g))
+    }
+    let (sd1, _, ex1, retained) = symbol_dict(
+      env,
+      [],
+      [(7, base_e)],
+      [true, true, true],
+      t=0,
+      retain=true,
+    )
+    let sym_ref = perturb(rng, base[1], n=4)
+    let agg_w = 20
+    let agg_h = 9
+    let r2 = resized(rng, base[2], 7, 7)
+    let agg_insts : Array[TextInst] = [
+      text_inst(0, 0, 0),
+      text_inst(
+        2,
+        7,
+        1,
+        rf=Some({ rdw: 1, rdh: 0, rdx: 0, rdy: 0, target: r2, }),
+      ),
+    ]
+    let tmp = blank(agg_w, agg_h)
+    combine(tmp, base[0], 0, 0, "or")
+    combine(tmp, r2, 7, 1, "or")
+    let classes2 : Array[(Int32, Array[SymEntry])] = [
+      (7, [RefSym(1, 0, 0, sym_ref)]),
+      (
+        9,
+        [AggSym(agg_insts, tmp), RefSym(3, 1, -1, resized(rng, sym_ref, 8, 9))],
+      ),
+    ]
+    let rat = if rt == 1 { default_rat } else { ((-1, -2), (1, 0)) }
+    let (sd2, _, ex2, _) = symbol_dict(
+      env,
+      ex1,
+      classes2,
+      [false, true, false, true, true, true],
+      refagg=true,
+      rt~,
+      rat~,
+    )
+    let pbase : Array[SymEntry] = []
+    for b in base {
+      pbase.push(Bitmap(perturb(rng, b, n=3)))
+    }
+    let (sd3, _, ex3, _) = symbol_dict(
+      env,
+      ex1,
+      [(7, pbase)],
+      [false, true, false, true, true, false],
+      t=0,
+      ctx_used=retained,
+    )
+    let symbols : Array[Array[Array[Int32]]] = []
+    for s in ex2 {
+      symbols.push(s)
+    }
+    for s in ex3 {
+      symbols.push(s)
+    }
+    let insts : Array[TextInst] = []
+    for k in 0..<symbols.length() {
+      insts.push(text_inst(k, 3 + 12 * k, 12))
+    }
+    let (data, region) = text_segment(env, 90, 24, symbols, insts)
+    let segs = [
+      page_info(90, 24),
+      seg(1, 0, sd1, retain=true),
+      seg(2, 0, sd2, referred=[1]),
+      seg(3, 0, sd3, referred=[1]),
+      seg(4, 6, data, referred=[2, 3]),
+    ]
+    cases.add(
+      "symbol,refagg,arith,retained,gr\{rt}",
+      embedded(segs),
+      Some(region),
+      rng=Some(rng),
+    )
+  }
+}
+
+///|
+async fn gen_symbols_huffman(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  let std_sel : Array[Array[Int32]] = [
+    [0, 0, 0, 0, 0, 0, 0, 0],
+    [1, 1, 1, 1, 1, 1, 1, 0],
+    [0, 2, 2, 0, 1, 0, 1, 0],
+    [1, 0, 1, 1, 0, 1, 0, 0],
+  ]
+  let corners = ["tl", "bl", "tr", "br"]
+  let dsoffs = [0, 2, -1, 0]
+  for i, sel in std_sel {
+    let dh = i % 2
+    let dw = i / 2 % 2
+    let heights = if dh == 0 { [5, 6, 8] } else { [8, 5, 6] }
+    let classes : Array[(Int32, Array[SymEntry])] = []
+    let mut n = 0
+    for h in heights {
+      let cnt = rng.randrange(1, 4)
+      let gs : Array[Array[Array[Int32]]] = []
+      for _ in 0..<cnt {
+        gs.push(glyph(rng, rng.randrange(3, 9), h))
+      }
+      if dw == 0 {
+        let indexed : Array[(Int32, Int32, Array[Array[Int32]])] = []
+        for idx, g in gs {
+          indexed.push((dims(g).0, idx, g))
+        }
+        indexed.sort_by(fn(a, b) {
+          if a.0 != b.0 {
+            a.0 - b.0
+          } else {
+            a.1 - b.1
+          }
+        })
+        let es : Array[SymEntry] = []
+        for item in indexed {
+          es.push(Bitmap(item.2))
+        }
+        classes.push((h, es))
+      } else {
+        let es : Array[SymEntry] = []
+        for g in gs {
+          es.push(Bitmap(g))
+        }
+        classes.push((h, es))
+      }
+      n += cnt
+    }
+    let exports = Array::make(n, true)
+    if i == 3 {
+      exports[1] = false
+    }
+    let (sd, _, exported, _) = symbol_dict(
+      env,
+      [],
+      classes,
+      exports,
+      huffman=true,
+      dh~,
+      dw~,
+      mmr_coll=i % 2 == 1,
+    )
+    let insts : Array[TextInst] = []
+    let logss = i
+    for strip in 0..<3 {
+      let base = 8 + 10 * strip
+      let mut s = rng.randrange(0, 6)
+      let cnt = rng.randrange(1, 5)
+      for _ in 0..<cnt {
+        let sym = rng.randrange1(exported.length())
+        let rf : RefineInfo? = if i >= 2 && rng.random() < 0.4 {
+          let (sw, sh) = dims(exported[sym])
+          let rdw = rng.randrange(-2, 3)
+          let rdh = rng.randrange(-2, 3)
+          let rdx = rng.randrange(-1, 2)
+          let rdy = rng.randrange(-2, 2)
+          Some({
+            rdw,
+            rdh,
+            rdx,
+            rdy,
+            target: resized(rng, exported[sym], sw + rdw, sh + rdh),
+          })
+        } else {
+          None
+        }
+        insts.push(text_inst(sym, s, base + rng.randrange1(1 << logss), rf~))
+        s += rng.randrange(0, 12)
+      }
+    }
+    let (data, region) = text_segment(
+      env,
+      100,
+      45,
+      exported,
+      insts,
+      huffman=true,
+      logss~,
+      corner=corners[i],
+      transposed=i == 1,
+      dsoffset=dsoffs[i],
+      refine=i >= 2,
+      rt=i % 2,
+      rat=default_rat,
+      hflags=sel,
+    )
+    let segs = [
+      page_info(100, 45),
+      seg(1, 0, sd),
+      seg(2, 6, data, referred=[1]),
+    ]
+    let coll_s = if i % 2 != 0 { "mmrcoll" } else { "rawcoll" }
+    let ref_s = if i >= 2 { ",refine" } else { "" }
+    let tr_s = if i == 1 { ",transposed" } else { "" }
+    cases.add(
+      "symbol,text,huffman,dh\{dh},dw\{dw},\{coll_s},sel\{i}\{ref_s}\{tr_s}",
+      embedded(segs),
+      Some(region),
+      rng=Some(rng),
+    )
+  }
+  let (ds_data, ds_t) = custom_table(
+    true,
+    3,
+    3,
+    -4,
+    20,
+    [3, 3, 3, 4, 4],
+    [2, 3, 3, 1, 2],
+    5,
+    5,
+    2,
+  )
+  let (fs_data, fs_t) = custom_table(
+    false,
+    3,
+    4,
+    0,
+    64,
+    [1, 2, 3],
+    [4, 5, 5],
+    4,
+    4,
+    0,
+  )
+  let (dh_data, dh_t) = custom_table(false, 2, 2, 1, 9, [1, 2], [2, 2], 3, 3, 0)
+  let (dw_data, dw_t) = custom_table(true, 3, 3, 0, 16, [1, 2], [3, 3], 4, 4, 3)
+  let (bm_data, bm_t) = custom_table(false, 2, 5, 0, 32, [1], [5], 2, 2, 0)
+  let classes_c : Array[(Int32, Array[SymEntry])] = [
+    (6, [Bitmap(glyph(rng, 5, 6)), Bitmap(glyph(rng, 7, 6))]),
+    (8, [Bitmap(glyph(rng, 4, 8))]),
+  ]
+  let (sd_c, _, exported_c, _) = symbol_dict(
+    env,
+    [],
+    classes_c,
+    [true, true, true],
+    huffman=true,
+    dh=3,
+    dw=3,
+    bmsize_custom=true,
+    custom=[dh_t, dw_t, bm_t],
+  )
+  let insts_c : Array[TextInst] = [
+    text_inst(0, 2, 10),
+    text_inst(1, 4, 10),
+    text_inst(2, 3, 10),
+    text_inst(1, 2, 20),
+    text_inst(0, 30, 20),
+  ]
+  let (data_c, region_c) = text_segment(
+    env,
+    70,
+    30,
+    exported_c,
+    insts_c,
+    huffman=true,
+    hflags=[3, 3, 0, 0, 0, 0, 0, 0],
+    custom=[fs_t, ds_t],
+  )
+  let segs_c = [
+    page_info(70, 30),
+    seg(1, 53, dh_data),
+    seg(2, 53, dw_data),
+    seg(3, 53, bm_data),
+    seg(4, 0, sd_c, referred=[1, 2, 3]),
+    seg(5, 53, fs_data),
+    seg(6, 53, ds_data),
+    seg(7, 6, data_c, referred=[4, 5, 6]),
+  ]
+  cases.add(
+    "symbol,text,huffman,customtables",
+    embedded(segs_c),
+    Some(region_c),
+    rng=Some(rng),
+  )
+  let base : Array[Array[Array[Int32]]] = []
+  let base_e : Array[SymEntry] = []
+  for _ in 0..<3 {
+    let g = glyph(rng, 6, 7)
+    base.push(g)
+    base_e.push(Bitmap(g))
+  }
+  let (sd1, _, ex1, _) = symbol_dict(
+    env,
+    [],
+    [(7, base_e)],
+    [true, true, true],
+    huffman=true,
+  )
+  let r1 = resized(rng, base[1], 6, 6)
+  let agg_insts : Array[TextInst] = [
+    text_inst(0, 0, 0),
+    text_inst(
+      1,
+      7,
+      1,
+      rf=Some({ rdw: 0, rdh: -1, rdx: 0, rdy: 0, target: r1, }),
+    ),
+  ]
+  let agg = blank(14, 8)
+  combine(agg, base[0], 0, 0, "or")
+  combine(agg, r1, 7, 1, "or")
+  let classes_r : Array[(Int32, Array[SymEntry])] = [
+    (7, [RefSym(2, 0, 0, perturb(rng, base[2], n=3))]),
+    (8, [AggSym(agg_insts, agg)]),
+  ]
+  let (sd2, _, ex2, _) = symbol_dict(
+    env,
+    ex1,
+    classes_r,
+    [false, false, true, true, true],
+    huffman=true,
+    refagg=true,
+  )
+  let insts_r : Array[TextInst] = []
+  for k in 0..<ex2.length() {
+    insts_r.push(text_inst(k, 2 + 16 * k, 10))
+  }
+  let (data_r, region_r) = text_segment(env, 60, 20, ex2, insts_r, huffman=true)
+  let segs_r = [
+    page_info(60, 20),
+    seg(1, 0, sd1),
+    seg(2, 0, sd2, referred=[1]),
+    seg(3, 6, data_r, referred=[2]),
+  ]
+  cases.add(
+    "symbol,refagg,huffman",
+    embedded(segs_r),
+    Some(region_r),
+    rng=Some(rng),
+  )
+}
+
+///|
+async fn gen_files(env : Env, cases : Cases, rng : PyRng) -> Unit {
+  let img = text_image(rng, 50, 20)
+  let img2 = text_image(rng, 30, 10)
+  for ra in [false, true] {
+    let segs = [
+      page_info(60, 25),
+      seg(1, 38, generic_segment(env, img, t=0, x=0, y=0)),
+      seg(2, 38, generic_segment(env, img2, t=2, x=20, y=12, op="xor")),
+      seg(3, 49, b""),
+      seg(4, 51, b""),
+    ]
+    let page = composed(60, 25, 0, [(img, 0, 0, "or"), (img2, 20, 12, "xor")])
+    let ra_s = if ra { "randomaccess" } else { "sequential" }
+    cases.add(
+      "file,\{ra_s},eop,eof",
+      standalone(segs, random_access=ra, pages=if ra { None } else { Some(1) }),
+      Some(page),
+      kind="file",
+      rng=Some(rng),
+    )
+  }
+  let gl : Array[Array[Array[Int32]]] = []
+  for _ in 0..<6 {
+    gl.push(glyph(rng, 5, 6))
+  }
+  let segs_l : Array[Seg] = [seg(300, 48, page_info(40, 12).data)]
+  let sd_nums : Array[Int32] = []
+  for k in 0..<6 {
+    let (sd, _, _, _) = symbol_dict(
+      env,
+      [],
+      [(6, [Bitmap(gl[k])])],
+      [true],
+      t=3,
+    )
+    segs_l.push(seg(301 + k, 0, sd))
+    sd_nums.push(301 + k)
+  }
+  let insts_l : Array[TextInst] = []
+  for k in 0..<6 {
+    insts_l.push(text_inst(k, 1 + 6 * k, 3))
+  }
+  let (data_l, region_l) = text_segment(env, 40, 12, gl, insts_l)
+  segs_l.push(seg(70000, 6, data_l, referred=sd_nums, page=300))
+  cases.add(
+    "file,longreferred,segnum",
+    standalone(segs_l),
+    Some(region_l),
+    kind="file",
+    rng=Some(rng),
+  )
+  let gl2 : Array[SymEntry] = []
+  for _ in 0..<3 {
+    gl2.push(Bitmap(glyph(rng, 6, 6)))
+  }
+  let (sd_i, _, ex_i, _) = symbol_dict(
+    env,
+    [],
+    [(6, gl2)],
+    [true, true, true],
+    t=1,
+  )
+  let insts_i : Array[TextInst] = []
+  for k in 0..<5 {
+    insts_i.push(text_inst(k % 3, 2 + 7 * k, 3))
+  }
+  let (data_i, region_i) = text_segment(
+    env,
+    40,
+    12,
+    ex_i,
+    insts_i,
+    defpix=1,
+    sbop="xor",
+    x=3,
+    y=2,
+  )
+  let target_i = perturb(rng, region_i, n=25)
+  let segs_i = [
+    page_info(48, 16),
+    seg(1, 0, sd_i),
+    seg(2, 4, data_i, referred=[1]),
+    seg(
+      3,
+      42,
+      refinement_segment(target_i, region_i, 0, 0, t=0, x=3, y=2, pad=1),
+      referred=[2],
+    ),
+  ]
+  cases.add(
+    "text,intermediate,default1,refine",
+    embedded(segs_i),
+    Some(composed(48, 16, 0, [(target_i, 3, 2, "or")])),
+    rng=Some(rng),
+  )
+  let img_a = text_image(rng, 30, 9)
+  let img_b = text_image(rng, 30, 9)
+  let gen_raw = generic_segment(env, img_a, t=0)
+  let gen_arr = FixedArray::makei(gen_raw.length(), fn(i) { gen_raw[i] })
+  gen_arr[17] = (gen_arr[17].to_int() | 0x10).to_byte()
+  let segs_ign = [
+    page_info(30, 9),
+    seg(1, 52, b"\x00\x01"),
+    seg(2, 54, b"\x01\x02\x03"),
+    seg(3, 62, b"\x00\x00\x00\x00\x00\x00"),
+    seg(4, 38, Bytes::from_array(gen_arr[:])),
+    seg(5, 48, page_info(10, 10).data),
+    seg(6, 49, b""),
+    seg(7, 38, generic_segment(env, img_b, t=1, op="xor")),
+  ]
+  cases.add(
+    "ignoredsegments,exttemplate,eop",
+    embedded(segs_ign),
+    Some(img_a),
+    rng=Some(rng),
+  )
+  let good = standalone([
+    page_info(10, 10),
+    seg(1, 38, generic_segment(env, text_image(rng, 10, 10))),
+  ])
+  let bad_hdr = Buffer(capacity=good.length())
+  bad_hdr.write_bytesview(b"\x97\x4A\x42\x32\x0D\x0A\x1A\x0B")
+  bad_hdr.write_bytesview(good[8:].to_owned())
+  cases.add(
+    "error,badheader",
+    bad_hdr.to_bytes(),
+    None,
+    kind="file",
+    variants=false,
+  )
+  let bad_res = Buffer(capacity=good.length())
+  bad_res.write_bytesview(good[:8].to_owned())
+  bad_res.write_byte((good[8].to_int() | 0x10).to_byte())
+  bad_res.write_bytesview(good[9:].to_owned())
+  cases.add(
+    "error,reservedbits",
+    bad_res.to_bytes(),
+    None,
+    kind="file",
+    variants=false,
+  )
+  cases.add(
+    "error,nopageinfo",
+    embedded([seg(1, 38, generic_segment(env, text_image(rng, 10, 10)))]),
+    None,
+  )
+  cases.add("error,emptypage", embedded([page_info(0, 10)]), None)
+  cases.add(
+    "error,unknowntype",
+    embedded([page_info(10, 10), seg(1, 9, b"")]),
+    None,
+  )
+  let bad_ref = seg(1, 38, b"", referred=[5])
+  let fwd_buf = Buffer(capacity=64)
+  fwd_buf.write_bytesview(embedded([page_info(10, 10)]))
+  fwd_buf.write_bytesview(bad_ref.header())
+  cases.add("error,forwardref", fwd_buf.to_bytes(), None)
+  cases.add("error,toolarge", embedded([page_info(70000, 10)]), None)
+  cases.add("error,empty", b"", None)
+  let img_e = text_image(rng, 20, 8)
+  let gen_e = generic_segment(env, img_e)
+  cases.add(
+    "generic,emptydata",
+    embedded([page_info(20, 8), seg(1, 38, gen_e[:18 + 8].to_owned())]),
+    None,
+  )
+  cases.add(
+    "pageonly,default1",
+    embedded([page_info(13, 3, default_pix=1)]),
+    Some(blank(13, 3, v=1)),
+  )
+}
+
+///|
+async fn check_oracle(out_dir : String, oracle_path : String) -> Unit {
+  let oracle_src = @utf8.decode_lossy(@fs.read_file(oracle_path).binary())
+  let cases_src = @utf8.decode_lossy(
+    @fs.read_file(join_path(out_dir, "cases.tsv")).binary(),
+  )
+  let lines : Array[String] = []
+  for l_v in oracle_src.split("\n") {
+    let l = l_v.to_owned()
+    if !l.is_empty() && !l.has_prefix("#") {
+      lines.push(l)
+    }
+  }
+  let rows : Array[String] = []
+  for r_v in cases_src.split("\n") {
+    let r = r_v.to_owned()
+    if !r.is_empty() && !r.has_prefix("#") {
+      rows.push(r)
+    }
+  }
+  let mut good = 0
+  let mut bad = 0
+  let n = if rows.length() < lines.length() {
+    rows.length()
+  } else {
+    lines.length()
+  }
+  for i in 0..<n {
+    let f = rows[i].split("\t").map(fn(s) { s.to_owned() }).collect()
+    let o = lines[i].split("\t").map(fn(s) { s.to_owned() }).collect()
+    if f[4] == "-" {
+      continue
+    }
+    if o[3] == f[4] && o[2].has_suffix(" ok") {
+      good += 1
+    } else {
+      bad += 1
+      println(
+        "not as intended: \{f[0]} \{f[3]} | \{o[2]} \{o[3]} | intended \{f[4]}",
+      )
+    }
+  }
+  println("\{good} as intended, \{bad} not")
+}
+
+///|
+async fn main {
+  mq_self_test()
+  let root = find_root()
+  let out_dir = join_path(root, "hayro/jbig2/testdata")
+  let ccitt = load_ccitt_tables(root)
+  let std = load_standard_tables(root)
+  let env : Env = { ccitt, std, }
+  let rng = PyRng::new(4242)
+  let cases = Cases::new(out_dir)
+  gen_generic(env, cases, rng)
+  gen_mmr(env, cases, rng)
+  gen_unknown_length(env, cases, rng)
+  gen_compose(env, cases, rng)
+  gen_striped(env, cases, rng)
+  gen_refinement(env, cases, rng)
+  gen_halftone(env, cases, rng)
+  gen_symbols_arith(env, cases, rng)
+  gen_symbols_huffman(env, cases, rng)
+  gen_files(env, cases, rng)
+  cases.save()
+  let files = @fs.readdir(cases.files_dir)
+  let mut total = 0L
+  for f in files {
+    let data = @fs.read_file(join_path(cases.files_dir, f)).binary()
+    total += data.length().to_int64()
+  }
+  println(
+    "\{cases.rows.length()} cases, \{files.length()} files, \{total} bytes",
+  )
+  let args = @env.args()
+  if args.length() > 2 && args[1] == "--check" {
+    check_oracle(out_dir, args[2])
+  }
+}

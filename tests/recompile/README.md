@@ -57,7 +57,7 @@ step before, and the stage would pass without testing it.
 pinned to upstream's watch, below):
 
 - 3 of `bench/` (`tiny`, `long`, `showcase`: the documents whose
-  recompilation `scripts/watch_check.py --bench` measures; `longer`, which
+  recompilation `scripts/watch_check.mbtx --bench` measures; `longer`, which
   is `long` five times, only with `--all`).
 - 111 tests of upstream's suite, listed by name in `recompile_docs.mbt`:
   those whose pages are computed from the document (counters, state,
@@ -264,13 +264,13 @@ another file that imported it, next to a state's value and a queried
 element, which upstream's watch gets right, nine steps; `plugin.json`:
 the modules of three plugins, fifteen steps, and `limit.json`: more
 results under one key than the port keeps of one compilation, eight
-steps; both below). `scripts/gen_recompile_upstream.py <upstream binary>` generates
+steps; both below). `scripts/gen_recompile_upstream.mbtx <upstream binary>` generates
 them: it runs `typst watch` of the upstream binary on the project, writes
 the files of every step, and records the SVG that the watching process
 wrote and the SVG of a fresh `typst compile` of the same files. The
 documents draw boxes and no text (a black box for `true`, a red one for
 `false`), so that their SVG is the same bytes whatever the fonts of a
-world, in upstream's CLI and here. Like `scripts/watch_check.py`, whose
+world, in upstream's CLI and here. Like `scripts/watch_check.mbtx`, whose
 sessions it uses, the script needs the upstream binary and real file
 events and is run by hand (`--check` compares with what is committed);
 the stage reads the fixtures and needs neither.
@@ -819,5 +819,5 @@ And two things that are not bugs today:
   CLI exports one, and resolves the span of every glyph where the CLI
   resolves those of diagnostics. Whether the CLI sees a change at all (file
   events, renames, files that appear), what it prints and what it writes
-  is `scripts/watch_check.py`'s, which needs the upstream binary and real
+  is `scripts/watch_check.mbtx`'s, which needs the upstream binary and real
   file events and is not a CI stage.

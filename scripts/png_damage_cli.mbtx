@@ -1,0 +1,1052 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Compare the port's CLI with an upstream `typst` binary on documents with
+/// damaged PNG images, end to end.
+///
+/// Usage:
+///   moonx scripts/png_damage_cli.mbtx [-j N] [--out DIR] [--tsv FILE]
+///       [--upstream BIN] [--port BIN] [filter ...]
+
+///|
+async fn die(msg : String, code~ : Int32 = 1) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  @env.exit(code)
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("png_damage_cli: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("png_damage_cli: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+let scrubbed_vars : Map[String, Bool] = {
+  let m : Map[String, Bool] = Map([])
+  for
+    k in [
+      "TYPST_FONT_PATHS", "TYPST_IGNORE_SYSTEM_FONTS", "TYPST_IGNORE_EMBEDDED_FONTS",
+      "TYPST_PACKAGE_PATH", "TYPST_PACKAGE_CACHE_PATH", "TYPST_ROOT", "TYPST_FEATURES",
+      "SOURCE_DATE_EPOCH",
+    ] {
+    m[k] = true
+  }
+  m
+}
+
+///|
+fn clean_env() -> Map[String, String] {
+  let out : Map[String, String] = Map([])
+  for k, v in @env.get_env_vars() {
+    if !scrubbed_vars.contains(k) {
+      out[k] = v
+    }
+  }
+  out
+}
+
+///|
+let png_sig : Bytes = b"\x89PNG\r\n\x1a\n"
+
+///|
+fn u32_be(b : Bytes, off : Int32) -> UInt32 {
+  (b[off].to_int().reinterpret_as_uint() << 24) |
+  (b[off + 1].to_int().reinterpret_as_uint() << 16) |
+  (b[off + 2].to_int().reinterpret_as_uint() << 8) |
+  b[off + 3].to_int().reinterpret_as_uint()
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : UInt32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte(((v >> 16) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte(((v >> 8) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte((v & 0xffU).reinterpret_as_int().to_byte())
+}
+
+///|
+let crc_table : FixedArray[UInt32] = {
+  let t = FixedArray::make(256, 0U)
+  for n in 0..<256 {
+    let mut c = n.reinterpret_as_uint()
+    for _ in 0..<8 {
+      if (c & 1U) != 0U {
+        c = 0xedb88320U ^ (c >> 1)
+      } else {
+        c = c >> 1
+      }
+    }
+    t[n] = c
+  }
+  t
+}
+
+///|
+fn crc32_bytes(b : Bytes) -> UInt32 {
+  let mut c = 0xffffffffU
+  for i in 0..<b.length() {
+    let idx = ((c ^ b[i].to_int().reinterpret_as_uint()) & 0xffU).reinterpret_as_int()
+    c = crc_table[idx] ^ (c >> 8)
+  }
+  c ^ 0xffffffffU
+}
+
+///|
+fn crc32_slice(b : Bytes, start : Int32, len : Int32) -> UInt32 {
+  let mut c = 0xffffffffU
+  for i in start..<(start + len) {
+    let idx = ((c ^ b[i].to_int().reinterpret_as_uint()) & 0xffU).reinterpret_as_int()
+    c = crc_table[idx] ^ (c >> 8)
+  }
+  c ^ 0xffffffffU
+}
+
+///|
+suberror BadPng {
+  BadPng(String)
+}
+
+///|
+async fn decode_png(path : String) -> (Int32, Int32, Bytes) raise BadPng {
+  let d = @fs.read_file(path).binary() catch {
+    e => raise BadPng("\{path}: \{e}")
+  }
+  if d.length() < 8 || d[:8].to_owned() != png_sig {
+    raise BadPng("\{path}: not a PNG")
+  }
+  let mut i = 8
+  let idat = Buffer(capacity=1024)
+  let mut has_hdr = false
+  let mut w = 0
+  let mut h = 0
+  let mut depth = 0
+  let mut ct = 0
+  let mut comp = 0
+  let mut filt = 0
+  let mut interlace = 0
+  let mut ended = false
+  while i + 12 <= d.length() {
+    let n = u32_be(d, i).reinterpret_as_int()
+    if n < 0 || i + 12 + n > d.length() {
+      raise BadPng("\{path}: bad chunk length")
+    }
+    let kind = d[i + 4:i + 8].to_owned()
+    let crc = u32_be(d, i + 8 + n)
+    if crc32_slice(d, i + 4, 4 + n) != crc {
+      raise BadPng("\{path}: bad chunk CRC")
+    }
+    let body_start = i + 8
+    i += 12 + n
+    if kind == b"IHDR" {
+      if n != 13 {
+        raise BadPng("\{path}: bad IHDR length")
+      }
+      w = u32_be(d, body_start).reinterpret_as_int()
+      h = u32_be(d, body_start + 4).reinterpret_as_int()
+      depth = d[body_start + 8].to_int()
+      ct = d[body_start + 9].to_int()
+      comp = d[body_start + 10].to_int()
+      filt = d[body_start + 11].to_int()
+      interlace = d[body_start + 12].to_int()
+      has_hdr = true
+    } else if kind == b"IDAT" {
+      idat.write_bytesview(d[body_start:body_start + n])
+    } else if kind == b"PLTE" || kind == b"tRNS" {
+      let kstr = @utf8.decode_lossy(kind[:])
+      raise BadPng("\{path}: \{kstr} chunks are not supported")
+    } else if kind == b"IEND" {
+      ended = true
+      break
+    }
+  }
+  if !has_hdr || !ended {
+    raise BadPng("\{path}: truncated")
+  }
+  let bpp = match ct {
+    0 => 1
+    2 => 3
+    4 => 2
+    6 => 4
+    _ => -1
+  }
+  if depth != 8 || bpp < 0 || comp != 0 || filt != 0 || interlace != 0 {
+    raise BadPng("\{path}: unsupported format")
+  }
+  let raw = @zlib.decompress(idat.to_bytes()) catch {
+    e => raise BadPng("\{path}: \{e}")
+  }
+  let stride = w * bpp
+  if raw.length() != h * (stride + 1) {
+    raise BadPng("\{path}: bad raw image length")
+  }
+  let rows = FixedArray::make(h * stride, b'\x00')
+  let mut prev = FixedArray::make(stride, 0)
+  let mut p = 0
+  for row_idx in 0..<h {
+    let f = raw[p].to_int()
+    let line = FixedArray::make(stride, 0)
+    for x in 0..<stride {
+      line[x] = raw[p + 1 + x].to_int()
+    }
+    p += 1 + stride
+    if f == 0 {
+      ()
+    } else if f == 1 {
+      for x in bpp..<stride {
+        line[x] = (line[x] + line[x - bpp]) & 255
+      }
+    } else if f == 2 {
+      for x in 0..<stride {
+        line[x] = (line[x] + prev[x]) & 255
+      }
+    } else if f == 3 {
+      for x in 0..<stride {
+        let a = if x >= bpp { line[x - bpp] } else { 0 }
+        line[x] = (line[x] + ((a + prev[x]) >> 1)) & 255
+      }
+    } else if f == 4 {
+      for x in 0..<stride {
+        let a = if x >= bpp { line[x - bpp] } else { 0 }
+        let b = prev[x]
+        let c = if x >= bpp { prev[x - bpp] } else { 0 }
+        let pa = (b - c).abs()
+        let pb = (a - c).abs()
+        let pc = (a + b - 2 * c).abs()
+        let pred = if pa <= pb && pa <= pc {
+          a
+        } else if pb <= pc {
+          b
+        } else {
+          c
+        }
+        line[x] = (line[x] + pred) & 255
+      }
+    } else {
+      raise BadPng("\{path}: filter type \{f}")
+    }
+    let base = row_idx * stride
+    for x in 0..<stride {
+      rows[base + x] = line[x].to_byte()
+    }
+    prev = line
+  }
+  let rgba = if ct == 6 {
+    Bytes::from_array(rows)
+  } else {
+    let out = FixedArray::make(w * h * 4, b'\x00')
+    for k in 0..<(w * h) {
+      let s = k * bpp
+      let o = k * 4
+      if ct == 0 {
+        out[o] = rows[s]
+        out[o + 1] = rows[s]
+        out[o + 2] = rows[s]
+        out[o + 3] = b'\xff'
+      } else if ct == 4 {
+        out[o] = rows[s]
+        out[o + 1] = rows[s]
+        out[o + 2] = rows[s]
+        out[o + 3] = rows[s + 1]
+      } else {
+        out[o] = rows[s]
+        out[o + 1] = rows[s + 1]
+        out[o + 2] = rows[s + 2]
+        out[o + 3] = b'\xff'
+      }
+    }
+    Bytes::from_array(out)
+  }
+  (w, h, rgba)
+}
+
+///|
+async fn same_pixels(a : String, b : String) -> Bool raise BadPng {
+  let ba = @fs.read_file(a).binary() catch { e => raise BadPng("\{a}: \{e}") }
+  let bb = @fs.read_file(b).binary() catch { e => raise BadPng("\{b}: \{e}") }
+  if ba == bb {
+    return true
+  }
+  decode_png(a) == decode_png(b)
+}
+
+///|
+async fn load_seeds(corpus : String) -> Array[(String, Bytes)] {
+  let text = @fs.read_file(corpus).text()
+  let raw : Array[(String, StringBuilder)] = []
+  for line_v in text.split("\n") {
+    let line = line_v.to_owned()
+    if line.has_prefix("=== ") {
+      raw.push((line[4:].trim().to_owned(), StringBuilder()))
+    } else if !raw.is_empty() {
+      raw[raw.length() - 1].1.write_string(line.trim().to_owned())
+    }
+  }
+  let out : Array[(String, Bytes)] = []
+  for pair in raw {
+    let b = @base64.decode(pair.1.to_string()[:]) catch {
+      _ => {
+        die("png_damage_cli: bad base64 for \{pair.0}")
+        b""
+      }
+    }
+    out.push((pair.0, b))
+  }
+  out
+}
+
+///|
+fn parse_chunks(seed : Bytes) -> Array[(Bytes, Bytes)] {
+  let chunks : Array[(Bytes, Bytes)] = []
+  let mut pos = 8
+  while pos < seed.length() {
+    let n = u32_be(seed, pos).reinterpret_as_int()
+    chunks.push(
+      (seed[pos + 4:pos + 8].to_owned(), seed[pos + 8:pos + 8 + n].to_owned()),
+    )
+    pos += 12 + n
+  }
+  chunks
+}
+
+///|
+fn chunk_bytes(ty : Bytes, data : Bytes, crc_xor~ : UInt32 = 0U) -> Bytes {
+  let buf = Buffer(capacity=12 + data.length())
+  write_u32_be(buf, data.length().reinterpret_as_uint())
+  buf.write_bytesview(ty[:])
+  buf.write_bytesview(data[:])
+  let payload = Buffer(capacity=4 + data.length())
+  payload.write_bytesview(ty[:])
+  payload.write_bytesview(data[:])
+  write_u32_be(buf, crc32_bytes(payload.to_bytes()) ^ crc_xor)
+  buf.to_bytes()
+}
+
+///|
+fn build_png(chunks : Array[(Bytes, Bytes)]) -> Bytes {
+  let buf = Buffer(capacity=256)
+  buf.write_bytesview(png_sig[:])
+  for c in chunks {
+    buf.write_bytesview(chunk_bytes(c.0, c.1)[:])
+  }
+  buf.to_bytes()
+}
+
+///|
+fn flip_bit(data : Bytes, i : Int32, b : Int32) -> Bytes {
+  Bytes::makei(data.length(), fn(k) {
+    if k == i {
+      (data[k].to_int() ^ (1 << b)).to_byte()
+    } else {
+      data[k]
+    }
+  })
+}
+
+///|
+fn concat_bytes(a : Bytes, b : Bytes) -> Bytes {
+  let buf = Buffer(capacity=a.length() + b.length())
+  buf.write_bytesview(a[:])
+  buf.write_bytesview(b[:])
+  buf.to_bytes()
+}
+
+///|
+fn unique_sorted_ints(xs : Array[Int32]) -> Array[Int32] {
+  let copy = xs.copy()
+  copy.sort()
+  let out : Array[Int32] = []
+  for x in copy {
+    if out.is_empty() || out[out.length() - 1] != x {
+      out.push(x)
+    }
+  }
+  out
+}
+
+///|
+fn make_damage(seed : Bytes) -> Array[(String, Bytes)] {
+  let cases : Array[(String, Bytes)] = [("valid", seed)]
+  let n = seed.length()
+  for i in [0, 1, 7, 8, 11, 12, 15, 16, 19, 20, 23, 24, 25, 26, 27, 28, 29, 32] {
+    let bits = if i == 16 || i == 24 || i == 25 { [0, 7] } else { [2] }
+    for b in bits {
+      cases.push(("flip-\{i}.\{b}", flip_bit(seed, i, b)))
+    }
+  }
+  for i in unique_sorted_ints([40, n / 2, n - 20, n - 13, n - 9, n - 5, n - 1]) {
+    if i >= 33 && i < n {
+      cases.push(("flip-\{i}.3", flip_bit(seed, i, 3)))
+    }
+  }
+  for
+    cut in unique_sorted_ints([
+      0,
+      7,
+      8,
+      20,
+      33,
+      n / 2,
+      n - 20,
+      n - 13,
+      n - 12,
+      n - 8,
+      n - 4,
+      n - 1,
+    ]) {
+    if cut >= 0 && cut < n {
+      cases.push(("trunc-\{cut}", seed[:cut].to_owned()))
+    }
+  }
+  let chunks = parse_chunks(seed)
+  for p in 0..<13 {
+    let bits = if p == 3 || p == 7 || p == 8 || p == 9 { [0, 7] } else { [0] }
+    for b in bits {
+      let c = chunks.copy()
+      c[0] = (c[0].0, flip_bit(c[0].1, p, b))
+      cases.push(("fix-IHDR-\{p}.\{b}", build_png(c)))
+    }
+  }
+  for k in 0..<chunks.length() {
+    let (ty, data) = chunks[k]
+    let ty_str = @utf8.decode_lossy(ty[:])
+    let name = "\{k}\{ty_str}"
+    let bad_buf = Buffer(capacity=256)
+    bad_buf.write_bytesview(png_sig[:])
+    for j in 0..<chunks.length() {
+      let x = if j == k { 1U } else { 0U }
+      bad_buf.write_bytesview(
+        chunk_bytes(chunks[j].0, chunks[j].1, crc_xor=x)[:],
+      )
+    }
+    cases.push(("badcrc-\{name}", bad_buf.to_bytes()))
+    let del_c : Array[(Bytes, Bytes)] = []
+    for j in 0..<chunks.length() {
+      if j != k {
+        del_c.push(chunks[j])
+      }
+    }
+    cases.push(("del-\{name}", build_png(del_c)))
+    let dup_c : Array[(Bytes, Bytes)] = []
+    for j in 0..<=k {
+      dup_c.push(chunks[j])
+    }
+    for j in k..<chunks.length() {
+      dup_c.push(chunks[j])
+    }
+    cases.push(("dup-\{name}", build_png(dup_c)))
+    if k + 1 < chunks.length() {
+      let sw = chunks.copy()
+      let tmp = sw[k]
+      sw[k] = sw[k + 1]
+      sw[k + 1] = tmp
+      cases.push(("swap-\{name}", build_png(sw)))
+    }
+    let emp = chunks.copy()
+    emp[k] = (ty, b"")
+    cases.push(("empty-\{name}", build_png(emp)))
+    let grw = chunks.copy()
+    grw[k] = (ty, concat_bytes(data, b"\x00"))
+    cases.push(("grow-\{name}", build_png(grw)))
+    if ty != b"IDAT" && data.length() > 0 {
+      let fx = chunks.copy()
+      fx[k] = (ty, flip_bit(data, 0, 0))
+      cases.push(("fix-\{name}-0.0", build_png(fx)))
+    }
+  }
+  let mut first = chunks.length()
+  let mut last = -1
+  for k in 0..<chunks.length() {
+    if chunks[k].0 == b"IDAT" {
+      if k < first {
+        first = k
+      }
+      if k > last {
+        last = k
+      }
+    }
+  }
+  let idat_buf = Buffer(capacity=256)
+  for k in first..<=last {
+    idat_buf.write_bytesview(chunks[k].1[:])
+  }
+  let idat = idat_buf.to_bytes()
+  let with_idat = fn(parts : Array[(Bytes, Bytes)]) -> Bytes {
+    let cs : Array[(Bytes, Bytes)] = []
+    for k in 0..<first {
+      cs.push(chunks[k])
+    }
+    for p in parts {
+      cs.push(p)
+    }
+    for k in (last + 1)..<chunks.length() {
+      cs.push(chunks[k])
+    }
+    build_png(cs)
+  }
+  let no_end : Array[(Bytes, Bytes)] = []
+  for k in 0..<(chunks.length() - 1) {
+    no_end.push(chunks[k])
+  }
+  cases.push(
+    ("tail8", concat_bytes(build_png(no_end), Bytes::make(8, b'\x00'))),
+  )
+  cases.push(
+    ("tail7", concat_bytes(build_png(no_end), Bytes::make(7, b'\x00'))),
+  )
+  cases.push(("garbage", concat_bytes(seed, Bytes::make(64, b'\xaa'))))
+  let one_byte_idats : Array[(Bytes, Bytes)] = []
+  for i in 0..<idat.length() {
+    one_byte_idats.push((b"IDAT", idat[i:i + 1].to_owned()))
+  }
+  cases.push(("idat1", with_idat(one_byte_idats)))
+  let half = idat.length() / 2
+  cases.push(
+    (
+      "idatsep",
+      with_idat([
+        (b"IDAT", idat[:half].to_owned()),
+        (b"tEXt", b"k\x00v"),
+        (b"IDAT", idat[half:].to_owned()),
+      ]),
+    ),
+  )
+  cases.push(
+    ("adler", with_idat([(b"IDAT", flip_bit(idat, idat.length() - 1, 0))])),
+  )
+  let adler0 = if idat.length() >= 4 {
+    concat_bytes(idat[:idat.length() - 4].to_owned(), Bytes::make(4, b'\x00'))
+  } else {
+    Bytes::make(4, b'\x00')
+  }
+  cases.push(("adler0", with_idat([(b"IDAT", adler0)])))
+  let zcut = if idat.length() >= 5 {
+    idat[:idat.length() - 5].to_owned()
+  } else {
+    b""
+  }
+  cases.push(("zcut-5", with_idat([(b"IDAT", zcut)])))
+  cases.push(
+    (
+      "zextra",
+      with_idat([(b"IDAT", concat_bytes(idat, Bytes::make(16, b'\x55')))]),
+    ),
+  )
+  for
+    p in unique_sorted_ints([
+      0,
+      1,
+      2,
+      3,
+      5,
+      idat.length() / 3,
+      half,
+      idat.length() - 6,
+    ]) {
+    if p >= 0 && p < idat.length() {
+      cases.push(("z-\{p}.4", with_idat([(b"IDAT", flip_bit(idat, p, 4))])))
+    }
+  }
+  let insert_after_ihdr = fn(ty : Bytes, d : Bytes) -> Bytes {
+    let cs : Array[(Bytes, Bytes)] = [chunks[0], (ty, d)]
+    for k in 1..<chunks.length() {
+      cs.push(chunks[k])
+    }
+    build_png(cs)
+  }
+  cases.push(("unknown-critical", insert_after_ihdr(b"ABCD", b"xy")))
+  cases.push(("unknown-ancillary", insert_after_ihdr(b"abCd", b"xy")))
+  cases.push(("unknown-escaped", insert_after_ihdr(b"A\x80\x00D", b"xy")))
+  let width = u32_be(chunks[0].1, 0)
+  let height = u32_be(chunks[0].1, 4)
+  let interlaced = chunks[0].1[12] != b'\x00'
+  let dims : Array[(UInt32, UInt32)] = [
+    (0U, height),
+    (width + 1U, height),
+    (width, height + 1U),
+    (width, height - 1U),
+    (65536U, 65536U),
+    ((1U << 24) + 1U, height),
+    (width, 0xffffffffU),
+    (0xffffffffU, 0xffffffffU),
+  ]
+  if !interlaced {
+    dims.push((0x7fffffffU, height))
+    dims.push((0x7fffffffU, 0x7fffffffU))
+  }
+  let ihdr_tail = chunks[0].1[8:].to_owned()
+  for pair in dims {
+    let w = pair.0
+    let h = pair.1
+    let buf = Buffer(capacity=13)
+    write_u32_be(buf, w)
+    write_u32_be(buf, h)
+    buf.write_bytesview(ihdr_tail[:])
+    let cs = chunks.copy()
+    cs[0] = (b"IHDR", buf.to_bytes())
+    cases.push(("dims-\{w}x\{h}", build_png(cs)))
+  }
+  cases
+}
+
+///|
+let doc_defs : Array[(String, String, Array[String])] = [
+  (
+    "file",
+    "#set page(width: 60pt, height: 60pt, margin: 5pt)\n#image(\"p.png\", width: 40pt)\n",
+    ["pdf", "png"],
+  ),
+  (
+    "bytes",
+    "#set page(width: 60pt, height: 60pt, margin: 5pt)\n#image(read(\"p.png\", encoding: none), width: 40pt)\n",
+    ["pdf"],
+  ),
+  (
+    "svg",
+    "#set page(width: 60pt, height: 60pt, margin: 5pt)\n#image(\"p.svg\", width: 40pt)\n",
+    ["pdf", "svg", "png"],
+  ),
+]
+
+///|
+#derive(Eq)
+enum RunStatus {
+  Exited(Int32)
+  Timeout
+}
+
+///|
+async fn run_one(
+  binary : String,
+  cwd : String,
+  doc : String,
+  out : String,
+) -> (RunStatus, Bytes) {
+  let env = clean_env()
+  let res = @async.with_timeout_opt(300000, async fn() {
+    let (code, _, stderr) = @process.collect_output(
+      binary,
+      [
+        "compile",
+        "--ignore-system-fonts",
+        "--creation-timestamp",
+        "0",
+        doc + ".typ",
+        out,
+      ],
+      cwd=cwd[:],
+      extra_env=env,
+      inherit_env=false,
+    )
+    (Exited(code), stderr.binary())
+  })
+  match res {
+    Some(r) => r
+    None => (Timeout, b"")
+  }
+}
+
+///|
+fn first_line(b : Bytes) -> String {
+  let s = @utf8.decode_lossy(b[:]).trim().to_owned()
+  if s.is_empty() {
+    return ""
+  }
+  s.split("\n").collect()[0].to_owned()
+}
+
+///|
+struct Cfg {
+  out_dir : String
+  upstream : String
+  port : String
+}
+
+///|
+async fn compare_damage(
+  cfg : Cfg,
+  seed : String,
+  name : String,
+  data : Bytes,
+) -> Array[(String, String, String)] {
+  let rows : Array[(String, String, String)] = []
+  let b64 = @base64.encode(data[:])
+  let svg_text = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"40\" viewBox=\"0 0 40 40\"><rect width=\"40\" height=\"40\" fill=\"#ddd\"/><image x=\"4\" y=\"4\" width=\"32\" height=\"32\" href=\"data:image/png;base64,\{b64}\"/></svg>\n"
+  let up_dir = "\{cfg.out_dir}/up/\{seed}/\{name}"
+  let port_dir = "\{cfg.out_dir}/port/\{seed}/\{name}"
+  for d in [up_dir, port_dir] {
+    @fs.mkdir(d, permission=0o755, recursive=true, allow_exist=true)
+    @fs.write_file(d + "/p.png", data, create_mode=CreateOrTruncate)
+    @fs.write_file(d + "/p.svg", svg_text, create_mode=CreateOrTruncate)
+    for dd in doc_defs {
+      @fs.write_file(
+        d + "/" + dd.0 + ".typ",
+        dd.1,
+        create_mode=CreateOrTruncate,
+      )
+    }
+  }
+  for dd in doc_defs {
+    let doc = dd.0
+    for fmt in dd.2 {
+      let out = "\{doc}.\{fmt}"
+      let (up_st, up_err) = run_one(cfg.upstream, up_dir, doc, out)
+      let (port_st, port_err) = run_one(cfg.port, port_dir, doc, out)
+      let label = "\{seed}/\{name} \{doc}->\{fmt}"
+      let mut first = first_line(up_err)
+      let st_str = fn(st : RunStatus) -> String {
+        match st {
+          Exited(c) => c.to_string()
+          Timeout => "timeout"
+        }
+      }
+      if up_st != Exited(0) && up_st != Exited(1) {
+        let kind = if up_st == Exited(101) {
+          "upstream panics"
+        } else {
+          "upstream ends with \{st_str(up_st)}"
+        }
+        let port_first = first_line(port_err)
+        let where_lines : Array[String] = []
+        for l_v in @utf8.decode_lossy(up_err[:]).split("\n") {
+          let l = l_v.to_owned()
+          if l.contains("panicked at") || l.contains("memory allocation") {
+            where_lines.push(l)
+          }
+        }
+        let wj = where_lines.join(" ")
+        let w200 = if wj.length() > 200 { wj[:200].to_owned() } else { wj }
+        rows.push(
+          (
+            label,
+            kind,
+            "port: status \{st_str(port_st)}, \{port_first}; upstream: \{w200}",
+          ),
+        )
+        continue
+      }
+      if up_st != port_st || up_err != port_err {
+        let u_s = @utf8.decode_lossy(up_err[:])
+        let p_s = @utf8.decode_lossy(port_err[:])
+        rows.push(
+          (
+            label,
+            "DIFFERENT",
+            "upstream \{st_str(up_st)}: \{u_s}; port \{st_str(port_st)}: \{p_s}",
+          ),
+        )
+        continue
+      }
+      let a = up_dir + "/" + out
+      let b = port_dir + "/" + out
+      let ea = @fs.exists(a)
+      let eb = @fs.exists(b)
+      if ea != eb {
+        rows.push((label, "DIFFERENT", "output of one only"))
+        continue
+      }
+      if ea {
+        if fmt == "svg" {
+          let ba = @fs.read_file(a).binary()
+          let bb = @fs.read_file(b).binary()
+          if ba != bb {
+            rows.push((label, "DIFFERENT", "SVG bytes"))
+            continue
+          }
+        }
+        if fmt == "png" {
+          let same = same_pixels(a, b) catch {
+            BadPng(msg) => {
+              first = msg
+              false
+            }
+          }
+          if !same {
+            rows.push((label, "DIFFERENT", "PNG pixels"))
+            continue
+          }
+        }
+      }
+      let suffix = if first.is_empty() { "" } else { ", " + first }
+      rows.push((label, "identical", "status \{st_str(up_st)}\{suffix}"))
+    }
+  }
+  rows
+}
+
+///|
+fn re_sub_all(s : String, re : @regexp.Regexp, repl : String) -> String {
+  let buf = StringBuilder()
+  let mut rest = s[:]
+  while true {
+    let m = re.execute(rest)
+    if !m.matched() {
+      buf.write_string(rest.to_owned())
+      break
+    }
+    buf.write_string(m.before().to_owned())
+    buf.write_string(repl)
+    rest = m.after()
+  }
+  buf.to_string()
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn pad6(n : Int32) -> String {
+  let s = n.to_string()
+  let buf = StringBuilder()
+  for _ in 0..<(6 - s.length()) {
+    buf.write_char(' ')
+  }
+  buf.write_string(s)
+  buf.to_string()
+}
+
+///|
+fn is_word_char(c : Int32) -> Bool {
+  (c >= 'a'.to_int() && c <= 'z'.to_int()) ||
+  (c >= 'A'.to_int() && c <= 'Z'.to_int()) ||
+  (c >= '0'.to_int() && c <= '9'.to_int()) ||
+  c == '_'.to_int()
+}
+
+///|
+fn replace_word_digits(s : String) -> String {
+  let buf = StringBuilder()
+  let n = s.length()
+  let mut i = 0
+  while i < n {
+    let c = s[i].to_int()
+    if c >= '0'.to_int() && c <= '9'.to_int() {
+      let mut j = i
+      while j < n &&
+            s[j].to_int() >= '0'.to_int() &&
+            s[j].to_int() <= '9'.to_int() {
+        j += 1
+      }
+      let left_ok = i == 0 || !is_word_char(s[i - 1].to_int())
+      let right_ok = j == n || !is_word_char(s[j].to_int())
+      if left_ok && right_ok {
+        buf.write_char('#')
+      } else {
+        buf.write_string(s[i:j].to_owned())
+      }
+      i = j
+    } else {
+      buf.write_char(c.unsafe_to_char())
+      i += 1
+    }
+  }
+  buf.to_string()
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let corpus = root + "/oracle/src/bin/png_corpus.txt"
+  let mut jobs = 4
+  let mut out_dir = root + "/_build/png-damage-cli"
+  let mut tsv_path : String? = None
+  let mut upstream = @env.get_env_var("TYPST_UPSTREAM").unwrap_or(
+    root + "/.repos/typst/target/release/typst",
+  )
+  let mut port = @env.get_env_var("TYPST_PORT").unwrap_or(
+    root + "/_build/native/release/build/cli/cli.exe",
+  )
+  let filters : Array[String] = []
+  let args = @env.args()
+  let mut i = 1
+  while i < args.length() {
+    let a = args[i]
+    if a == "-j" && i + 1 < args.length() {
+      i += 1
+      jobs = @string.parse_int(args[i]) catch {
+        _ => {
+          die("png_damage_cli: invalid -j value", code=2)
+          4
+        }
+      }
+    } else if a.has_prefix("-j") && a.length() > 2 {
+      jobs = @string.parse_int(a[2:].to_owned()) catch {
+        _ => {
+          die("png_damage_cli: invalid -j value", code=2)
+          4
+        }
+      }
+    } else if a == "--out" && i + 1 < args.length() {
+      i += 1
+      out_dir = args[i]
+    } else if a.has_prefix("--out=") {
+      out_dir = a[6:].to_owned()
+    } else if a == "--tsv" && i + 1 < args.length() {
+      i += 1
+      tsv_path = Some(args[i])
+    } else if a.has_prefix("--tsv=") {
+      tsv_path = Some(a[6:].to_owned())
+    } else if a == "--upstream" && i + 1 < args.length() {
+      i += 1
+      upstream = args[i]
+    } else if a.has_prefix("--upstream=") {
+      upstream = a[11:].to_owned()
+    } else if a == "--port" && i + 1 < args.length() {
+      i += 1
+      port = args[i]
+    } else if a.has_prefix("--port=") {
+      port = a[7:].to_owned()
+    } else if a.has_prefix("-") {
+      die("png_damage_cli: unknown option: " + a, code=2)
+    } else {
+      filters.push(a)
+    }
+    i += 1
+  }
+  for binary in [upstream, port] {
+    if !@fs.exists(binary) {
+      die("png_damage_cli.mbtx: no binary \{binary}")
+    }
+  }
+  if @fs.exists(out_dir) {
+    @fs.rmdir(out_dir, recursive=true) catch {
+      _ => ()
+    }
+  }
+  let all_cases : Array[(String, String, Bytes)] = []
+  for pair in load_seeds(corpus) {
+    for dc in make_damage(pair.1) {
+      let key = "\{pair.0}/\{dc.0}"
+      if filters.is_empty() || filters.iter().any(fn(f) { key.contains(f) }) {
+        all_cases.push((pair.0, dc.0, dc.1))
+      }
+    }
+  }
+  let cfg : Cfg = { out_dir, upstream, port, }
+  let conc = if jobs > 1 { jobs } else { 1 }
+  let tasks : Array[async () -> Array[(String, String, String)]] = all_cases.map(fn(
+      c,
+    ) {
+      async fn() { compare_damage(cfg, c.0, c.1, c.2) }
+    },
+  )
+  let nested = @async.all(tasks, max_concurrent=conc)
+  let rows : Array[(String, String, String)] = []
+  for batch in nested {
+    for r in batch {
+      rows.push(r)
+    }
+  }
+  let counts : Map[String, Int32] = Map([])
+  for r in rows {
+    counts[r.1] = counts.get(r.1).unwrap_or(0) + 1
+  }
+  match tsv_path {
+    Some(p) => {
+      let buf = StringBuilder()
+      for r in rows {
+        buf.write_string("\{r.0}\t\{r.1}\t\{r.2}\n")
+      }
+      @fs.write_file(p, buf.to_string(), create_mode=CreateOrTruncate)
+    }
+    None => ()
+  }
+  for r in rows {
+    if r.1 != "identical" {
+      println("\{r.1}\t\{r.0}\t\{r.2}")
+    }
+  }
+  let re_hex = @regexp.compile("0x[0-9a-f]+") catch { _ => panic() }
+  let re_ty = @regexp.compile("type: [^,]*,") catch { _ => panic() }
+  let classes : Map[String, (String, String, Int32)] = Map([])
+  for r in rows {
+    if r.1 == "identical" {
+      let mut d = re_sub_all(r.2, re_hex, "0x#")
+      d = re_sub_all(d, re_ty, "type: #,")
+      if d.contains("status 1") {
+        d = replace_word_digits(d)
+      }
+      let doc_fmt = r.0.split(" ").collect()[1].to_owned()
+      let key = "\{doc_fmt}\t\{d}"
+      match classes.get(key) {
+        Some((df, ds, n)) => classes[key] = (df, ds, n + 1)
+        None => classes[key] = (doc_fmt, d, 1)
+      }
+    }
+  }
+  println(
+    "\n\{all_cases.length()} damaged files, \{rows.length()} compilations by each program",
+  )
+  let verdicts : Array[String] = []
+  for k, _ in counts {
+    verdicts.push(k)
+  }
+  verdicts.sort_by(lex_compare)
+  for v in verdicts {
+    println("  \{pad6(counts[v])}  \{v}")
+  }
+  println("\nidentical, by document and diagnostic:")
+  let class_list : Array[(String, String, Int32)] = []
+  for _, v in classes {
+    class_list.push(v)
+  }
+  class_list.sort_by(fn(a, b) {
+    let c = lex_compare(a.0, b.0)
+    if c != 0 {
+      c
+    } else {
+      b.2.compare(a.2)
+    }
+  })
+  for item in class_list {
+    println("  \{pad6(item.2)}  \{item.0}  \{item.1}")
+  }
+  if counts.get("DIFFERENT").unwrap_or(0) > 0 {
+    @env.exit(1)
+  }
+}

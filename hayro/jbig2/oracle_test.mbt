@@ -1,5 +1,5 @@
 // Differential test against the real hayro-jbig2: decodes the files of
-// `testdata/files` (written by `scripts/gen_jbig2_test_files.py`) as listed
+// `testdata/files` (written by `scripts/gen_jbig2_test_files.mbtx`) as listed
 // in `testdata/cases.tsv` and compares the result and the pushed pixels with
 // `testdata/oracle.tsv` (`gen_hayro_codec_tests jbig2`).
 

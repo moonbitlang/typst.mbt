@@ -1,0 +1,1596 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+---
+
+///|
+/// Probes of the value-sharing discipline: does a mutation through one path
+/// show through another?
+///
+/// Usage:
+///   moonx scripts/sharing_probes.mbtx <upstream typst> <port cli> [filter ...]
+///   moonx scripts/sharing_probes.mbtx --dump-cases
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  @env.exit(1)
+  abort(msg)
+}
+
+///|
+const ARR : String = "((1, 2), (k: (3,)))"
+
+///|
+const DICT : String = "(a: (1, 2), d: (k: (3,)))"
+
+///|
+struct ShapeItem {
+  suffix : String
+  kind : String
+  key : String?
+  place : Bool
+}
+
+///|
+fn sh(suffix : String, kind : String, key : String?, place : Bool) -> ShapeItem {
+  { suffix, kind, key, place, }
+}
+
+///|
+let shape_a : Array[ShapeItem] = [sh("", "A", None, true)]
+
+///|
+let shape_a0 : Array[ShapeItem] = [sh("", "A0", None, true)]
+
+///|
+let shape_d : Array[ShapeItem] = [sh("", "D", None, true)]
+
+///|
+fn d_key(key : String) -> Array[ShapeItem] {
+  [sh("", "D", Some(key), true)]
+}
+
+///|
+let shape_aa : Array[ShapeItem] = [
+  sh("", "A", None, true),
+  sh(".at(0)", "A", None, true),
+  sh(".first()", "A", None, true),
+  sh(".at(1)", "D", Some("k"), true),
+  sh(".last()", "D", Some("k"), true),
+  sh(".at(1).k", "A", None, true),
+  sh(".last().at(\"k\")", "A", None, true),
+  sh(".at(1).values().first()", "A", None, false),
+  sh(".slice(0, 1).first()", "A", None, false),
+]
+
+///|
+let shape_dd : Array[ShapeItem] = [
+  sh("", "D", Some("a"), true),
+  sh(".a", "A", None, true),
+  sh(".at(\"a\")", "A", None, true),
+  sh(".d", "D", Some("k"), true),
+  sh(".d.k", "A", None, true),
+  sh(".values().first()", "A", None, false),
+  sh(".pairs().first().last()", "A", None, false),
+  sh(".values().last().k", "A", None, false),
+]
+
+///|
+fn nested(prefix : String, shape : Array[ShapeItem]) -> Array[ShapeItem] {
+  shape.map(fn(s) { sh(prefix + s.suffix, s.kind, s.key, s.place) })
+}
+
+///|
+fn concat_shapes(
+  a : Array[ShapeItem],
+  b : Array[ShapeItem],
+) -> Array[ShapeItem] {
+  let out = a.copy()
+  for x in b {
+    out.push(x)
+  }
+  out
+}
+
+///|
+fn is_simple_expr(e : String) -> Bool {
+  for i in 0..<e.length() {
+    let c = e[i].to_int()
+    if c == ' '.to_int() {
+      return false
+    }
+    let ok = (c >= 'a'.to_int() && c <= 'z'.to_int()) ||
+      (c >= 'A'.to_int() && c <= 'Z'.to_int()) ||
+      (c >= '0'.to_int() && c <= '9'.to_int()) ||
+      c == '-'.to_int() ||
+      c == '_'.to_int() ||
+      c == '.'.to_int() ||
+      c == '('.to_int() ||
+      c == ')'.to_int() ||
+      c == '<'.to_int() ||
+      c == '>'.to_int() ||
+      c == '"'.to_int()
+    if !ok {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn expr_path(e : String, suffix : String) -> String {
+  if suffix.is_empty() {
+    e
+  } else if is_simple_expr(e) {
+    e + suffix
+  } else {
+    "(\{e})\{suffix}"
+  }
+}
+
+///|
+fn direct_stmts(e : String, shape : Array[ShapeItem]) -> Array[String] {
+  let out : Array[String] = []
+  for item in shape {
+    let p = expr_path(e, item.suffix)
+    if item.kind == "A" {
+      out.push("let _ = (array.pop)(\{p})")
+      out.push("let _ = (array.push)(\{p}, 0)")
+    } else if item.kind == "A0" {
+      out.push("let _ = (array.push)(\{p}, 0)")
+    } else {
+      out.push("let _ = (dictionary.insert)(\{p}, \"zz\", 0)")
+      match item.key {
+        Some(k) => out.push("let _ = (dictionary.remove)(\{p}, \"\{k}\")")
+        None => ()
+      }
+    }
+  }
+  out
+}
+
+///|
+fn place_stmts(e : String, shape : Array[ShapeItem]) -> Array[String] {
+  let out : Array[String] = []
+  for item in shape {
+    if !item.place {
+      continue
+    }
+    let suf = item.suffix
+    if item.kind == "A" {
+      out.push("{ let pv = (); pv.push(\{e}); let _ = pv.at(0)\{suf}.pop() }")
+      out.push("{ let pv = (); pv.push(\{e}); pv.at(0)\{suf}.push(0) }")
+    } else if item.kind == "A0" {
+      out.push("{ let pv = (); pv.push(\{e}); pv.at(0)\{suf}.push(0) }")
+    } else {
+      out.push(
+        "{ let pv = (); pv.push(\{e}); pv.at(0)\{suf}.insert(\"zz\", 0) }",
+      )
+      match item.key {
+        Some(k) =>
+          out.push(
+            "{ let pv = (); pv.push(\{e}); let _ = pv.at(0)\{suf}.remove(\"\{k}\") }",
+          )
+        None => ()
+      }
+    }
+  }
+  out
+}
+
+///|
+struct Source {
+  name : String
+  expr : String
+  shape : Array[ShapeItem]
+  pre : String
+  ctx : Bool
+  also : Array[String]
+  files : Array[(String, String)]
+  body : String?
+  call : Bool
+  top : Bool
+}
+
+///|
+fn src(
+  name : String,
+  expr~ : String = "",
+  shape~ : Array[ShapeItem] = [],
+  pre~ : String = "",
+  ctx~ : Bool = false,
+  also~ : Array[String] = [],
+  files~ : Array[(String, String)] = [],
+  body~ : String? = None,
+  call~ : Bool = true,
+  top~ : Bool = false,
+) -> Source {
+  { name, expr, shape, pre, ctx, also, files, body, call, top, }
+}
+
+///|
+fn Source::document(self : Source) -> String {
+  match self.body {
+    Some(b) => return self.pre + b
+    None => ()
+  }
+  let e = self.expr
+  let ctx = if self.ctx { "context " } else { "" }
+  let reads : Array[String] = [e]
+  for a in self.also {
+    reads.push(a)
+  }
+  let read_stmt = "metadata(repr((" + reads.join(", ") + ",)))"
+  let lines : Array[String] = []
+  if !self.pre.is_empty() {
+    lines.push(self.pre.trim_end(chars="\n").to_owned())
+  }
+  let push_block = fn(stmts : Array[String], rd : String) {
+    lines.push("#" + ctx + "{")
+    for s in stmts {
+      lines.push("  " + s)
+    }
+    lines.push("  " + rd)
+    lines.push("}")
+  }
+  push_block(direct_stmts(e, self.shape), read_stmt)
+  push_block(place_stmts(e, self.shape), read_stmt)
+  if self.call {
+    lines.push("#let get() = \{e}")
+    let reads_call : Array[String] = ["get()"]
+    for a in self.also {
+      reads_call.push(a)
+    }
+    let read_call = "metadata(repr((" + reads_call.join(", ") + ",)))"
+    push_block(direct_stmts("get()", self.shape), read_call)
+  }
+  lines.push("#" + ctx + read_stmt)
+  lines.join("\n") + "\n"
+}
+
+///|
+fn state_sources() -> Array[Source] {
+  let out : Array[Source] = []
+  for pair in [(ARR, shape_aa, "array"), (DICT, shape_dd, "dictionary")] {
+    let (payload, shape, tag) = pair
+    for rd in ["get()", "at(here())", "final()"] {
+      let rname = rd.split("(").collect()[0].to_owned()
+      out.push(
+        src(
+          "state: initial \{tag} through \{rname}",
+          pre="#let s = state(\"s-init-\{tag}-\{rname}\", \{payload})",
+          expr="s.\{rd}",
+          shape~,
+          ctx=true,
+        ),
+      )
+      out.push(
+        src(
+          "state: \{tag} set by an update through \{rname}",
+          pre="#let s = state(\"s-set-\{tag}-\{rname}\", 0)\n#s.update(\{payload})",
+          expr="s.\{rd}",
+          shape~,
+          ctx=true,
+        ),
+      )
+      out.push(
+        src(
+          "state: \{tag} returned by an update function through \{rname}",
+          pre="#let s = state(\"s-fn-\{tag}-\{rname}\", 0)\n#s.update(v => \{payload})",
+          expr="s.\{rd}",
+          shape~,
+          ctx=true,
+        ),
+      )
+    }
+  }
+  out.push(
+    src(
+      "state: an update function that returns its argument",
+      pre="#let s = state(\"s-id\", \{ARR})\n#s.update(v => v)\n#s.update(v => { v.at(0).push(7); v })",
+      expr="s.final()",
+      shape=[
+        sh("", "A", None, true),
+        sh(".at(0)", "A", None, true),
+        sh(".at(1)", "D", Some("k"), true),
+      ],
+      ctx=true,
+      also=["s.get()"],
+    ),
+  )
+  out.push(
+    src(
+      "state: a native function as the update",
+      body=Some(
+        "#let s = state(\"s-native\", (2, 1))\n// A new array that only the sequence holds, then a native mutator as the\n// update function.\n#s.update(array.rev)\n#metadata(none) <s-native-before>\n#s.update(array.pop)\n#s.update(v => (v, (3, 4)))\n#metadata(none) <s-native-mid>\n#s.update(array.last)\n#s.update(array.pop)\n#context metadata(repr((s.at(<s-native-before>), s.at(<s-native-mid>), s.final(), s.get())))\n#context metadata(repr((s.at(<s-native-before>), s.at(<s-native-mid>), s.final())))\n",
+      ),
+    ),
+  )
+  out.push(
+    src(
+      "state: made by a closure that is called twice",
+      pre="#let make() = state(\"s-made\", \{ARR})",
+      expr="make().final()",
+      shape=shape_aa,
+      ctx=true,
+      also=["make().get()"],
+    ),
+  )
+  out.push(
+    src(
+      "state: captured by a closure",
+      pre="#let s = state(\"s-captured\", \{DICT})\n#let read() = s.final()",
+      expr="read()",
+      shape=shape_dd,
+      ctx=true,
+      also=["s.get()"],
+    ),
+  )
+  out.push(
+    src(
+      "state: the reviewer's case",
+      pre="#let make() = state(\"s-review\", (1, 2))",
+      body=Some(
+        "\n#context metadata(repr(range(2).map(i => (array.pop)(make().final()))))\n#context metadata(repr(make().final()))\n",
+      ),
+    ),
+  )
+  out
+}
+
+///|
+fn counter_sources() -> Array[Source] {
+  let out : Array[Source] = []
+  for rd in ["get()", "at(here())", "final()"] {
+    let rname = rd.split("(").collect()[0].to_owned()
+    out.push(
+      src(
+        "counter: custom counter through \{rname}",
+        pre="#let c = counter(\"c-\{rname}\")\n#c.update((1, 2))",
+        expr="c.\{rd}",
+        shape=shape_a,
+        ctx=true,
+      ),
+    )
+  }
+  out.push(
+    src(
+      "counter: headings and pages",
+      pre="#set heading(numbering: \"1.1\")\n= A\n== B",
+      expr="counter(heading).get()",
+      shape=shape_a,
+      ctx=true,
+      also=[
+        "counter(heading).final()", "counter(page).get()", "counter(page).final()",
+      ],
+    ),
+  )
+  out.push(
+    src(
+      "counter: the page counter",
+      expr="counter(page).get()",
+      shape=shape_a,
+      ctx=true,
+    ),
+  )
+  out
+}
+
+///|
+fn element_sources() -> Array[Source] {
+  [
+    src(
+      "element: children of a sequence",
+      pre="#let it = [a *b* c]",
+      expr="it.children",
+      shape=shape_a,
+    ),
+    src(
+      "element: `at` of a sequence",
+      pre="#let it = [a *b* c]",
+      expr="it.at(\"children\")",
+      shape=shape_a,
+    ),
+    src(
+      "element: `fields()` of a sequence",
+      pre="#let it = [a *b* c]",
+      expr="it.fields()",
+      shape=concat_shapes(d_key("children"), [sh(".children", "A", None, true)]),
+    ),
+    src(
+      "element: the value of metadata",
+      pre="#let m = metadata(\{ARR})",
+      expr="m.value",
+      shape=shape_aa,
+    ),
+    src(
+      "element: the value of metadata, dictionary",
+      pre="#let m = metadata(\{DICT})",
+      expr="m.value",
+      shape=shape_dd,
+    ),
+    src(
+      "element: `at` of metadata",
+      pre="#let m = metadata(\{ARR})",
+      expr="m.at(\"value\")",
+      shape=shape_aa,
+    ),
+    src(
+      "element: `at` of metadata with a default",
+      pre="#let m = metadata(\{ARR})\n#let dflt = \{ARR}",
+      expr="m.at(\"nothing\", default: dflt)",
+      shape=shape_aa,
+      also=["dflt"],
+    ),
+    src(
+      "element: `fields()` of metadata",
+      pre="#let m = metadata(\{ARR})",
+      expr="m.fields()",
+      shape=concat_shapes(d_key("value"), nested(".value", shape_aa)),
+      also=["m.value"],
+    ),
+    src(
+      "element: metadata found by a query",
+      pre="#metadata(\{ARR}) <probe-m>",
+      expr="query(<probe-m>).first().value",
+      shape=shape_aa,
+      ctx=true,
+      also=["query(<probe-m>).first().fields().value"],
+    ),
+    src(
+      "element: the result of a query",
+      pre="#metadata(\{ARR}) <probe-q>",
+      expr="query(<probe-q>)",
+      shape=shape_a,
+      ctx=true,
+    ),
+    src(
+      "element: table fields",
+      pre="#let t = table(columns: (1fr, 2fr), align: (left, right), [a], [b])",
+      expr="t.columns",
+      shape=shape_a,
+      also=["t.children.len()", "t.align"],
+    ),
+    src(
+      "element: table children",
+      pre="#let t = table(columns: (1fr, 2fr), [a], [b])",
+      expr="t.children",
+      shape=shape_a,
+      also=["t.columns"],
+    ),
+    src(
+      "element: table alignment and fill",
+      pre="#let t = table(columns: 2, align: (left, right), fill: (red, blue), [a], [b])",
+      expr="t.align",
+      shape=shape_a,
+      also=["t.fill"],
+    ),
+    src(
+      "element: table fill",
+      pre="#let t = table(columns: 2, fill: (red, blue), [a], [b])",
+      expr="t.fill",
+      shape=shape_a,
+    ),
+    src(
+      "element: `fields()` of a table",
+      pre="#let t = table(columns: (1fr, 2fr), [a], [b])",
+      expr="t.fields()",
+      shape=concat_shapes(d_key("columns"), [
+        sh(".columns", "A", None, true),
+        sh(".children", "A", None, true),
+      ]),
+      also=["t.columns", "t.children.len()"],
+    ),
+    src(
+      "element: grid tracks",
+      pre="#let g = grid(columns: (1fr, 2fr), rows: (auto, 1em), column-gutter: (1pt, 2pt), [a], [b])",
+      expr="g.columns",
+      shape=shape_a,
+      also=["g.rows", "g.column-gutter", "g.children.len()"],
+    ),
+    src(
+      "element: grid rows",
+      pre="#let g = grid(columns: (1fr, 2fr), rows: (auto, 1em), column-gutter: (1pt, 2pt), [a], [b])",
+      expr="g.rows",
+      shape=shape_a,
+      also=["g.column-gutter"],
+    ),
+    src(
+      "element: grid gutter",
+      pre="#let g = grid(columns: 2, column-gutter: (1pt, 2pt), row-gutter: (3pt,), [a], [b])",
+      expr="g.column-gutter",
+      shape=shape_a,
+      also=["g.row-gutter"],
+    ),
+    src(
+      "element: sides of a block",
+      pre="#let b = block(inset: (x: 1pt), outset: (top: 2pt), radius: (top-left: 3pt), stroke: (left: 1pt))[a]",
+      expr="b.inset",
+      shape=shape_d,
+      also=["b.outset", "b.radius", "b.stroke"],
+    ),
+    src(
+      "element: outset of a block",
+      pre="#let b = block(inset: (x: 1pt), outset: (top: 2pt), radius: (top-left: 3pt))[a]",
+      expr="b.outset",
+      shape=shape_d,
+      also=["b.radius"],
+    ),
+    src(
+      "element: radius and stroke of a rect",
+      pre="#let r = rect(radius: (top-left: 3pt), stroke: (left: 1pt))",
+      expr="r.radius",
+      shape=shape_d,
+      also=["r.stroke"],
+    ),
+    src(
+      "element: stroke of a rect",
+      pre="#let r = rect(stroke: (left: 1pt, rest: 2pt))",
+      expr="r.stroke",
+      shape=shape_d,
+    ),
+    src(
+      "element: children of a stack and an enum",
+      pre="#let s = stack([a], [b])\n#let e = enum([a], [b])",
+      expr="s.children",
+      shape=shape_a,
+      also=["e.children"],
+    ),
+    src(
+      "element: children of an enum",
+      pre="#let e = enum([a], [b])",
+      expr="e.children",
+      shape=shape_a,
+    ),
+    src(
+      "element: children of a list",
+      pre="#let l = list([a], [b])",
+      expr="l.children",
+      shape=shape_a,
+    ),
+    src(
+      "element: children of terms",
+      pre="#let t = terms(terms.item[a][b], terms.item[c][d])",
+      expr="t.children",
+      shape=shape_a,
+    ),
+    src(
+      "element: rows of a matrix",
+      pre="#let m = math.mat((1, 2), (3, 4))",
+      expr="m.rows",
+      shape=[sh("", "A", None, true), sh(".at(0)", "A", None, true)],
+    ),
+    src(
+      "element: children of a vector",
+      pre="#let v = math.vec($1$, $2$)",
+      expr="v.children",
+      shape=shape_a,
+    ),
+    src(
+      "element: vertices of a polygon",
+      pre="#let p = polygon((0pt, 0pt), (1pt, 2pt))",
+      expr="p.vertices",
+      shape=[sh("", "A", None, true), sh(".at(0)", "A", None, true)],
+    ),
+    src(
+      "element: `fields()` of a heading and a figure",
+      pre="#let h = heading(level: 2)[T]\n#let f = figure([x], caption: [c])",
+      expr="h.fields()",
+      shape=d_key("level"),
+      also=["f.fields().keys()"],
+    ),
+    src(
+      "element: fields in a show rule, used twice",
+      body=Some(
+        "#show table: it => {\n  let _ = (array.pop)(it.children)\n  let _ = (array.pop)(it.columns)\n  let _ = (array.push)(it.align, center)\n  let _ = (dictionary.insert)(it.fields(), \"zz\", 0)\n  let _ = (array.pop)(it.fields().children)\n  let _ = (array.pop)(it.at(\"columns\"))\n  { let x = (); x.push(it.columns); let _ = x.at(0).pop() }\n  metadata(repr((it.children.len(), it.columns, it.align, it.fields().keys().len())))\n  it\n}\n#show metadata.where(label: <probe-show>): it => {\n  let _ = (array.pop)(it.value)\n  let _ = (array.pop)(it.value.at(0))\n  let _ = (dictionary.insert)(it.value.at(1), \"zz\", 0)\n  let _ = (array.pop)(it.fields().value)\n  metadata(repr(it.value))\n  it\n}\n#table(columns: (1fr, 2fr), align: (left, right), [a], [b])\n#metadata(\{ARR}) <probe-show>\n#context metadata(repr((query(table).first().children.len(), query(table).first().columns, query(table).first().align, query(<probe-show>).first().value)))\n",
+      ),
+    ),
+    src(
+      "element: raw lines in a show rule",
+      body=Some(
+        "#show raw: it => {\n  let _ = (array.pop)(it.lines)\n  let _ = (array.push)(it.lines, 0)\n  let _ = (dictionary.insert)(it.fields(), \"zz\", 0)\n  let _ = (array.pop)(it.fields().lines)\n  { let x = (); x.push(it.lines); let _ = x.at(0).pop() }\n  metadata(repr((it.lines.len(), it.lines.map(l => l.text), it.fields().keys().len())))\n  it\n}\n#show raw.line: it => {\n  let _ = (dictionary.insert)(it.fields(), \"zz\", 0)\n  metadata(repr((it.number, it.count, it.fields().keys().len())))\n  it\n}\n```\na\nb\n```\n",
+      ),
+    ),
+  ]
+}
+
+///|
+fn sty(
+  name : String,
+  rule : String,
+  expr : String,
+  shape : Array[ShapeItem],
+  also~ : Array[String] = [],
+  top~ : Bool = false,
+) -> Source {
+  src("style: " + name, pre=rule, expr~, shape~, ctx=true, also~, top~)
+}
+
+///|
+fn style_sources() -> Array[Source] {
+  [
+    sty(
+      "text.font", "#set text(font: (\"Libertinus Serif\", \"New Computer Modern\"))",
+      "text.font", shape_a,
+    ),
+    sty(
+      "text.font with coverage",
+      "#set text(font: ((name: \"Libertinus Serif\", covers: \"latin-in-cjk\"), \"New Computer Modern\"))",
+      "text.font",
+      [sh("", "A", None, true), sh(".at(0)", "D", Some("name"), true)],
+    ),
+    sty("text.font, the default", "", "text.font", []),
+    sty(
+      "text.features", "#set text(features: (\"smcp\", \"c2sc\"))", "text.features",
+      shape_d,
+    ),
+    sty(
+      "text.features as a dictionary", "#set text(features: (smcp: 1, liga: 0))",
+      "text.features", shape_d,
+    ),
+    sty("text.features, the default", "", "text.features", shape_d),
+    sty(
+      "text.stylistic-set", "#set text(stylistic-set: (1, 2))", "text.stylistic-set",
+      shape_a,
+    ),
+    sty("text.stylistic-set, the default", "", "text.stylistic-set", shape_a0),
+    sty(
+      "text.costs",
+      "#set text(costs: (hyphenation: 50%))",
+      "text.costs",
+      d_key("hyphenation"),
+    ),
+    sty("text.costs, the default", "", "text.costs", d_key("hyphenation")),
+    sty(
+      "par.first-line-indent",
+      "#set par(first-line-indent: (amount: 1em, all: true))",
+      "par.first-line-indent",
+      d_key("amount"),
+    ),
+    sty(
+      "table.columns and its other tracks",
+      "#set table(columns: (1fr, 2fr), rows: (auto,), align: (left, right), fill: (red, blue), inset: (x: 1pt), stroke: (top: 1pt))",
+      "table.columns",
+      shape_a,
+      also=[
+        "table.rows", "table.align", "table.fill", "table.inset", "table.stroke",
+      ],
+    ),
+    sty(
+      "table.align",
+      "#set table(align: (left, right), fill: (red, blue))",
+      "table.align",
+      shape_a,
+      also=["table.fill"],
+    ),
+    sty("table.fill", "#set table(fill: (red, blue))", "table.fill", shape_a),
+    sty("table.inset", "#set table(inset: (x: 1pt))", "table.inset", shape_d),
+    sty(
+      "table.stroke", "#set table(stroke: (top: 1pt))", "table.stroke", shape_d,
+    ),
+    sty("table.columns, the default", "", "table.columns", shape_a0, also=[
+      "table.rows", "table.inset", "table.column-gutter",
+    ]),
+    sty(
+      "grid tracks",
+      "#set grid(columns: (1fr, 2fr), rows: (auto, 1em), column-gutter: (1pt, 2pt), row-gutter: (3pt,))",
+      "grid.columns",
+      shape_a,
+      also=["grid.rows", "grid.column-gutter", "grid.row-gutter"],
+    ),
+    sty(
+      "grid.rows",
+      "#set grid(rows: (auto, 1em), column-gutter: (1pt, 2pt))",
+      "grid.rows",
+      shape_a,
+      also=["grid.column-gutter"],
+    ),
+    sty(
+      "grid.column-gutter", "#set grid(column-gutter: (1pt, 2pt))", "grid.column-gutter",
+      shape_a,
+    ),
+    sty(
+      "page.margin", "#set page(margin: (x: 1cm, y: 2cm))", "page.margin", shape_d,
+    ),
+    sty("page.margin, the default", "", "page.margin", [], also=["page.columns"]),
+    sty(
+      "rect sides",
+      "#set rect(stroke: (top: 1pt), inset: (x: 1pt), radius: (top-left: 1pt), outset: (y: 2pt))",
+      "rect.stroke",
+      shape_d,
+      also=["rect.inset", "rect.radius", "rect.outset"],
+    ),
+    sty(
+      "rect.inset",
+      "#set rect(inset: (x: 1pt), radius: (top-left: 1pt), outset: (y: 2pt))",
+      "rect.inset",
+      shape_d,
+      also=["rect.radius", "rect.outset"],
+    ),
+    sty(
+      "rect.radius", "#set rect(radius: (top-left: 1pt))", "rect.radius", shape_d,
+    ),
+    sty("rect.inset, the default", "", "rect.inset", [], also=[
+      "rect.outset", "rect.radius",
+    ]),
+    sty(
+      "block and box sides",
+      "#set block(inset: (x: 1pt))\n#set box(inset: (y: 1pt))",
+      "block.inset",
+      shape_d,
+      also=["box.inset"],
+    ),
+    sty("box.inset", "#set box(inset: (y: 1pt))", "box.inset", shape_d),
+    sty(
+      "table.cell.inset", "#set table.cell(inset: (x: 1pt))", "table.cell.inset",
+      shape_d,
+    ),
+    sty("list.marker", "#set list(marker: ([a], [b]))", "list.marker", shape_a),
+    sty("list.marker, the default", "", "list.marker", shape_a),
+    sty(
+      "smartquote.quotes",
+      "#set smartquote(quotes: (single: (\"a\", \"b\"), double: (\"c\", \"d\")))",
+      "smartquote.quotes",
+      concat_shapes(d_key("single"), [sh(".single", "A", None, true)]),
+    ),
+    sty(
+      "math.mat.delim", "#set math.mat(delim: (\"[\", \"]\"))", "math.mat.delim",
+      shape_a,
+    ),
+    sty(
+      "math.mat.augment",
+      "#set math.mat(augment: (hline: (1, 2), vline: 1))",
+      "math.mat.augment",
+      concat_shapes(d_key("hline"), [sh(".hline", "A", None, true)]),
+    ),
+    sty("raw.syntaxes, the default", "", "raw.syntaxes", shape_a0),
+    sty(
+      "enum.numbering and start",
+      "#set enum(numbering: \"(a)\", start: 3)",
+      "enum.numbering",
+      [],
+      also=["enum.start"],
+    ),
+    sty(
+      "document.author and keywords",
+      "#set document(author: (\"a\", \"b\"), keywords: (\"k\", \"l\"))",
+      "document.author",
+      shape_a,
+      also=["document.keywords"],
+      top=true,
+    ),
+    sty(
+      "the reviewer's case",
+      "#set text(font: (\"Libertinus Serif\", \"New Computer Modern\"))\n#let f() = (array.pop)(text.font)",
+      "(range(2).map(i => f()), text.font)",
+      [],
+    ),
+  ]
+}
+
+///|
+fn function_sources() -> Array[Source] {
+  [
+    src(
+      "function: the default of a named parameter",
+      pre="#let f(x: \{ARR}) = x",
+      expr="f()",
+      shape=shape_aa,
+    ),
+    src(
+      "function: the default of a named parameter, dictionary",
+      pre="#let f(x: \{DICT}) = x",
+      expr="f()",
+      shape=shape_dd,
+    ),
+    src(
+      "function: a pre-applied positional argument",
+      pre="#let f(x) = x\n#let g = f.with(\{ARR})",
+      expr="g()",
+      shape=shape_aa,
+    ),
+    src(
+      "function: a pre-applied named argument",
+      pre="#let f(x: none) = x\n#let g = f.with(x: \{DICT})",
+      expr="g()",
+      shape=shape_dd,
+    ),
+    src(
+      "function: a pre-applied argument of a native function",
+      pre="#let g = array.rev.with(\{ARR})\n#let h = array.first.with(\{ARR})\n#let k = dictionary.at.with(\{DICT})",
+      expr="h()",
+      shape=shape_a,
+      also=["g()", "k(\"a\")"],
+    ),
+    src(
+      "function: a pre-applied argument through a sink",
+      pre="#let f(..a) = a.pos()\n#let g = f.with(\{ARR})",
+      expr="g()",
+      shape=concat_shapes([sh("", "A", None, true)], nested(".at(0)", shape_aa)),
+    ),
+    src(
+      "function: a captured variable",
+      pre="#let xs = \{ARR}\n#let f() = xs",
+      expr="f()",
+      shape=shape_aa,
+      also=["xs"],
+    ),
+    src(
+      "function: a captured variable, dictionary",
+      pre="#let xs = \{DICT}\n#let f() = xs",
+      expr="f()",
+      shape=shape_dd,
+      also=["xs"],
+    ),
+    src(
+      "function: a parameter captured by a returned closure",
+      pre="#let mk(v) = () => v\n#let f = mk(\{ARR})",
+      expr="f()",
+      shape=shape_aa,
+    ),
+    src(
+      "function: a literal built by a closure called twice",
+      pre="#let load() = \{ARR}",
+      expr="load()",
+      shape=shape_aa,
+    ),
+    src(
+      "function: a dictionary built by a closure called twice",
+      pre="#let load() = \{DICT}",
+      expr="load()",
+      shape=shape_dd,
+    ),
+    src(
+      "function: a nested result of a closure called twice",
+      pre="#let load() = (v: \{ARR}, w: (\{DICT},))",
+      expr="load()",
+      shape=concat_shapes(
+        concat_shapes(d_key("v"), nested(".v", shape_aa)),
+        nested(".w.at(0)", shape_dd),
+      ),
+    ),
+    src(
+      "function: a variable captured by a context expression",
+      pre="#let xs = \{ARR}",
+      expr="xs",
+      shape=shape_aa,
+      ctx=true,
+    ),
+    src(
+      "function: the scope of an evaluated string",
+      body=Some(
+        "#let d = (x: (1, 2), y: (k: (3,)))\n#let r = eval(\"x.push(9); y.k.push(9); y.insert(\\\"zz\\\", 0); (x, y)\", scope: d)\n#metadata(repr((r, d)))\n#let r = eval(\"x.at(0).push(9); x\", scope: (x: d.values()))\n#metadata(repr((r, d)))\n#let r = eval(\"#x.push(9)#y.insert(\\\"zz\\\", 0)#metadata(repr((x, y)))\", scope: d, mode: \"markup\")\n#r\n#metadata(repr(d))\n#let st = state(\"f-eval\", (v: (1, 2), w: \{ARR}))\n#context metadata(repr((eval(\"v.push(9); w.at(0).push(9); (v, w)\", scope: st.get()), st.get(), st.final())))\n#set text(costs: (hyphenation: 50%))\n#context metadata(repr((eval(\"c.insert(\\\"zz\\\", 0); c\", scope: (c: text.costs)), text.costs)))\n#let m = metadata((v: \{ARR}))\n#metadata(repr((eval(\"v.at(0).push(9); v.at(1).k.push(9); v\", scope: m.value), m.value)))\n#let mk() = (v: \{ARR})\n#metadata(repr(range(2).map(i => eval(\"v.at(0).push(9); v.push(9); v\", scope: mk()))))\n#metadata(repr(mk()))\n",
+      ),
+    ),
+    src(
+      "function: the value of an evaluated string",
+      pre="#let xs = \{ARR}",
+      expr="eval(\"x\", scope: (x: xs))",
+      shape=shape_aa,
+      also=["xs", "eval(\"(x, x)\", scope: (x: xs))"],
+    ),
+  ]
+}
+
+///|
+fn module_sources() -> Array[Source] {
+  let files : Array[(String, String)] = [
+    ("a.typ", "#let xs = \{ARR}\n#let d = \{DICT}\n#let get() = xs\n"),
+  ]
+  [
+    src(
+      "module: a variable of an imported file",
+      pre="#import \"a.typ\" as m",
+      expr="m.xs",
+      shape=shape_aa,
+      also=["m.d"],
+      files~,
+    ),
+    src(
+      "module: a dictionary of an imported file",
+      pre="#import \"a.typ\" as m",
+      expr="m.d",
+      shape=shape_dd,
+      also=["m.xs"],
+      files~,
+    ),
+    src(
+      "module: an imported item",
+      pre="#import \"a.typ\": xs, d, get",
+      expr="xs",
+      shape=shape_aa,
+      also=["d", "get()"],
+      files~,
+    ),
+    src(
+      "module: a function of an imported file",
+      pre="#import \"a.typ\" as m",
+      expr="m.get()",
+      shape=shape_aa,
+      also=["m.xs"],
+      files~,
+    ),
+    src(
+      "module: the module as a dictionary",
+      pre="#import \"a.typ\" as m",
+      expr="dictionary(m)",
+      shape=concat_shapes(
+        concat_shapes(d_key("xs"), nested(".xs", shape_aa)),
+        nested(".d", shape_dd),
+      ),
+      also=["m.xs", "m.d"],
+      files~,
+    ),
+    src(
+      "module: a wildcard import",
+      pre="#import \"a.typ\": *",
+      expr="d",
+      shape=shape_dd,
+      also=["xs"],
+      files~,
+    ),
+    src("module: sys.inputs", expr="sys.inputs", shape=shape_d, also=[
+      "dictionary(sys).inputs", "std.sys.inputs",
+    ]),
+    src(
+      "module: sys as a dictionary",
+      expr="dictionary(sys).inputs",
+      shape=shape_d,
+      also=["sys.inputs"],
+    ),
+  ]
+}
+
+///|
+fn arguments_sources() -> Array[Source] {
+  let pre_a = "#let a = arguments(\{ARR}, 5, k: \{DICT})"
+  [
+    src(
+      "arguments: positional values",
+      pre=pre_a,
+      expr="a.pos()",
+      shape=concat_shapes([sh("", "A", None, true)], nested(".at(0)", shape_aa)),
+    ),
+    src(
+      "arguments: named values",
+      pre=pre_a,
+      expr="a.named()",
+      shape=concat_shapes(d_key("k"), nested(".k", shape_dd)),
+    ),
+    src(
+      "arguments: `at` with an index",
+      pre=pre_a,
+      expr="a.at(0)",
+      shape=shape_aa,
+    ),
+    src(
+      "arguments: `at` with a name and field access",
+      pre=pre_a,
+      expr="a.at(\"k\")",
+      shape=shape_dd,
+      also=["a.k"],
+    ),
+    src("arguments: a named field", pre=pre_a, expr="a.k", shape=shape_dd),
+    src(
+      "arguments: `at` with a default",
+      pre="#let a = arguments(1)\n#let dflt = \{ARR}",
+      expr="a.at(5, default: dflt)",
+      shape=shape_aa,
+      also=["dflt"],
+    ),
+    src(
+      "arguments: the sink of a function",
+      body=Some(
+        "#let f(..a) = {\n  let _ = (array.push)(a.pos(), 0)\n  let _ = (array.pop)(a.pos().at(0))\n  let _ = (array.pop)(a.at(0))\n  let _ = (array.pop)(a.at(0).at(0))\n  let _ = (dictionary.insert)(a.named(), \"zz\", 0)\n  let _ = (dictionary.insert)(a.named().k, \"zz\", 0)\n  let _ = (array.pop)(a.at(\"k\").a)\n  let _ = (array.pop)(a.k.a)\n  { let x = (); x.push(a.at(0)); let _ = x.at(0).at(0).pop() }\n  { let x = (); x.push(a.pos()); let _ = x.at(0).at(0).pop() }\n  { let x = (); x.push(a.named()); let _ = x.at(0).k.a.pop() }\n  (a.pos(), a.named())\n}\n#let xs = \{ARR}\n#let d = \{DICT}\n#metadata(repr(f(\{ARR}, k: \{DICT})))\n#metadata(repr(f(\{ARR}, k: \{DICT})))\n#metadata(repr((f(xs, k: d), xs, d)))\n#metadata(repr((f(..(xs,), ..(k: d)), xs, d)))\n",
+      ),
+    ),
+    src(
+      "arguments: spread into a native function",
+      body=Some(
+        "#let a = arguments(\{ARR}, 0, k: \{DICT})\n#let b = arguments((1, 2))\n#let d = arguments(\{DICT}, \"zz\", 0)\n#let _ = (array.push)(..a.pos())\n#let _ = (array.push)(..b, 0)\n#let _ = (array.pop)(..b)\n#let _ = (dictionary.insert)(..d)\n#let _ = (array.pop)(..arguments(..b))\n#metadata(repr((a, b, d)))\n#let f(..a) = {\n  let _ = (array.pop)(..a)\n  let _ = (array.push)(..a, 0)\n  let _ = (array.pop)(..arguments(..a))\n  a.pos()\n}\n#let g(..a) = {\n  let _ = (dictionary.insert)(..a, \"zz\", 0)\n  let _ = (dictionary.remove)(..a, \"a\")\n  a.pos()\n}\n#let h(..a) = (f(..a), a.pos())\n#metadata(repr((f((1, 2)), f((1, 2)), g(\{DICT}), g(\{DICT}), h((1, 2)), h((1, 2)))))\n#let xs = (1, 2)\n#metadata(repr((f(xs), h(xs), xs)))\n// In math (`eval_math_args`).\n#let am = arguments((1, 2), (3, 4))\n#let pop = array.pop\n#let both(a, b) = (array.pop)(a) + (array.pop)(b)\n// (Evaluated, not laid out: the oracle's test world has no fonts.)\n#let one = arguments((1, 2))\n#let eq = $ pop(..#one) + pop(..#am.filter(v => v.len() == 2).pos().slice(0, 1)) + both(..#am) $\n#metadata(repr((one, am)))\n#let mk() = arguments((1, 2), (k: (3,)))\n#let _ = range(2).map(i => (array.pop)(..mk().filter(v => type(v) == array)))\n#let _ = range(2).map(i => (dictionary.insert)(mk().at(1), \"zz\", 0))\n#metadata(repr(range(2).map(i => mk())))\n#metadata(repr((a.pos(), b.pos())))\n",
+      ),
+    ),
+    src(
+      "arguments: `filter` and `map`",
+      pre=pre_a,
+      expr="a.filter(v => true).pos()",
+      shape=concat_shapes([sh("", "A", None, true)], nested(".at(0)", shape_aa)),
+      also=[
+        "a", "a.map(v => v).named()", "a.map(v => v).at(0)", "a.filter(v => true).at(\"k\")",
+      ],
+    ),
+    src(
+      "arguments: spread into a sink",
+      pre="#let xs = \{ARR}\n#let d = \{DICT}\n#let f(..a) = a.pos()\n#let g(..a) = a.named()",
+      expr="f(..xs)",
+      shape=[
+        sh("", "A", None, true),
+        sh(".at(0)", "A", None, true),
+        sh(".at(1)", "D", Some("k"), true),
+      ],
+      also=["xs", "g(..d)", "d"],
+    ),
+    src(
+      "arguments: a dictionary spread into a sink",
+      pre="#let d = \{DICT}\n#let g(..a) = a.named()",
+      expr="g(..d)",
+      shape=shape_dd,
+      also=["d"],
+    ),
+  ]
+}
+
+///|
+fn data_sources() -> Array[Source] {
+  [
+    src(
+      "data: json",
+      expr="json(bytes(\"[[1, 2], {\\\"k\\\": [3]}]\"))",
+      shape=shape_aa,
+    ),
+    src(
+      "data: yaml",
+      expr="yaml(bytes(\"- [1, 2]\\n- {k: [3]}\"))",
+      shape=shape_aa,
+    ),
+    src(
+      "data: toml",
+      expr="toml(bytes(\"a = [1, 2]\\n[d]\\nk = [3]\"))",
+      shape=shape_dd,
+    ),
+    src("data: csv", expr="csv(bytes(\"1,2\\n3,4\"))", shape=[
+      sh("", "A", None, true),
+      sh(".at(0)", "A", None, true),
+    ]),
+    src(
+      "data: csv rows as dictionaries",
+      expr="csv(bytes(\"a,b\\n3,4\"), row-type: dictionary)",
+      shape=[sh("", "A", None, true), sh(".at(0)", "D", Some("a"), true)],
+    ),
+    src("data: cbor", expr="cbor(cbor.encode(\{ARR}))", shape=shape_aa),
+    src("data: xml", expr="xml(bytes(\"<a><b/></a>\"))", shape=[
+      sh("", "A", None, true),
+      sh(".at(0)", "D", Some("tag"), true),
+      sh(".at(0).children", "A", None, true),
+      sh(".at(0).attrs", "D", None, true),
+    ]),
+    src(
+      "data: matches of a regex",
+      expr="\"a1b2\".matches(regex(\"[a-z](\\\\d)\"))",
+      shape=[
+        sh("", "A", None, true),
+        sh(".at(0)", "D", Some("text"), true),
+        sh(".at(0).captures", "A", None, true),
+      ],
+    ),
+    src(
+      "data: measure, position and layout sizes",
+      ctx=true,
+      call=false,
+      expr="measure(box(width: 10pt, height: 5pt))",
+      shape=d_key("width"),
+      also=["here().position().keys()"],
+    ),
+    src(
+      "data: stops of a gradient and components of a color",
+      pre="#let g = gradient.linear(red, blue)\n#let st = stroke(dash: (1pt, 2pt))",
+      expr="g.stops()",
+      shape=[sh("", "A", None, true), sh(".at(0)", "A", None, true)],
+      also=["red.components()", "st.dash"],
+    ),
+    src(
+      "data: the dash pattern of a stroke",
+      pre="#let st = stroke(dash: (1pt, 2pt))",
+      expr="st.dash",
+      shape=concat_shapes(d_key("array"), [sh(".array", "A", None, true)]),
+    ),
+  ]
+}
+
+///|
+fn acc(
+  name : String,
+  expr : String,
+  shape : Array[ShapeItem],
+  pre~ : String = "#let x = ((1, 2), (3, 4), (5, 6))",
+  also~ : Array[String] = ["x"],
+) -> Source {
+  src("accessor: " + name, pre~, expr~, shape~, also~)
+}
+
+///|
+fn accessor_sources() -> Array[Source] {
+  let d = "#let d = \{DICT}"
+  let inner = [sh("", "A", None, true)]
+  let outer = [sh("", "A", None, true), sh(".at(0)", "A", None, true)]
+  let pairs = [
+    sh("", "A", None, true),
+    sh(".at(0)", "A", None, true),
+    sh(".at(0).at(0)", "A", None, true),
+  ]
+  let dd5 : Array[ShapeItem] = []
+  for i in 0..<5 {
+    dd5.push(shape_dd[i])
+  }
+  [
+    acc("array.first", "x.first()", inner),
+    acc("array.last", "x.last()", inner),
+    acc("array.at", "x.at(1)", inner),
+    acc(
+      "array.at with a negative index and a default", "x.at(-1, default: x.at(0))",
+      inner,
+    ),
+    acc("array.at, the default", "x.at(9, default: x.at(0))", inner),
+    acc(
+      "array.first and last with a default",
+      "x.first(default: x.at(1))",
+      inner,
+      also=["x", "x.last(default: x.at(1))"],
+    ),
+    acc("array.slice", "x.slice(0, 2)", outer),
+    acc("array.rev", "x.rev()", outer),
+    acc("array.zip", "x.zip(x)", pairs),
+    acc("array.zip with exact", "x.zip(x, exact: true)", pairs),
+    acc("array.chunks", "x.chunks(2)", pairs),
+    acc("array.windows", "x.windows(2)", pairs),
+    acc("array.enumerate", "x.enumerate()", [
+      sh("", "A", None, true),
+      sh(".at(0)", "A", None, true),
+      sh(".at(0).at(1)", "A", None, true),
+    ]),
+    acc("array.sorted", "x.sorted()", outer),
+    acc("array.sorted with a key", "x.sorted(key: v => v.at(0))", outer),
+    acc("array.dedup", "x.dedup()", outer),
+    acc("array.dedup with a key", "x.dedup(key: v => v.at(0))", outer),
+    acc("array.filter", "x.filter(v => true)", outer),
+    acc("array.map with the identity", "x.map(v => v)", outer),
+    acc("array.find", "x.find(v => true)", inner),
+    acc("array.flatten", "(x, x).flatten()", inner),
+    acc("array.flatten of deeper arrays", "((x,), (x,)).flatten()", inner),
+    acc("array.join of one item", "(x.at(0),).join()", inner),
+    acc("array.join", "x.join()", inner),
+    acc("array.join of nested arrays", "(x, x).join()", outer),
+    acc("array.sum of one item", "(x.at(0),).sum()", inner),
+    acc("array.sum with a default", "().sum(default: x.at(0))", inner),
+    acc("array.sum of nested arrays", "(x, x).sum()", outer),
+    acc("array.product of one item", "(x.at(0),).product()", inner),
+    acc("array.product with a default", "().product(default: x.at(0))", inner),
+    acc("the result of a native pop and remove", "(array.pop)(x)", inner, also=[
+      "x", "(array.remove)(x, 0)", "(array.at)(x, 0)", "(array.first)(x)",
+    ]),
+    acc("the result of a native remove", "(array.remove)(x, 1)", inner),
+    acc(
+      "calc.abs and other natives that return an argument",
+      "x.at(0, default: calc.abs(1))",
+      inner,
+      also=["x", "calc.abs(-1)", "type(x)"],
+    ),
+    acc("array.fold", "x.fold((), (acc, v) => v)", inner),
+    acc(
+      "array.fold, the initial value", "().fold(x.at(0), (acc, v) => v)", inner,
+    ),
+    acc("array.reduce", "x.reduce((acc, v) => v)", inner),
+    acc("array.reduce of one item", "(x.at(0),).reduce((acc, v) => v)", inner),
+    acc(
+      "array.intersperse",
+      "x.intersperse(x.at(0))",
+      concat_shapes(outer, [sh(".at(1)", "A", None, true)]),
+    ),
+    acc("array.split", "x.split((3, 4))", pairs),
+    acc(
+      "array.to-dict",
+      "((\"a\", x.at(0)), (\"b\", x)).to-dict()",
+      concat_shapes(d_key("a"), [
+        sh(".a", "A", None, true),
+        sh(".b", "A", None, true),
+        sh(".b.at(0)", "A", None, true),
+      ]),
+    ),
+    acc("array + array", "x + ()", outer),
+    acc("array + array, right", "() + x", outer),
+    acc("array + array, both", "x + x", outer),
+    acc("array * 1", "x * 1", outer),
+    acc("array * 2", "2 * x", outer),
+    acc("a spread into an array", "(..x,)", outer),
+    acc("an array literal", "(x, x.at(0))", [
+      sh("", "A", None, true),
+      sh(".at(0)", "A", None, true),
+      sh(".at(1)", "A", None, true),
+      sh(".at(0).at(0)", "A", None, true),
+    ]),
+    acc("the array constructor", "array(x)", outer),
+    acc("calc.max and calc.min", "calc.max(..x)", inner, also=[
+      "x", "calc.min(..x)",
+    ]),
+    acc("calc.min", "calc.min(..x)", inner),
+    acc(
+      "a conditional and a block",
+      "if true { x.at(0) } else { x.at(1) }",
+      inner,
+      also=["x", "{ x.at(1) }"],
+    ),
+    acc("a block", "{ x.at(1) }", inner),
+    acc("array.range and others without parts", "range(3)", inner, also=[
+      "x", "x.flatten()", "x.len()",
+    ]),
+    acc("array.at of a dictionary value", "d.a", inner, pre=d, also=["d"]),
+    acc("dictionary.at", "d.at(\"a\")", inner, pre=d, also=["d"]),
+    acc(
+      "dictionary.at, the default",
+      "d.at(\"zz\", default: d.a)",
+      inner,
+      pre=d,
+      also=["d"],
+    ),
+    acc(
+      "dictionary.values",
+      "d.values()",
+      [
+        sh("", "A", None, true),
+        sh(".at(0)", "A", None, true),
+        sh(".at(1)", "D", Some("k"), true),
+        sh(".at(1).k", "A", None, true),
+      ],
+      pre=d,
+      also=["d"],
+    ),
+    acc(
+      "dictionary.pairs",
+      "d.pairs()",
+      [
+        sh("", "A", None, true),
+        sh(".at(0)", "A", None, true),
+        sh(".at(0).at(1)", "A", None, true),
+        sh(".at(1).at(1)", "D", Some("k"), true),
+      ],
+      pre=d,
+      also=["d"],
+    ),
+    acc("dictionary.keys", "d.keys()", inner, pre=d, also=["d"]),
+    acc("dictionary + dictionary", "d + (:)", shape_dd, pre=d, also=["d"]),
+    acc("dictionary + dictionary, right", "(:) + d", shape_dd, pre=d, also=["d"]),
+    acc("a spread into a dictionary", "(w: 1, ..d)", dd5, pre=d, also=["d"]),
+    acc(
+      "a dictionary literal",
+      "(v: d, w: d.a)",
+      concat_shapes(concat_shapes(d_key("v"), nested(".v", shape_dd)), [
+        sh(".w", "A", None, true),
+      ]),
+      pre=d,
+      also=["d"],
+    ),
+    acc("pairs back to a dictionary", "d.pairs().to-dict()", shape_dd, pre=d, also=[
+      "d",
+    ]),
+    acc("dictionary.filter", "d.filter(v => true)", shape_dd, pre=d, also=["d"]),
+    acc("dictionary.map with the identity", "d.map(v => v)", shape_dd, pre=d, also=[
+      "d",
+    ]),
+    acc(
+      "the result of a native dictionary remove",
+      "(dictionary.remove)(d, \"a\")",
+      inner,
+      pre=d,
+      also=["d", "(dictionary.remove)(d, \"d\")", "(dictionary.at)(d, \"a\")"],
+    ),
+    acc(
+      "a nested dictionary value",
+      "d.d",
+      [sh("", "D", Some("k"), true), sh(".k", "A", None, true)],
+      pre=d,
+      also=["d"],
+    ),
+    src(
+      "accessor: native functions as callbacks",
+      body=Some(
+        "#let x = ((1, 2), (3, 4), (5, 6))\n#let b = ((true, true), (false, true), (true, false))\n#let d = (a: (1, 2), b: (3, 4))\n#let _ = x.map(array.pop)\n#metadata(repr(x))\n#let _ = x.sorted(key: array.pop)\n#let _ = x.dedup(key: array.pop)\n#metadata(repr(x))\n#let _ = b.filter(array.pop)\n#let _ = b.any(array.pop)\n#let _ = b.all(array.pop)\n#let _ = b.find(array.pop)\n#let _ = b.position(array.pop)\n#metadata(repr(b))\n#let _ = d.values().map(array.pop)\n#let _ = d.map(array.pop)\n#let dt = (a: (true, true), b: (false, true))\n#let _ = dt.filter(array.pop)\n#metadata(repr(dt))\n#let ar = arguments((true, true), (false, true), k: (true, false))\n#let _ = ar.filter(array.pop)\n#let _ = ar.map(array.pop)\n#metadata(repr(ar))\n#let _ = d.pairs().map(array.last).map(array.pop)\n#metadata(repr(d))\n#let _ = x.zip(x).map(array.first).map(array.pop)\n#let _ = x.enumerate().map(array.last).map(array.pop)\n#let _ = x.chunks(2).map(array.first).map(array.pop)\n#let _ = x.windows(2).map(array.first).map(array.pop)\n#let _ = x.rev().map(array.pop)\n#let _ = x.slice(0).map(array.pop)\n#let _ = (x + ()).map(array.pop)\n#let _ = (x * 1).map(array.pop)\n#let _ = (..x,).map(array.pop)\n#let _ = x.sorted().map(array.pop)\n#let _ = x.dedup().map(array.pop)\n#let _ = x.filter(v => true).map(array.pop)\n#let _ = x.intersperse(x.at(0)).map(array.pop)\n#let _ = x.split((9,)).first().map(array.pop)\n#let _ = (x, x).join().map(array.pop)\n#let _ = (x, x).sum().map(array.pop)\n#metadata(repr(x))\n#let f() = x\n#let _ = f().map(array.pop)\n#let load() = ((1, 2), (3, 4))\n#let _ = load().map(array.pop)\n#metadata(repr((x, f(), load())))\n",
+      ),
+    ),
+    src(
+      "accessor: destructuring and loops",
+      body=Some(
+        "#let x = ((1, 2), (3, 4), (5, 6))\n#let d = \{DICT}\n#{\n  let (a, ..rest) = x\n  let _ = (array.pop)(a)\n  let _ = (array.pop)(rest.at(0))\n  let _ = (array.pop)(rest)\n  let (a: p, ..others) = d\n  let _ = (array.pop)(p)\n  let _ = (dictionary.insert)(others.d, \"zz\", 0)\n  for v in x { let _ = (array.pop)(v) }\n  for (k, v) in d { if k == \"a\" { let _ = (array.pop)(v) } else { let _ = (dictionary.insert)(v, \"zz\", 0) } }\n  for (i, v) in x.enumerate() { let _ = (array.pop)(v) }\n  metadata(repr((x, d)))\n}\n#metadata(repr((x, d)))\n",
+      ),
+    ),
+  ]
+}
+
+///|
+fn memo_sources() -> Array[Source] {
+  [
+    src(
+      "memo: the result of a closure that reads a state",
+      ctx=true,
+      pre="#let s = state(\"m-state\", \{ARR})\n#let read() = (s.get(), s.final())",
+      expr="read()",
+      shape=concat_shapes(
+        concat_shapes([sh("", "A", None, true)], nested(".at(0)", shape_aa)),
+        nested(".at(1)", shape_aa),
+      ),
+      also=["s.get()"],
+    ),
+    src(
+      "memo: a value handed through two closures",
+      pre="#let inner() = \{ARR}\n#let outer() = inner()",
+      expr="outer()",
+      shape=shape_aa,
+      also=["inner()"],
+    ),
+    src(
+      "memo: a closure result held by a second holder",
+      pre="#let load() = \{ARR}\n#let kept = load()",
+      expr="load()",
+      shape=shape_aa,
+      also=["kept"],
+    ),
+    src(
+      "memo: an argument returned by the closure",
+      pre="#let id(v) = v\n#let xs = \{ARR}",
+      expr="id(xs)",
+      shape=shape_aa,
+      also=["xs", "id(\{ARR})"],
+    ),
+    src(
+      "memo: an argument mutated by the closure",
+      pre="#let grow(v) = { v.at(0).push(9); v.at(1).k.push(9); v }\n#let xs = \{ARR}",
+      expr="grow(xs)",
+      shape=shape_aa,
+      also=["xs", "grow(xs)", "grow(\{ARR})"],
+    ),
+    src(
+      "memo: a state object returned by a closure",
+      ctx=true,
+      pre="#let make() = state(\"m-made\", \{DICT})\n#make().update(v => v)",
+      expr="make().get()",
+      shape=shape_dd,
+      also=["make().final()"],
+    ),
+    src(
+      "memo: content with a container field returned by a closure",
+      pre="#let mk() = metadata(\{ARR})",
+      expr="mk().value",
+      shape=shape_aa,
+      also=["mk().fields().value"],
+    ),
+    src(
+      "memo: arguments returned by a closure",
+      pre="#let mk() = arguments(\{ARR}, k: \{DICT})",
+      expr="mk().pos()",
+      shape=concat_shapes([sh("", "A", None, true)], nested(".at(0)", shape_aa)),
+      also=["mk().named()", "mk().at(0)"],
+    ),
+    src(
+      "memo: a function with a default returned by a closure",
+      pre="#let mk() = (x: \{ARR}) => x",
+      expr="(mk())()",
+      shape=shape_aa,
+    ),
+    src(
+      "memo: the size given to a layout callback and a measurement",
+      call=false,
+      body=Some(
+        "#layout(size => {\n  let _ = (dictionary.insert)(size, \"zz\", 0)\n  let m = measure([x])\n  let _ = (dictionary.insert)(measure([x]), \"zz\", 0)\n  metadata(repr((size.keys(), measure([x]).keys())))\n})\n#layout(size => metadata(repr(size.keys())))\n",
+      ),
+    ),
+  ]
+}
+
+///|
+fn all_sources() -> Array[(String, Array[Source])] {
+  [
+    ("state", state_sources()),
+    ("counters", counter_sources()),
+    ("element fields", element_sources()),
+    ("styles through contextual field access", style_sources()),
+    ("functions", function_sources()),
+    ("modules", module_sources()),
+    ("arguments", arguments_sources()),
+    ("loaded and computed data", data_sources()),
+    ("methods that return parts of their receiver", accessor_sources()),
+    ("memoized calls and layouts", memo_sources()),
+  ]
+}
+
+///|
+fn group_document(sources : Array[Source]) -> (String, Map[String, String]) {
+  let out = StringBuilder()
+  let mut top_cnt = 0
+  for s in sources {
+    if s.top {
+      top_cnt += 1
+      let title = Json::string("== " + s.name).stringify()
+      out.write_string("#metadata(\{title})\n" + s.document())
+    }
+  }
+  if top_cnt > 1 {
+    abort("more than one top source in group")
+  }
+  for s in sources {
+    if s.top {
+      continue
+    }
+    let doc = s.document().trim_end(chars="\n").to_owned()
+    let title = Json::string("== " + s.name).stringify()
+    out.write_string("#metadata(\{title})\n#[\n\{doc}\n]\n")
+  }
+  let files : Map[String, String] = Map([])
+  for s in sources {
+    for pair in s.files {
+      match files.get(pair.0) {
+        Some(prev) if prev != pair.1 => abort("conflicting file " + pair.0)
+        _ => files[pair.0] = pair.1
+      }
+    }
+  }
+  (out.to_string(), files)
+}
+
+///|
+async fn run_query(
+  binary : String,
+  source : String,
+  files : Array[(String, String)],
+) -> (Array[String]?, String) {
+  let tmp = @fs.tmpdir(prefix="sharing-probe-")
+  for pair in files {
+    @fs.write_file(tmp + "/" + pair.0, pair.1, create_mode=CreateOrTruncate)
+  }
+  let main_path = tmp + "/main.typ"
+  @fs.write_file(main_path, source, create_mode=CreateOrTruncate)
+  let devnull = @process.redirect_from_file("/dev/null")
+  let (code, stdout, stderr) = @process.collect_output(
+    binary,
+    [
+      "query", "--root", tmp, "--ignore-system-fonts", main_path, "metadata", "--field",
+      "value",
+    ],
+    stdin=devnull,
+  )
+  @fs.rmdir(tmp, recursive=true, allow_missing=true)
+  if code != 0 {
+    let err_txt = stderr.text()
+    let errs : Array[String] = []
+    for l_v in err_txt.split("\n") {
+      let l = l_v.to_owned()
+      if l.has_prefix("error") {
+        errs.push(l)
+      }
+    }
+    let msg = if !errs.is_empty() {
+      errs.join("; ")
+    } else {
+      let t = err_txt.trim().to_owned()
+      if t.length() > 300 {
+        t[:300].to_owned()
+      } else {
+        t
+      }
+    }
+    return (None, msg)
+  }
+  let parsed = @json.parse(stdout.text()) catch {
+    e => return (None, "invalid JSON: \{e}")
+  }
+  let out : Array[String] = []
+  match parsed {
+    Array(xs) =>
+      for x in xs {
+        match x {
+          String(s) => out.push(s)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  (Some(out), "")
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  if args.length() >= 2 && args[1] == "--dump-cases" {
+    let arr : Array[Json] = []
+    for group in all_sources() {
+      let (source, files) = group_document(group.1)
+      let fobj : Map[String, Json] = Map([])
+      for k, v in files {
+        fobj[k] = Json::string(v)
+      }
+      arr.push(
+        Json::object(
+          Map([
+            ("name", Json::string("sharing: " + group.0)),
+            ("kind", Json::string("metadata")),
+            ("source", Json::string(source)),
+            ("files", Json::object(fobj)),
+          ]),
+        ),
+      )
+    }
+    println(Json::array(arr).stringify())
+    return
+  }
+  if args.length() < 3 {
+    die(
+      "Usage: moonx scripts/sharing_probes.mbtx <upstream typst> <port cli> [filter ...]",
+    )
+  }
+  let upstream = args[1]
+  let port = args[2]
+  let filters : Array[String] = []
+  for i in 3..<args.length() {
+    filters.push(args[i])
+  }
+  let verbose = match @env.get_env_var("VERBOSE") {
+    Some(v) => !v.is_empty()
+    None => false
+  }
+  let mut bad = 0
+  let mut total = 0
+  for group in all_sources() {
+    for s in group.1 {
+      if !filters.is_empty() &&
+        !filters.iter().any(fn(f) { s.name.contains(f) }) {
+        continue
+      }
+      total += 1
+      let doc = s.document()
+      let (exp_opt, err) = run_query(upstream, doc, s.files)
+      let expected = match exp_opt {
+        None => {
+          println("INVALID  \{s.name}: upstream fails: \{err}")
+          bad += 1
+          continue
+        }
+        Some(v) => v
+      }
+      let (act_opt, perr) = run_query(port, doc, s.files)
+      match act_opt {
+        Some(actual) if actual == expected => println("same     \{s.name}")
+        None => {
+          bad += 1
+          println("DIFFERS  \{s.name}")
+          println("           port fails: \{perr}")
+        }
+        Some(actual) => {
+          bad += 1
+          println("DIFFERS  \{s.name}")
+          let min_len = if expected.length() < actual.length() {
+            expected.length()
+          } else {
+            actual.length()
+          }
+          let mut printed = false
+          for i in 0..<min_len {
+            if expected[i] != actual[i] {
+              println("           value \{i}: upstream \{expected[i]}")
+              println("           value \{i}: port     \{actual[i]}")
+              printed = true
+              break
+            }
+          }
+          if !printed {
+            println(
+              "           \{expected.length()} values upstream, \{actual.length()} in the port",
+            )
+          }
+        }
+      }
+      if verbose {
+        println(doc)
+        println(expected.join("\n"))
+      }
+    }
+  }
+  println("\{total} sources, \{bad} differ")
+  if bad > 0 {
+    @env.exit(1)
+  }
+}

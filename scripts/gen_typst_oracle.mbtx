@@ -1,0 +1,1479 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Generates `typst/oracle_wbtest.mbt`: what upstream Typst reports for
+/// documents that are not in its test suite.
+///
+/// Usage:
+///   moonx scripts/gen_typst_oracle.mbtx <path to upstream typst binary>
+///   (then `moon fmt`)
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  @env.exit(1)
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("gen_typst_oracle: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("gen_typst_oracle: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+struct OracleCase {
+  name : String
+  kind : String
+  source : String
+  files : Array[(String, String)]
+}
+
+///|
+fn oc(
+  name : String,
+  kind : String,
+  source : String,
+  files~ : Array[(String, String)] = [],
+) -> OracleCase {
+  { name, kind, source, files, }
+}
+
+///|
+const KEYS : String =
+  #|#set page(width: 200pt, height: auto)
+  #|#let c = counter("c")
+  #|#let width(body) = context metadata(repr(measure(body).width))
+  #|#let probe(it) = context box(width: c.at(it.location()).first() * 10pt, height: 1pt)
+  #|#show <r>: probe
+  #|#let check(items) = {
+  #|  c.update(0)
+  #|  for item in items { width(item) }
+  #|  for item in items { c.step(); item }
+  #|  for item in items { width(item) }
+  #|}
+  #|
+
+///|
+const MEMO_LIB : String =
+  #|#let load(p) = { import p as m; m.v }
+  #|#let warnfont(font) = text(font: font)[x]
+  #|#let width(b) = measure(b).width
+  #|
+
+///|
+fn base_cases() -> Array[OracleCase] {
+  [
+    oc(
+      "raw: lines of markup, function and eval forms",
+      "metadata",
+      (
+        #|#show raw: it => metadata(repr((it.text, it.block, it.lines.len(), it.lines.map(l => (l.number, l.count, l.text)))))
+        #|// Markup: without lines, with one empty line, with text.
+        #|``
+        #|``` ```
+        #|```
+        #|```
+        #|```
+        #|
+        #|```
+        #|`a`
+        #|```
+        #|a
+        #|b
+        #|```
+        #|`a	b`
+        #|// The function: a string, split into lines.
+        #|#raw("")
+        #|#raw("a\nb")
+        #|#raw("\n")
+        #|#raw("a\tb")
+        #|#raw("a\u{2028}b\r\nc")
+        #|// Markup in an evaluated string: lines, with the span of the string.
+        #|#eval("``", mode: "markup")
+        #|#eval("``` ```", mode: "markup")
+        #|#eval("```\n```", mode: "markup")
+        #|#eval("```\n\n```", mode: "markup")
+        #|#eval("```\na\nb\n```", mode: "markup")
+        #|#eval("``", mode: "code")
+        #|#eval("`a\tb`", mode: "markup")
+        #|#eval("[``]")
+        #|
+      ),
+    ),
+    oc(
+      "raw: equality is by lines, or by text against a string",
+      "metadata",
+      (
+        #|#let e0 = ``
+        #|#let e1 = ``` ```
+        #|#let b0 = ```
+        #|```
+        #|#let b1 = ```
+        #|
+        #|```
+        #|#let test(..args) = metadata(repr(args.pos()))
+        #|// A raw without lines and a raw with one empty line have the same text.
+        #|#test(b0.text, b1.text, b0.block, b1.block)
+        #|#test(e0 == e1, b0 == b1, b1 == b1, b0 == b0)
+        #|#test(e0 == raw("", block: false), b0 == raw("", block: true), b1 == raw("", block: true))
+        #|#test(raw("", block: true) == b0, raw("", block: true) == b1)
+        #|#test(eval("``") == e0, eval("```\n```") == b0, eval("```\n```") == b1)
+        #|#test(eval("```\n\n```") == b1, eval("```\n\n```") == b0)
+        #|#test(`a` == `a`, `a` == `b`, `a` == raw("a", block: false), `a` == raw("a"))
+        #|#test((b0,).contains(b1), (b1,).contains(b1), (b0, b1).dedup().len())
+        #|#test((b0, b1).position(x => x == b1), (a: b0) == (a: b1), (a: b0) == (a: b0))
+        #|#test([#b0] == [#b1], [#b0 a] == [#b1 a], [#b1 a] == [#b1 a])
+        #|
+      ),
+    ),
+    oc(
+      "raw: the text field is a string",
+      "metadata",
+      (
+        #|#let a = `abc`
+        #|#let b = ```py
+        #|x = 1
+        #|	y = 2
+        #|```
+        #|#let c = ```
+        #|
+        #|
+        #|```
+        #|#let d = ``
+        #|#let info(it) = metadata(repr((
+        #|  it.text,
+        #|  it.text.len(),
+        #|  it.text + "!",
+        #|  type(it.text),
+        #|  it.at("text"),
+        #|  it.fields(),
+        #|  it,
+        #|  it.has("text"),
+        #|  it == raw(it.text, block: it.block, ..if it.has("lang") { (lang: it.lang) }),
+        #|  it.text.split("\n"),
+        #|  str(it.text),
+        #|  json.encode(it.text),
+        #|  "x" in it.text,
+        #|)))
+        #|#info(a)
+        #|#info(b)
+        #|#info(c)
+        #|#info(d)
+        #|
+        #|// Selectors compare the text.
+        #|#show raw.where(text: "abc"): it => metadata(repr(("where abc", it.lines.len())))
+        #|#show raw.where(text: ""): it => metadata(repr(("where empty", it.lines.len())))
+        #|#show raw.where(text: "\n"): it => metadata(repr(("where newline", it.lines.len())))
+        #|`abc` #raw("abc") `` #raw("") #c #eval("`abc`", mode: "markup")
+        #|
+        #|// Values that hold raw content.
+        #|#let s = state("s", ``)
+        #|#context metadata(repr(("state", s.get() == ``, s.get() == d, s.get().text, s.get())))
+        #|#metadata(repr(("array", (a, b).contains(`abc`), (c,).contains(``), (a, d).map(x => x.text))))
+        #|#metadata(repr(("math", $`x` + #a$.body.children)))
+        #|#metadata(repr(("join", (a + d).children.map(x => x.text), [#a#d].children.len())))
+        #|
+      ),
+    ),
+    oc(
+      "raw: lines of highlighted and tabbed raw",
+      "metadata",
+      (
+        #|#show raw.line: it => metadata(repr((it.number, it.count, it.text, it.body)))
+        #|```py
+        #|x = 1
+        #|	y = 2
+        #|```
+        #|```typ
+        #|= A
+        #|*b*
+        #|```
+        #|#raw("= A\n*b*", lang: "typ")
+        #|#eval("```typ\n= A\n*b*\n```", mode: "markup")
+        #|
+      ),
+    ),
+    oc(
+      "raw: plain text of raw content",
+      "title",
+      (
+        #|#set document(title: [a `b` c ```
+        #|x
+        #|y
+        #|``` d #raw("e\nf") g `` h])
+        #|
+      ),
+    ),
+    oc(
+      "location keys: measurement finds an element by its key and order",
+      "metadata",
+      (
+        #|#set page(width: 200pt, height: auto)
+        #|#let c = counter("c")
+        #|#let width(body) = context metadata(repr(measure(body).width))
+        #|// The width of a probe is the value of the counter where it is.
+        #|#let probe = context box(width: c.get().first() * 10pt, height: 1pt)
+        #|// One expression laid out twice: the two probes are equal including their
+        #|// spans, so they share their key, and a measured probe is the closest one
+        #|// after the measurement.
+        #|#width(probe)
+        #|#c.step()
+        #|#probe
+        #|#width(probe)
+        #|#c.step()
+        #|#probe
+        #|#width(probe)
+        #|// Two expressions: probes that differ in their spans only have keys of
+        #|// their own, and a measured one is itself wherever it is measured.
+        #|#let first = context box(width: c.get().first() * 10pt, height: 1pt)
+        #|#let second = context box(width: c.get().first() * 10pt, height: 1pt)
+        #|#width(first)
+        #|#width(second)
+        #|#c.step()
+        #|#first
+        #|#width(first)
+        #|#width(second)
+        #|#c.step()
+        #|#second
+        #|#width(first)
+        #|#width(second)
+        #|// A probe that is not in the document is measured where the measurement is.
+        #|#c.step()
+        #|#width(context box(width: c.get().first() * 10pt, height: 1pt))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: the element's own location in measurement",
+      "metadata",
+      (
+        #|#set page(width: 200pt, height: auto)
+        #|#let c = counter("c")
+        #|#let width(body) = context metadata(repr(measure(body).width))
+        #|// The width of a probe is the value of the counter at the location of the
+        #|// element that the show rule replaces.
+        #|#let probe(it) = context box(width: c.at(it.location()).first() * 10pt, height: 1pt)
+        #|// Raw text: two literals with the same text are two elements.
+        #|#show raw: probe
+        #|#let a = `x`
+        #|#let b = `x`
+        #|#width(a)
+        #|#width(b)
+        #|#c.step()
+        #|#a
+        #|#width(a)
+        #|#width(b)
+        #|#c.step()
+        #|#b
+        #|#width(a)
+        #|#width(b)
+        #|// One literal laid out twice is the closest one after the measurement.
+        #|#c.step()
+        #|#a
+        #|#width(a)
+        #|// Labelled text is located: two words that differ in their spans only,
+        #|// and one word twice.
+        #|#show <w>: probe
+        #|#let u = [word<w>]
+        #|#let v = [word<w>]
+        #|#width(u)
+        #|#width(v)
+        #|#c.step()
+        #|#u
+        #|#width(u)
+        #|#width(v)
+        #|#c.step()
+        #|#v
+        #|#width(u)
+        #|#width(v)
+        #|#c.step()
+        #|#u
+        #|#width(u)
+        #|#width(v)
+        #|// Elements of one expression in a loop.
+        #|#show emph: probe
+        #|#let items = range(3).map(i => emph[item])
+        #|#width(items.at(0))
+        #|#for item in items {
+        #|  c.step()
+        #|  item
+        #|  width(item)
+        #|}
+        #|
+      ),
+    ),
+    oc(
+      "location keys: strokes",
+      "metadata",
+      KEYS +
+      (
+        #|// Thickness, dash array, dash phase and miter limit beyond the digits of
+        #|// the repr.
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#rect(stroke: s)<r>]))
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#rect(stroke: (dash: (s, 2pt)))<r>]))
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#rect(stroke: (dash: (array: (1pt, 2pt), phase: s)))<r>]))
+        #|#check((1.001, 1.002, 1.001).map(s => [#rect(stroke: (miter-limit: s))<r>]))
+        #|#check((1.001em, 1.002em, 1.001em).map(s => [#rect(stroke: s + 1pt)<r>]))
+        #|// The paint, the cap and the join.
+        #|#check((red, blue, red).map(s => [#rect(stroke: s)<r>]))
+        #|#check(("butt", "round", "square", "butt").map(s => [#rect(stroke: (cap: s))<r>]))
+        #|#check(("miter", "round", "bevel", "miter").map(s => [#rect(stroke: (join: s))<r>]))
+        #|#check((auto, none, "dotted", auto).map(s => [#rect(stroke: (dash: s))<r>]))
+        #|// Strokes in other elements: lines, the resolved lines of a table, and a
+        #|// stroke as a value.
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#line(stroke: s)<r>]))
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#table(stroke: s)[]<r>]))
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#box(metadata(stroke(s)))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: gradients",
+      "metadata",
+      KEYS +
+      (
+        #|// Stops beyond the digits of the repr: offsets and colours.
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: gradient.linear((red, 0%), (blue, s), (green, 100%)))<r>]))
+        #|#check((10.0001%, 10.0002%, 10.0001%).map(s => [#rect(fill: gradient.linear(red, oklab(s, 0, 0)))<r>]))
+        #|// Angles, centers and radii.
+        #|#check((10.001deg, 10.002deg, 10.001deg).map(s => [#rect(fill: gradient.linear(red, blue, angle: s))<r>]))
+        #|#check((10.001deg, 10.002deg, 10.001deg).map(s => [#rect(fill: gradient.conic(red, blue, angle: s))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: gradient.conic(red, blue, center: (s, 50%)))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: gradient.radial(red, blue, center: (50%, s)))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: gradient.radial(red, blue, radius: s))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: gradient.radial(red, blue, focal-center: (s, 50%)))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: gradient.radial(red, blue, focal-radius: s))<r>]))
+        #|// The kind, the colour space and the relative placement.
+        #|#check((gradient.linear, gradient.radial, gradient.conic, gradient.linear).map(s => [#rect(fill: s(red, blue))<r>]))
+        #|#check((oklab, rgb, color.hsl, oklab).map(s => [#rect(fill: gradient.linear(red, blue, space: s))<r>]))
+        #|#check((auto, "self", "parent", auto).map(s => [#rect(fill: gradient.linear(red, blue, relative: s))<r>]))
+        #|// Sharp gradients, and a gradient as the paint of a stroke.
+        #|#check((2, 3, 2).map(s => [#rect(fill: gradient.linear(red, blue).sharp(s))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(stroke: gradient.linear((red, 0%), (blue, s), (green, 100%)))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: tilings",
+      "metadata",
+      KEYS +
+      (
+        #|// Tilings of the same size over different frames: fills, strokes and
+        #|// geometry of the shapes, nested paints and groups.
+        #|#check((red, blue, green, red).map(s => [#rect(fill: tiling(size: (10pt, 10pt), square(size: 5pt, fill: s)))<r>]))
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#rect(fill: tiling(size: (10pt, 10pt), line(length: 5pt, stroke: s)))<r>]))
+        #|#check((4.001pt, 4.002pt, 4.001pt).map(s => [#rect(fill: tiling(size: (10pt, 10pt), square(size: s)))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: tiling(size: (10pt, 10pt), square(size: 5pt, fill: gradient.radial((red, 0%), (blue, s), (green, 100%)))))<r>]))
+        #|#check((red, blue, red).map(s => [#rect(fill: tiling(size: (10pt, 10pt), square(size: 5pt, fill: tiling(size: (2pt, 2pt), square(size: 1pt, fill: s)))))<r>]))
+        #|#check((10.001deg, 10.002deg, 10.001deg).map(s => [#rect(fill: tiling(size: (10pt, 10pt), rotate(s, square(size: 5pt))))<r>]))
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#rect(fill: tiling(size: (10pt, 10pt), move(dx: s, square(size: 5pt))))<r>]))
+        #|#check((true, false, true).map(s => [#rect(fill: tiling(size: (10pt, 10pt), box(width: 4pt, height: 4pt, clip: s, square(size: 5pt))))<r>]))
+        #|// The spacing and the relative placement.
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#rect(fill: tiling(size: (10pt, 10pt), spacing: (s, 1pt), square(size: 5pt)))<r>]))
+        #|#check((auto, "self", "parent", auto).map(s => [#rect(fill: tiling(size: (10pt, 10pt), relative: s, square(size: 5pt)))<r>]))
+        #|// A tiling as the paint of a stroke, and as a value.
+        #|#check((red, blue, red).map(s => [#rect(stroke: tiling(size: (10pt, 10pt), square(size: 5pt, fill: s)))<r>]))
+        #|#check((red, blue, red).map(s => [#box(metadata(tiling(size: (10pt, 10pt), square(size: 5pt, fill: s))))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: colours and other dynamic values",
+      "metadata",
+      KEYS +
+      (
+        #|// Colours hash their components: sRGB colours that are equal (they compare
+        #|// with 8 bits per channel) have keys of their own.
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: rgb(s, 0%, 0%))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: luma(s))<r>]))
+        #|#check((10.0001%, 10.0002%, 10.0001%).map(s => [#rect(fill: oklab(s, 0, 0))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: cmyk(s, 0%, 0%, 0%))<r>]))
+        #|#check((rgb, color.linear-rgb, rgb).map(s => [#rect(fill: s(10%, 20%, 30%))<r>]))
+        #|#check((color.hsl, color.hsv, color.hsl).map(s => [#rect(fill: s(10deg, 20%, 30%))<r>]))
+        #|// Spot colours and colorants.
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: color.spot("A", cmyk(s, 0%, 0%, 0%)).tint(50%))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#rect(fill: color.spot("A", cmyk(0%, 0%, 0%, 100%)).tint(s))<r>]))
+        #|#check(("A", "B", "A").map(s => [#rect(fill: color.spot(s, cmyk(0%, 0%, 0%, 100%)).tint(50%))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#box(metadata(color.spot("A", cmyk(s, 0%, 0%, 0%))))<r>]))
+        #|// Paths.
+        #|#check(("a.typ", "b.typ", "a.typ").map(s => [#box(metadata(path(s)))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: closures",
+      "metadata",
+      KEYS +
+      (
+        #|// Captured values.
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#box(metadata(() => stroke(s)))<r>]))
+        #|#check((10.001%, 10.002%, 10.001%).map(s => [#box(metadata(() => gradient.linear((red, 0%), (blue, s), (green, 100%))))<r>]))
+        #|#check((1, 1.0, 1).map(s => [#box(metadata(() => s))<r>]))
+        #|// Captured modules.
+        #|#check((std, calc, sym, std).map(s => [#box(metadata(() => s))<r>]))
+        #|#check((std, calc, sym, std).map(s => [#box(metadata(s))<r>]))
+        #|// Default values of named parameters.
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#box(metadata((x: stroke(s)) => x))<r>]))
+        #|// Context expressions.
+        #|#check((1.001pt, 1.002pt, 1.001pt).map(s => [#box(context stroke(s))<r>]))
+        #|// The syntax tree: the nodes of an evaluated string have the span of the
+        #|// call, and a closure is hashed with its tree. The list in the content
+        #|// block of the first closure is nested (its marker is to the left of the
+        #|// second one); in the other two it is not, and they are the same tree at
+        #|// different offsets of their strings.
+        #|#let code(s) = eval(s, mode: "code")
+        #|#check((
+        #|  "(x => [- a\n          - b])",
+        #|  "     (x => [- a\n          - b])",
+        #|  "         (x => [- a\n          - b])",
+        #|  "(x => [- a\n          - b])",
+        #|).map(s => [#box(metadata(code(s)))<r>]))
+        #|// Closures with the same text in different strings of one call.
+        #|#check(("(x => x, 1)", "(x => x, 2)", "(x => x, 1)").map(s => [#box(metadata(code(s).first()))<r>]))
+        #|#check(("(x => x)", "(x => y)", "(x => x)").map(s => [#box(metadata(code(s)))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: other values",
+      "metadata",
+      KEYS +
+      (
+        #|// Symbols (with their variants), decimals (with their scale), durations
+        #|// and datetimes.
+        #|#check((sym.arrow.r, symbol("→"), sym.arrow, sym.arrow.r, symbol("→", ("r", "→")), symbol("→")).map(s => [#box(metadata(s))<r>]))
+        #|// Symbols with the same accessible variants (and repr) that differ in the
+        #|// variants their modifiers have ruled out.
+        #|#let kept(..variants) = symbol(..variants, ("keep", "K")).keep
+        #|#check((kept(("a", "b\u{301}")), kept(("ab", "\u{301}")), kept(("a", "b\u{301}"))).map(s => [#box(metadata(s))<r>]))
+        #|#check((sym.plus, symbol("+"), $+$.body, sym.plus).map(s => [#box(metadata(s))<r>]))
+        #|#check((decimal("1.0"), decimal("1.00"), decimal("1.0")).map(s => [#box(metadata(s))<r>]))
+        #|// Durations below one second (the repr shows whole seconds).
+        #|#check((duration(seconds: 1) * 0.5, duration(seconds: 1) * 0.25, duration(seconds: 1) * 0.5, duration(seconds: 0)).map(s => [#box(metadata(s))<r>]))
+        #|#check((duration(seconds: 1), duration(seconds: 2), duration(seconds: 1), duration(minutes: 1), duration(seconds: 60)).map(s => [#box(metadata(s))<r>]))
+        #|#check((datetime(year: 2020, month: 1, day: 1), datetime(year: 2020, month: 1, day: 1, hour: 0, minute: 0, second: 0), datetime(year: 2020, month: 1, day: 1)).map(s => [#box(metadata(s))<r>]))
+        #|// Alignments, directions, regular expressions, versions, bytes and labels.
+        #|#check((left, start, left + top, left, ltr, rtl, ltr).map(s => [#box(metadata(s))<r>]))
+        #|#check((regex("a"), regex("b"), regex("a"), version(1, 0), version(1), version(1, 0)).map(s => [#box(metadata(s))<r>]))
+        #|#check((bytes("a"), bytes("b"), bytes("a"), "a", <a>, <b>, <a>).map(s => [#box(metadata(s))<r>]))
+        #|// Lengths, relative lengths and fractions.
+        #|#check((1em, 1.00001em, 1em, 1pt + 1em, 50% + 1pt, 50.00001% + 1pt, 50% + 1pt, 1fr, 1.00001fr, 1fr).map(s => [#box(metadata(s))<r>]))
+        #|// Arguments, dictionaries, types, functions, selectors, counters, states.
+        #|#check((arguments(1, a: 2), arguments(1, a: 3), arguments(1, a: 2), (a: 1), (a: 1, b: 2), (a: 1)).map(s => [#box(metadata(s))<r>]))
+        #|#check((int, float, int, rect, circle, rect, calc.pow, calc.sin, calc.pow, rect.with(width: 1pt), rect.with(width: 2pt), rect.with(width: 1pt)).map(s => [#box(metadata(s))<r>]))
+        #|#check((heading.where(level: 1), heading.where(level: 2), heading.where(level: 1), counter("a"), counter("b"), counter("a"), state("a", 1), state("a", 2), state("a", 1)).map(s => [#box(metadata(s))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: field values are hashed as they are cast",
+      "metadata",
+      KEYS +
+      (
+        #|// Field values that are spelled differently but cast to the same data.
+        #|#check((10pt, 10pt + 0%, 10pt + 0em, 10pt).map(s => [#rect(width: s)<r>]))
+        #|#check((1pt, stroke(1pt), (thickness: 1pt), 1pt + 0em, 1pt).map(s => [#rect(stroke: s)<r>]))
+        #|#check((5pt, (rest: 5pt), (x: 5pt, y: 5pt), (left: 5pt, rest: 5pt), 5pt + 0%, 5pt).map(s => [#rect(inset: s)<r>]))
+        #|#check((1pt, (rest: 1pt), (top: 1pt, bottom: 1pt), 1pt).map(s => [#rect(radius: s)<r>]))
+        #|#check((red, rgb("#ff4136"), rgb(255, 65, 54), red).map(s => [#rect(fill: s)<r>]))
+        #|#check((2, (auto, auto), (auto,) * 2, 2).map(s => [#grid(columns: s)<r>]))
+        #|#check((1pt, 1pt + 0%, 1pt).map(s => [#move(dx: s)[]<r>]))
+        #|#check((1em, 1em + 0pt, 1em).map(s => [#h(s)<r>]))
+        #|#check((100%, 100% + 0pt, 1fr, 100%).map(s => [#box(width: s)<r>]))
+        #|#check((90deg, 1.5707963267948966rad, 90.0deg, 90deg).map(s => [#rotate(s)[]<r>]))
+        #|#check((2, 2.0, 200%, 2).map(s => [#scale(x: s * 50%)[]<r>]))
+        #|#check(("1.", numbering.with("1."), "1.").map(s => [#heading(numbering: s)[]<r>]))
+        #|#check((3, 3.0).map(s => [#polygon.regular(vertices: 3, size: s * 1pt)<r>]))
+        #|#check(("https://a.b", "https://a.b").map(s => [#link(s)[]<r>]))
+        #|#check((1, 1.0, "1", 1).map(s => [#box(metadata(s))<r>]))
+        #|#check((left, start, left).map(s => [#align(s)[]<r>]))
+        #|#check(((x: 1pt), (left: 1pt, right: 1pt), (rest: 0pt, x: 1pt), (x: 1pt)).map(s => [#pad(..s)[]<r>]))
+        #|#check(((1pt, 2pt), (1pt + 0%, 2pt), (1pt, 2pt)).map(s => [#line(end: (1pt, 2pt), start: s)<r>]))
+        #|#check((0pt, 0pt + 0%, auto, 0pt).map(s => [#block(spacing: 1pt, above: s)[]<r>]))
+        #|#check((1, 1.0, 1).map(s => [#box(v(s * 1pt, weak: true))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "location keys: negative zeros and NaNs",
+      "metadata",
+      KEYS +
+      (
+        #|// Negative zeros: equal values with different bits.
+        #|#check((10pt, 10pt + -0%, 10pt - 0%, 10pt).map(s => [#rect(width: s)<r>]))
+        #|#check((0pt, -0pt, 0pt, 0em, -0em, 0pt).map(s => [#h(s)<r>]))
+        #|#check((0%, -0%, 0%).map(s => [#rect(width: s)<r>]))
+        #|#check((0deg, -0deg, 0deg).map(s => [#rotate(s)[]<r>]))
+        #|#check((0.0, -0.0, 0.0).map(s => [#box(metadata(s))<r>]))
+        #|#check((0fr, -0fr, 0fr).map(s => [#h(s)<r>]))
+        #|#check((10pt, 10pt + -0%, 10pt).map(s => [#grid(columns: (s,))[]<r>]))
+        #|#check((10pt, 10pt + -0%, 10pt).map(s => [#move(dx: s)[]<r>]))
+        #|#check((1pt, 1pt + -0em, 1pt).map(s => [#rect(stroke: s)<r>]))
+        #|#check((10pt, 10pt + -0%, 10pt).map(s => [#rect(inset: s)<r>]))
+        #|#check((10pt, 10pt + -0%, 10pt).map(s => [#rect(radius: s)<r>]))
+        #|#check((10pt, 10pt + -0%, 10pt).map(s => [#box(metadata(s))<r>]))
+        #|#check((rgb(0, 0, 0), rgb(-0%, 0%, 0%), rgb(0, 0, 0)).map(s => [#rect(fill: s)<r>]))
+        #|#check((float.nan, -float.nan, float.inf - float.inf, float.nan).map(s => [#box(metadata(s))<r>]))
+        #|
+      ),
+    ),
+    oc(
+      "floats: the bits of NaN values",
+      "metadata",
+      (
+        #|#let b(x) = if type(x) == float { array(x.to-bytes(endian: "big")).map(v => str(v, base: 16)).join("") } else { repr(x) }
+        #|#let n = float.nan
+        #|#let row(..xs) = metadata(xs.pos().map(b).join(" "))
+        #|#row(float.nan, -float.nan, -n, float.inf - float.inf, 0.0 * float.inf, -(float.inf - float.inf))
+        #|#row(float("nan"), float("-nan"), float("+nan"), float("NaN"), float("-NaN"), float("NAN"))
+        #|#row(..yaml(bytes("[.nan, .NaN, .NAN, -.nan, +.nan, .inf, -.inf]")))
+        #|#row(..toml(bytes("a = [nan, -nan, +nan, inf, -inf]")).a)
+        #|#row(float.nan + 1, float.nan * -1, calc.abs(-float.nan), calc.pow(float.nan, 1), calc.abs(float.nan))
+        #|#row(float.nan * 1%, float.nan / 2, calc.ln(float.nan), calc.sin(float.nan), calc.rem(float.nan, 2))
+        #|#row(..cbor(cbor.encode((float.nan, -float.nan))))
+        #|#row(eval("float.nan"), eval("-float.nan"), eval("float.inf * 0", mode: "code"))
+        #|
+      ),
+    ),
+    oc(
+      "fields: an external field is not a field of the element",
+      "metadata",
+      (
+        #|// `text` and `page` declare `#[external] #[required] body`: documentation
+        #|// only. Packages that walk content (touying's `shape-of`) rely on
+        #|// `has("body")` being false for a text element.
+        #|#let t = [hello]
+        #|#let s = [*x*]
+        #|#let h = heading[T]
+        #|#let r = raw("a")
+        #|#metadata(repr((t.func(), t.has("body"), t.has("text"), t.fields().keys(), t.at("body", default: "none"))))
+        #|#metadata(repr((s.has("body"), s.has("delta"), s.fields().keys())))
+        #|#metadata(repr((h.has("body"), h.has("level"), h.has("numbering"), h.fields().keys())))
+        #|#metadata(repr((r.has("text"), r.has("lang"), r.has("lines"), r.fields().keys())))
+        #|#metadata(repr((text(red)[a].func(), text(red)[a].has("body"), text(red)[a].has("child"))))
+        #|
+      ),
+    ),
+    oc(
+      "closures: functions are equal if their hashes are",
+      "metadata",
+      (
+        #|#let row(..args) = metadata(repr(args.pos()))
+        #|#let f() = (x => x)
+        #|#let g(a) = (x => x + a)
+        #|#let h = f()
+        #|// One closure expression evaluated twice with the same captured values.
+        #|#row(f() == f(), g(1) == g(1), g(1) == g(2), g(1) == g(1.0), h == h, h == f())
+        #|// Two expressions with the same text are two syntax nodes.
+        #|#row((x => x) == (x => x), f() == (x => x))
+        #|#row(range(3).map(i => (x => x)).dedup().len(), range(3).map(i => (x => x + i)).dedup().len())
+        #|#row(range(4).map(i => (x => x + calc.rem(i, 2))).dedup().len(), range(4).map(i => { let j = calc.rem(i, 2); x => x + j }).dedup().len())
+        #|// Through values that hold functions.
+        #|#row(f().with(1) == f().with(1), f().with(1) == f().with(2), (f(),) == (f(),), (a: f()) == (a: f()), f() in (f(),))
+        #|#row((f(), g(1), f(), g(1), g(2)).dedup().len(), (f(), g(1)).position(x => x == g(1)))
+        #|// Named closures, defaults and context expressions.
+        #|#let k(a) = { let n(x, y: a) = x; n }
+        #|#let c() = context 1
+        #|#row(k(1) == k(1), k(1) == k(2), [#context 1] == [#context 1], c() == c())
+        #|// Captured functions and modules.
+        #|#let m(p) = (x => p(x))
+        #|#row(m(f()) == m(f()), m(g(1)) == m(g(2)), m(calc.abs) == m(calc.abs), m(calc.abs) == m(calc.max))
+        #|// Element and native functions compare as before.
+        #|#row(text == text, text == strong, calc.abs == calc.abs, text.with(red) == text.with(red))
+        #|// State and show rules see equal functions as equal values.
+        #|#let s = state("s", f())
+        #|#context row(s.get() == f(), s.final() == f())
+        #|
+      ),
+    ),
+    oc(
+      "closures: a repeated call gives an independent, equal result",
+      "metadata",
+      (
+        #|#let row(..args) = metadata(repr(args.pos()))
+        #|// Upstream memoizes closure calls: the second call returns the value of
+        #|// the first. Values that are mutated afterwards are copies.
+        #|#let mk() = (1, 2)
+        #|#let a = mk()
+        #|#a.push(3)
+        #|#row(a, mk(), mk() == mk())
+        #|#let d() = (a: (1,), b: (c: 2))
+        #|#let x = d()
+        #|#x.a.push(2)
+        #|#x.b.c = 5
+        #|#x.insert("e", 1)
+        #|#row(x, d())
+        #|#let nest() = ((1,), (2,))
+        #|#let y = nest()
+        #|#y.at(0).push(9)
+        #|#row(y, nest())
+        #|// Arguments that the callee changes.
+        #|#let grow(v) = { v.push(0); v }
+        #|#let base = (1,)
+        #|#row(grow(base), grow(base), base)
+        #|#let put(v) = { v.k = 1; v }
+        #|#let dict = (j: 0)
+        #|#row(put(dict), put(dict), dict)
+        #|// The same call from one place, with equal and with different arguments.
+        #|#let sq(v) = v * v
+        #|#let rp(v) = repr(v)
+        #|#row(range(4).map(i => sq(calc.rem(i, 2))), (1, 1.0, 1).map(sq), (0.0, -0.0, 0, 0.0).map(rp), (1, 1.0, 100%, 1).map(rp))
+        #|// Calls that return functions and content.
+        #|#let adder(n) = (v => v + n)
+        #|#row((adder(1))(1), (adder(1))(2), adder(1) == adder(1), (adder(2))(1))
+        #|#let wrap(body) = [*#body*]
+        #|#row(wrap[a] == wrap[a], wrap[a] == wrap[b], wrap[a].body)
+        #|// Recursion and sinks.
+        #|#let fib(n) = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
+        #|#row(fib(20), fib(20))
+        #|#let all(..args) = args
+        #|#row(all(1, a: 2), all(1, a: 2) == all(1, a: 2), all(1, a: 2).pos(), all(..(1, 2), ..(b: 3)).named())
+        #|// Counters and state read in context: every call sees its own location.
+        #|#let c = counter("c")
+        #|#let show-c() = context row(c.get(), c.final())
+        #|#show-c()
+        #|#c.step()
+        #|#show-c()
+        #|#c.step()
+        #|#show-c()
+        #|#let st = state("st", 0)
+        #|#let bump() = st.update(v => v + 1)
+        #|#let read() = context row(st.get(), st.final())
+        #|#read() #bump() #read() #bump() #read()
+        #|
+      ),
+    ),
+    oc(
+      "packages: a float without an alignment keeps the vertical alignment of its content",
+      "metadata",
+      (
+        #|// charged-ieee: a table in `figure(placement: auto)`. The body of a float
+        #|// is laid out with `Alignment::CENTER` if its alignment is `auto`
+        #|// (`PlacedChild::layout`), which is horizontal only: boxes and cells keep
+        #|// the inherited vertical alignment.
+        #|#set page(width: 200pt, height: 200pt, margin: 20pt)
+        #|#let at(label) = context metadata(repr(locate(label).position()))
+        #|#let mark(name) = box(width: 6pt, height: 6pt)[#metadata(name)#label(name)]
+        #|#place(auto, float: true, box(width: 60pt, height: 40pt, mark("a")))
+        #|#place(top, float: true, box(width: 60pt, height: 40pt, mark("b")))
+        #|#place(auto, float: true, grid(columns: 2, mark("c"), box(width: 6pt, height: 30pt)))
+        #|#[
+        #|  #set align(bottom)
+        #|  #place(auto, float: true, box(width: 60pt, height: 40pt, mark("d")))
+        #|  #place(auto, float: true, table(columns: 2, mark("e"), box(width: 6pt, height: 30pt)))
+        #|]
+        #|#at(<a>) #at(<b>) #at(<c>) #at(<d>) #at(<e>)
+        #|
+      ),
+    ),
+    oc(
+      "packages: the text of the predefined math operators",
+      "metadata",
+      (
+        #|// mitex: `\limsup` is `math.limsup`, whose text has a thin space (U+2009),
+        #|// like `math.liminf` (`ops!` in typst-library/src/math/op.rs).
+        #|#let ops = dictionary(math).pairs().filter(((_, v)) => type(v) == content and v.func() == math.op)
+        #|#metadata(repr(ops.len()))
+        #|#for (name, v) in ops {
+        #|  metadata(repr((name, v.text.text.codepoints().map(str.to-unicode), v.limits)))
+        #|}
+        #|
+      ),
+    ),
+    oc(
+      "memo: a reused call with a delayed error that goes away",
+      "report",
+      (
+        #|// The first layout finds no target: the show rule fails inside the
+        #|// measurement, which the closure call keeps as a delayed error. The second
+        #|// layout must not reuse that call.
+        #|#let probe(b) = measure(b).width
+        #|#show strong: it => box(width: query(<target>).first().value.first(), height: 1pt)
+        #|#context metadata(repr((probe([*x*]), probe([*x*]))))
+        #|#context metadata(repr(range(3).map(i => probe([*x*]))))
+        #|#metadata((10pt,)) <target>
+        #|
+      ),
+    ),
+    oc(
+      "memo: a reused call with a delayed error that stays",
+      "report",
+      (
+        #|#let probe(b) = measure(b).width
+        #|#show strong: it => panic("no")
+        #|#context metadata(repr((probe([*x*]), probe([*x*]))))
+        #|#context metadata(repr(range(3).map(i => probe([*x*]))))
+        #|
+      ),
+    ),
+    oc(
+      "memo: reused calls with warnings, forwarded arguments, imports and delayed errors",
+      "report",
+      (
+        #|#import "lib.typ": load, warnfont, width
+        #|#show strong: it => box(width: query(<target>).first().value.first(), height: 1pt)
+        #|// The second call is reused; `c.typ` reuses it from another route.
+        #|#let both = ("a.typ", "a.typ").map(load)
+        #|#import "c.typ": again
+        #|// Forwarded arguments: the warning is the callee's, once per message.
+        #|#let fw(..args) = warnfont(..args)
+        #|#fw("Nope") #fw("Nope")
+        #|#(1, 2).map(i => fw("Nope2")).join()
+        #|#(1, 2).map(i => fw(..("Nope3",))).join()
+        #|#context metadata(repr((width([*x*]), width([*x*]), both, again)))
+        #|// A deprecation warning at the access inside the function.
+        #|#let deprecated(v) = { let x = sym.prec.curly.eq; v }
+        #|#metadata(repr((1, 1, 2).map(deprecated)))
+        #|#metadata((10pt,)) <target>
+        #|
+      ),
+      files=[
+        ("lib.typ", MEMO_LIB),
+        ("a.typ", "#import \"b.typ\": w\n#let v = (w, w)\n"),
+        ("b.typ", "#let w = (1, 2)\n"),
+        (
+          "c.typ", "#import \"lib.typ\": load\n#let again = (\"a.typ\",).map(load)\n",
+        ),
+      ],
+    ),
+    oc(
+      "memo: a cyclic import through a reused function",
+      "report",
+      (
+        #|#import "lib.typ": load
+        #|#let once = ("a.typ", "a.typ").map(load)
+        #|#metadata(repr(once))
+        #|#import "d.typ": v
+        #|
+      ),
+      files=[
+        ("lib.typ", MEMO_LIB),
+        ("a.typ", "#import \"b.typ\": w\n#let v = (w, w)\n"),
+        ("b.typ", "#let w = (1, 2)\n"),
+        (
+          "d.typ", "#import \"lib.typ\": load\n#let v = (\"a.typ\", \"d.typ\").map(load)\n",
+        ),
+      ],
+    ),
+    oc(
+      "memo: a file that fails, imported twice: each error has the tracepoint of its import",
+      "traces",
+      (
+        #|// The errors are delayed (they are raised in `context`), so both imports
+        #|// run. The second finds the evaluation of the first, with its error: the
+        #|// tracepoint of the first import is not on it.
+        #|#block[A #context { import "bad.typ": x; x }]
+        #|
+        #|#block[B #context { import "bad.typ": x; [again] }]
+        #|
+      ),
+      files=[("bad.typ", "#let x = panic(\"bad\")\n")],
+    ),
+    oc(
+      "memo: a file that fails, imported through a function and directly",
+      "traces",
+      (
+        #|#let f() = { import "bad.typ": x; x }
+        #|#block[A #context f()]
+        #|
+        #|#block[B #context { import "bad.typ": x; [again] }]
+        #|
+      ),
+      files=[("bad.typ", "#let x = panic(\"bad\")\n")],
+    ),
+    oc(
+      "memo: a file is evaluated again where the route is too deep for its calls",
+      "traces",
+      (
+        #|// `deep.typ` calls 61 functions inside each other. Imported from inside 11
+        #|// calls that is within the maximum call depth, and from inside 21 it is
+        #|// not: the evaluation of the first import is not taken for the second
+        #|// (comemo tracks `Route::within`).
+        #|#let nest(n) = if n == 0 { import "deep.typ": v; v } else { nest(n - 1) }
+        #|#nest(10) #nest(12) #nest(20)
+        #|
+      ),
+      files=[
+        (
+          "deep.typ", "#let down(n) = if n == 0 { 0 } else { down(n - 1) }\n#let v = down(60)\n",
+        ),
+      ],
+    ),
+    oc(
+      "memo: a file imported at two depths that both fit",
+      "report",
+      (
+        #|#let nest(n) = if n == 0 { import "deep.typ": v; v } else { nest(n - 1) }
+        #|#metadata(repr((nest(10), nest(12), nest(3))))
+        #|
+      ),
+      files=[
+        (
+          "deep.typ", "#let down(n) = if n == 0 { 0 } else { down(n - 1) }\n#let v = down(60)\n",
+        ),
+      ],
+    ),
+    oc(
+      "memo: modules of plugins without functions",
+      "metadata",
+      (
+        #|// Two plugins that export their memory and nothing else: their modules
+        #|// are equal in everything but their identity. (A memoized call takes one
+        #|// for the other, as upstream's does: the next case.)
+        #|#let wasm(pages) = bytes((0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, pages, 7, 10, 1, 6, 109, 101, 109, 111, 114, 121, 2, 0))
+        #|#let pa = plugin(wasm(1))
+        #|#let pb = plugin(wasm(2))
+        #|#let row(..args) = metadata(repr(args.pos()))
+        #|#row(pa == pb, pa == pa, pa == plugin(wasm(1)), pb == plugin(wasm(2)), pa, dictionary(pa))
+        #|#row((pa, pb, pa).dedup().len(), (pa, pb).contains(pb), (pa,).contains(pb), (a: pa) == (a: pb))
+        #|#let is-a(m) = m == pa
+        #|#row(is-a(pa), is-a(pb))
+        #|#let s = state("plugins", pa)
+        #|#s.update(pb)
+        #|#context row(s.get() == pb, s.get() == pa, s.final() == pb)
+        #|#metadata((pa,)) <first>
+        #|#metadata((pb,)) <second>
+        #|#context row(query(<first>).first().value.first() == pa, query(<second>).first().value.first() == pa, query(<second>).first().value.first() == pb)
+        #|#let captured() = pa
+        #|#let other() = pb
+        #|#row(captured() == pa, other() == pa, captured == other, captured == captured)
+        #|#context row(measure(box(width: if query(<second>).first().value.first() == pb { 10pt } else { 20pt })).width)
+        #|
+      ),
+    ),
+    oc(
+      "modules: two modules with one hash are two to `==` and one argument of a memoized call",
+      "memoized",
+      (
+        #|// Two plugins that export their memory and nothing else. `Hash for Module`
+        #|// is the name and what the module holds, so their modules have one hash,
+        #|// and `==` compares the objects. A memoized call takes its arguments by
+        #|// their hashes: at one call site (arguments with the same spans) the call
+        #|// with the second module is answered with the result of the call with the
+        #|// first.
+        #|#let wasm(pages) = bytes((0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 0, pages, 7, 10, 1, 6, 109, 101, 109, 111, 114, 121, 2, 0))
+        #|#let a = plugin(wasm(1))
+        #|#let b = plugin(wasm(2))
+        #|#let row(..args) = metadata(repr(args.pos()))
+        #|#let capture(m) = () => m
+        #|#let id(m) = m
+        #|#let pick(d) = d.m
+        #|#let same(m) = m == a
+        #|// Two call sites are two calls: each gets its own module back.
+        #|#row(a == b, capture(a) == capture(b), (capture(a))() == a, (capture(b))() == b)
+        #|#row(id(a) == a, id(b) == b, id(b) == a, pick((m: a)) == a, pick((m: b)) == b)
+        #|// One call site, called by a native function.
+        #|#row((a, b).map(m => m == a), (a, b).map(same), (b, a).map(same), (b, a).map(m => m == a))
+        #|#row((a, b).map(id).map(m => (m == a, m == b)), (b, a).map(id).map(m => (m == a, m == b)))
+        #|// One call site in a loop.
+        #|#let ids = ()
+        #|#let getters = ()
+        #|#let picks = ()
+        #|#let nested = ()
+        #|#for m in (a, b) {
+        #|  ids.push(id(m) == m)
+        #|  getters.push((capture(m))() == m)
+        #|  picks.push(pick((m: m)) == m)
+        #|  nested.push(id((m, (m: m))).at(1).m == m)
+        #|}
+        #|#row(ids, getters, picks, nested)
+        #|// A context expression is a closure that captured the module.
+        #|#for m in (b, a) {
+        #|  context row(m == a, m == b)
+        #|}
+        #|// Through a function with arguments applied and through content.
+        #|#let both(m, n) = m == n
+        #|#row((a, b).map(both.with(a)), (a, b).map(both.with(b)))
+        #|#let held(body) = body.value == a
+        #|#row((a, b).map(m => held(metadata(m))))
+        #|
+      ),
+    ),
+    oc(
+      "modules: closures that captured two modules with one hash are equal",
+      "metadata",
+      (
+        #|// `capture(a) == capture(b)` is `true`: closures compare by their hash,
+        #|// which covers what they captured as its hash.
+        #|#let wasm(pages) = bytes((
+        #|  0,97,115,109,1,0,0,0,5,3,1,0,pages,
+        #|  7,10,1,6,109,101,109,111,114,121,2,0,
+        #|))
+        #|#let a = plugin(wasm(1))
+        #|#let b = plugin(wasm(2))
+        #|#let capture(m) = () => m
+        #|#let fa = capture(a)
+        #|#let fb = capture(b)
+        #|#metadata(repr((a == b, fa == fb)))
+        #|
+      ),
+    ),
+  ]
+}
+
+///|
+let crc_table : FixedArray[UInt32] = {
+  let t = FixedArray::make(256, 0U)
+  for n in 0..<256 {
+    let mut c = n.reinterpret_as_uint()
+    for _ in 0..<8 {
+      if (c & 1U) != 0U {
+        c = 0xedb88320U ^ (c >> 1)
+      } else {
+        c = c >> 1
+      }
+    }
+    t[n] = c
+  }
+  t
+}
+
+///|
+fn crc32(b : Bytes) -> UInt32 {
+  let mut c = 0xffffffffU
+  for i in 0..<b.length() {
+    let idx = ((c ^ b[i].to_int().reinterpret_as_uint()) & 0xffU).reinterpret_as_int()
+    c = crc_table[idx] ^ (c >> 8)
+  }
+  c ^ 0xffffffffU
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : UInt32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte(((v >> 16) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte(((v >> 8) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte((v & 0xffU).reinterpret_as_int().to_byte())
+}
+
+///|
+fn png_chunk(kind : Bytes, data : Bytes, crc_xor~ : UInt32 = 0U) -> Bytes {
+  let buf = Buffer(capacity=12 + data.length())
+  write_u32_be(buf, data.length().reinterpret_as_uint())
+  buf.write_bytesview(kind[:])
+  buf.write_bytesview(data[:])
+  let payload = Buffer(capacity=4 + data.length())
+  payload.write_bytesview(kind[:])
+  payload.write_bytesview(data[:])
+  write_u32_be(buf, crc32(payload.to_bytes()) ^ crc_xor)
+  buf.to_bytes()
+}
+
+///|
+fn flip_byte(data : Bytes, at : Int32, mask : Int32) -> Bytes {
+  Bytes::makei(data.length(), fn(i) {
+    if i == at {
+      (data[i].to_int() ^ mask).to_byte()
+    } else {
+      data[i]
+    }
+  })
+}
+
+///|
+fn concat_many(parts : Array[Bytes]) -> Bytes {
+  let buf = Buffer(capacity=256)
+  for p in parts {
+    buf.write_bytesview(p[:])
+  }
+  buf.to_bytes()
+}
+
+///|
+fn bytes_typst_literal(data : Bytes) -> String {
+  let parts : Array[String] = []
+  for i in 0..<data.length() {
+    parts.push(data[i].to_int().to_string())
+  }
+  let joined = parts.join(", ")
+  "bytes((\{joined}))"
+}
+
+///|
+async fn png_cases(root : String) -> Array[OracleCase] {
+  let png = @fs.read_file(root + "/tests/recompile/docs/book/data/squares.png").binary()
+  let ihdr = png[16:29].to_owned()
+  let rest = png[33:].to_owned()
+  let head8 = png[:8].to_owned()
+  let head33 = png[:33].to_owned()
+  let h65536 = Buffer(capacity=13)
+  h65536.write_bytesview(ihdr[:4])
+  write_u32_be(h65536, 65536U)
+  h65536.write_bytesview(ihdr[8:])
+  let damaged : Array[(String, Bytes)] = [
+    ("a bit of the width (the CRC of the header)", flip_byte(png, 16, 0x04)),
+    ("another bit of the width", flip_byte(png, 16, 0x80)),
+    (
+      "a bit of the image data (the CRC of its chunk)",
+      flip_byte(png, 0x30, 0x01),
+    ),
+    ("a file that ends in the image data", png[:60].to_owned()),
+    (
+      "a file that ends before its last chunk",
+      png[:png.length() - 12].to_owned(),
+    ),
+    ("a wrong signature", flip_byte(png, 1, 0x20)),
+    (
+      "a header that claims 2^32 - 1 pixels a side",
+      concat_many([
+        head8,
+        png_chunk(
+          b"IHDR",
+          concat_many([Bytes::make(8, b'\xff'), ihdr[8:].to_owned()]),
+        ),
+        rest,
+      ]),
+    ),
+    (
+      "a header that claims more rows than the data has",
+      concat_many([head8, png_chunk(b"IHDR", h65536.to_bytes()), rest]),
+    ),
+    (
+      "a bit depth that the colour type does not have",
+      concat_many([
+        head8,
+        png_chunk(
+          b"IHDR",
+          concat_many([ihdr[:8].to_owned(), b"\x04", ihdr[9:].to_owned()]),
+        ),
+        rest,
+      ]),
+    ),
+    (
+      "an unknown critical chunk",
+      concat_many([head33, png_chunk(b"ABCD", b""), rest]),
+    ),
+  ]
+  let idat_inner = png[41:png.length() - 16].to_owned()
+  let accepted : Array[(String, Bytes)] = [
+    ("the file", png),
+    (
+      "an ancillary chunk with a wrong CRC",
+      concat_many([
+        head33,
+        png_chunk(b"gAMA", b"\x00\x01\x86\xa0", crc_xor=1U),
+        rest,
+      ]),
+    ),
+    (
+      "a wrong Adler-32",
+      concat_many([
+        head33,
+        png_chunk(b"IDAT", flip_byte(idat_inner, png.length() - 58, 0x01)),
+        png[png.length() - 12:].to_owned(),
+      ]),
+    ),
+    (
+      "eight bytes instead of the last chunk",
+      concat_many([png[:png.length() - 12].to_owned(), Bytes::make(8, b'\x00')]),
+    ),
+    ("bytes after the last chunk", concat_many([png, b"more"])),
+  ]
+  let out : Array[OracleCase] = []
+  for pair in damaged {
+    out.push(
+      oc(
+        "images: a damaged PNG: \{pair.0}",
+        "report",
+        "#image(\{bytes_typst_literal(pair.1)})\n",
+      ),
+    )
+  }
+  let acc_buf = StringBuilder()
+  for pair in accepted {
+    acc_buf.write_string(
+      "// \{pair.0}\n#context metadata(repr(measure(image(\{bytes_typst_literal(pair.1)})).width))\n",
+    )
+  }
+  out.push(
+    oc(
+      "images: damage that the PNG decoder accepts",
+      "report",
+      acc_buf.to_string(),
+    ),
+  )
+  out
+}
+
+///|
+async fn sharing_cases(root : String) -> Array[OracleCase] {
+  let (code, stdout, stderr) = @process.collect_output(
+    "moonx",
+    [root + "/scripts/sharing_probes.mbtx", "--dump-cases"],
+    cwd=root[:],
+  )
+  if code != 0 {
+    die("gen_typst_oracle: sharing_probes.mbtx failed: " + stderr.text())
+  }
+  let parsed = @json.parse(stdout.text()) catch {
+    e => {
+      die("gen_typst_oracle: failed to parse sharing cases: \{e}")
+      Json::null()
+    }
+  }
+  let out : Array[OracleCase] = []
+  match parsed {
+    Array(xs) =>
+      for x in xs {
+        match x {
+          Object(o) => {
+            let name = match o.get("name") {
+              Some(String(s)) => s
+              _ => ""
+            }
+            let kind = match o.get("kind") {
+              Some(String(s)) => s
+              _ => ""
+            }
+            let source = match o.get("source") {
+              Some(String(s)) => s
+              _ => ""
+            }
+            let files : Array[(String, String)] = []
+            match o.get("files") {
+              Some(Object(fm)) =>
+                for k, v in fm {
+                  match v {
+                    String(s) => files.push((k, s))
+                    _ => ()
+                  }
+                }
+              _ => ()
+            }
+            out.push(oc(name, kind, source, files~))
+          }
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+async fn run_ok(binary : String, args : Array[String]) -> String {
+  let devnull = @process.redirect_from_file("/dev/null")
+  let (code, stdout, stderr) = @process.collect_output(
+    binary,
+    args,
+    stdin=devnull,
+  )
+  if code != 0 {
+    let args_s = args.join(" ")
+    die("gen_typst_oracle: command failed (\{args_s}): " + stderr.text())
+  }
+  stdout.text()
+}
+
+///|
+fn parse_str_array_json(text : String) -> Array[String] {
+  let parsed = @json.parse(text) catch { _ => Json::null() }
+  let out : Array[String] = []
+  match parsed {
+    Array(xs) =>
+      for x in xs {
+        match x {
+          String(s) => out.push(s)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+async fn query_upstream(binary : String, c : OracleCase) -> Array[String] {
+  let tmp = @fs.tmpdir(prefix="typst-oracle-")
+  for pair in c.files {
+    @fs.write_file(tmp + "/" + pair.0, pair.1, create_mode=CreateOrTruncate)
+  }
+  let path = tmp + "/main.typ"
+  @fs.write_file(path, c.source, create_mode=CreateOrTruncate)
+  let res : Array[String] = if c.kind == "metadata" || c.kind == "memoized" {
+    let out = run_ok(binary, [
+      "query", "--root", tmp, path, "metadata", "--field", "value",
+    ])
+    parse_str_array_json(out)
+  } else if c.kind == "report" {
+    let devnull = @process.redirect_from_file("/dev/null")
+    let (code, stdout, stderr) = @process.collect_output(
+      binary,
+      [
+        "query", "--root", ".", "--diagnostic-format", "short", "main.typ", "metadata",
+        "--field", "value",
+      ],
+      cwd=tmp[:],
+      stdin=devnull,
+    )
+    let lines = stderr.text().split("\n").map(fn(s) { s.to_owned() }).collect()
+    while !lines.is_empty() && lines[lines.length() - 1].is_empty() {
+      ignore(lines.pop())
+    }
+    let notice : Array[Int32] = []
+    for i in 0..<lines.length() {
+      if lines[i].contains("`typst query` subcommand is deprecated") {
+        notice.push(i)
+      }
+    }
+    if notice.length() != 1 {
+      die("gen_typst_oracle: expected 1 deprecation notice in report")
+    }
+    let cleaned : Array[String] = []
+    let ni = notice[0]
+    for i in 0..<lines.length() {
+      if i != ni && i != ni + 1 {
+        if lines[i].is_empty() || lines[i].has_prefix(" ") {
+          die("gen_typst_oracle: unexpected short diagnostic line: " + lines[i])
+        }
+        cleaned.push(lines[i])
+      }
+    }
+    if code == 0 {
+      cleaned.push("--")
+      for v in parse_str_array_json(stdout.text()) {
+        cleaned.push(v)
+      }
+    }
+    cleaned
+  } else if c.kind == "traces" {
+    let devnull = @process.redirect_from_file("/dev/null")
+    let (_, _, stderr) = @process.collect_output(
+      binary,
+      ["compile", "--root", ".", "main.typ", "main.pdf"],
+      cwd=tmp[:],
+      stdin=devnull,
+    )
+    let re_msg = @regexp.compile("^(error|warning): (.*)$") catch {
+      _ => panic()
+    }
+    let re_loc = @regexp.compile("^ +┌─ (.+:\\d+:\\d+)$") catch {
+      _ => panic()
+    }
+    let re_tr = @regexp.compile("^  (while .+ at .+:\\d+:\\d+)$") catch {
+      _ => panic()
+    }
+    let lines : Array[String] = []
+    let mut pending : (String, String)? = None
+    for line_v in stderr.text().split("\n") {
+      let m1 = re_msg.execute(line_v)
+      if m1.matched() {
+        if pending is Some(_) {
+          die("gen_typst_oracle: unmatched diagnostic message")
+        }
+        pending = Some(
+          (m1.get(1).unwrap().to_owned(), m1.get(2).unwrap().to_owned()),
+        )
+        continue
+      }
+      let m2 = re_loc.execute(line_v)
+      if m2.matched() {
+        let (lvl, msg) = match pending {
+          Some(p) => p
+          None => {
+            die("gen_typst_oracle: location without message")
+            ("", "")
+          }
+        }
+        let loc = m2.get(1).unwrap().to_owned()
+        lines.push("\{loc}: \{lvl}: \{msg}")
+        pending = None
+        continue
+      }
+      let m3 = re_tr.execute(line_v)
+      if m3.matched() {
+        lines.push("  " + m3.get(1).unwrap().to_owned())
+      }
+    }
+    if pending is Some(_) || lines.is_empty() {
+      die("gen_typst_oracle: bad trace output")
+    }
+    lines
+  } else {
+    let html = tmp + "/main.html"
+    ignore(
+      run_ok(binary, [
+        "compile", "--root", tmp, "--features", "html", "--format", "html", path,
+        html,
+      ]),
+    )
+    let text = @fs.read_file(html).text()
+    let re_title = @regexp.compile("<title>([\\s\\S]*?)</title>") catch {
+      _ => panic()
+    }
+    let mt = re_title.execute(text[:])
+    if !mt.matched() {
+      die("gen_typst_oracle: missing <title>")
+    }
+    let title = mt.get(1).unwrap().to_owned()
+    if title.contains("&") {
+      die("gen_typst_oracle: HTML entity in title: " + title)
+    }
+    [title]
+  }
+  @fs.rmdir(tmp, recursive=true, allow_missing=true)
+  res
+}
+
+///|
+fn hex_lower(v : Int32) -> String {
+  let digits = "0123456789abcdef"
+  if v == 0 {
+    return "0"
+  }
+  let chars : Array[Char] = []
+  let mut x = v.reinterpret_as_uint()
+  while x > 0U {
+    chars.push(
+      digits[(x & 0xfU).reinterpret_as_int()].to_int().unsafe_to_char(),
+    )
+    x = x >> 4
+  }
+  let buf = StringBuilder()
+  let mut i = chars.length() - 1
+  while i >= 0 {
+    buf.write_char(chars[i])
+    i -= 1
+  }
+  buf.to_string()
+}
+
+///|
+fn mbt_literal(text : String) -> String {
+  let buf = StringBuilder()
+  buf.write_char('"')
+  for ch in text.iter() {
+    let cp = ch.to_int()
+    if ch == '\\' {
+      buf.write_string("\\\\")
+    } else if ch == '"' {
+      buf.write_string("\\\"")
+    } else if ch == '\n' {
+      buf.write_string("\\n")
+    } else if ch == '\r' {
+      buf.write_string("\\r")
+    } else if ch == '\t' {
+      buf.write_string("\\t")
+    } else if cp < 0x20 || cp > 0x7e {
+      buf.write_string("\\u{" + hex_lower(cp) + "}")
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.write_char('"')
+  buf.to_string()
+}
+
+///|
+fn source_literal(text : String) -> String {
+  let plain = mbt_literal(text)
+  let mut printable = true
+  for ch in text.iter() {
+    let cp = ch.to_int()
+    if !(ch == '\n' || (cp >= 0x20 && cp <= 0x7e)) {
+      printable = false
+      break
+    }
+  }
+  if plain.length() < 8000 || !printable || !text.has_suffix("\n") {
+    return plain
+  }
+  let lines = text.split("\n").map(fn(s) { "    #|" + s.to_owned() }).collect()
+  "\n" + lines.join("\n")
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  if args.length() != 2 {
+    die(
+      "Usage: moonx scripts/gen_typst_oracle.mbtx <path to upstream typst binary>",
+    )
+  }
+  let root = find_root()
+  let out_path = root + "/typst/oracle_wbtest.mbt"
+  let binary = args[1]
+  let version = run_ok(binary, ["--version"]).trim().to_owned()
+  let cases = base_cases()
+  for c in png_cases(root) {
+    cases.push(c)
+  }
+  for c in sharing_cases(root) {
+    cases.push(c)
+  }
+  let out : Array[String] = [
+    "// Generated by scripts/gen_typst_oracle.mbtx from the upstream binary\n// (\{version}). DO NOT EDIT.\n//\n// What upstream reports for documents that are not in its test suite:\n// raw text built by markup (lines), by the `raw` function (a string)\n// and by `eval`; the keys of located elements in measurement; the\n// reductions of what the `packages` stage found (tests/packages);\n// what a damaged PNG is reported as;\n// closure equality, memoized calls (of closures and of the evaluation\n// of files) and the sharing of values\n// (`scripts/sharing_probes.mbtx`). The helpers are in\n// `oracle_helpers_wbtest.mbt`.\n",
+  ]
+  for c in cases {
+    let expected = query_upstream(binary, c)
+    let body = StringBuilder()
+    let tname = mbt_literal("oracle: " + c.name)
+    body.write_string("///|\ntest \{tname} {\n")
+    body.write_string("  let source = \{source_literal(c.source)}\n")
+    let call_args = if !c.files.is_empty() {
+      body.write_string("  let files = [\n")
+      for pair in c.files {
+        let p = mbt_literal(pair.0)
+        let t = mbt_literal(pair.1)
+        body.write_string("    (\{p}, \{t}),\n")
+      }
+      body.write_string("  ]\n")
+      "source, files~"
+    } else {
+      "source"
+    }
+    if c.kind == "metadata" ||
+      c.kind == "memoized" ||
+      c.kind == "report" ||
+      c.kind == "traces" {
+      body.write_string("  let expected = [\n")
+      for v in expected {
+        body.write_string("    \{mbt_literal(v)},\n")
+      }
+      body.write_string("  ]\n")
+      body.write_string(
+        "  assert_eq(oracle_\{c.kind}(\{call_args}), expected)\n",
+      )
+    } else {
+      let exp0 = mbt_literal(expected[0])
+      body.write_string("  assert_eq(oracle_title(source), Some(\{exp0}))\n")
+    }
+    body.write_string("}\n")
+    out.push(body.to_string())
+  }
+  @fs.write_file(out_path, out.join("\n"), create_mode=CreateOrTruncate)
+  println("\{cases.length()} cases -> \{out_path}")
+}

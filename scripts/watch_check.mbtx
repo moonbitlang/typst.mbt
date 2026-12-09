@@ -1,0 +1,2527 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// End-to-end check of `typst watch` (a local check, not a CI stage).
+///
+/// Usage:
+///   moonx scripts/watch_check.mbtx [--typst CMD] [--upstream BIN | --no-upstream]
+///       [--only NAME] [--keep] [-v]
+///   moonx scripts/watch_check.mbtx --bench | --bench-memory [--document NAME]
+///       [--binary LABEL=PATH] [--sessions N] [--edits N] [--raw FILE]
+///       [--memory-edits KIND] [--jobs N]
+
+///|
+async fn die(msg : String, code~ : Int32 = 1) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  @env.exit(code)
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("watch_check: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("watch_check: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+let re_status : @regexp.Regexp = @regexp.compile(
+  "^\\[\\d\\d:\\d\\d:\\d\\d\\] (compiled (?:successfully in .*|with warnings in .*|with errors))$",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_compiling : @regexp.Regexp = @regexp.compile(
+  "^\\[\\d\\d:\\d\\d:\\d\\d\\] compiling \\.\\.\\.$",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_time : @regexp.Regexp = @regexp.compile("\\[\\d\\d:\\d\\d:\\d\\d\\]") catch {
+  _ => panic()
+}
+
+///|
+let re_dur_norm : @regexp.Regexp = @regexp.compile(
+  "(compiled (?:successfully|with warnings) in) [^\\n]*",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_duration : @regexp.Regexp = @regexp.compile(
+  "in ([0-9.]+) (ns|µs|ms|s)$",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_minutes : @regexp.Regexp = @regexp.compile("in (\\d+) min ([0-9.]+) s$") catch {
+  _ => panic()
+}
+
+///|
+suberror WatchErr {
+  Fail(String)
+  Skip(String)
+}
+
+///|
+struct WatchState {
+  out : Buffer
+  mut changed : Int64
+  mut exited : Int32?
+  pid : Int32
+  mut proc : @process.Process?
+  mut reader : @process.ReadFromProcess?
+}
+
+///|
+fn WatchState::mark(self : WatchState) -> Int32 {
+  self.out.length()
+}
+
+///|
+fn WatchState::bytes_since(self : WatchState, start : Int32) -> Bytes {
+  let b = self.out.to_bytes()
+  if start >= b.length() {
+    b""
+  } else {
+    b[start:].to_owned()
+  }
+}
+
+///|
+fn WatchState::text_since(self : WatchState, start : Int32) -> String {
+  @utf8.decode_lossy(self.bytes_since(start)[:])
+}
+
+///|
+fn WatchState::statuses(self : WatchState, start : Int32) -> Array[String] {
+  let out : Array[String] = []
+  for line_v in self.text_since(start).split("\n") {
+    let m = re_status.execute(line_v)
+    if m.matched() {
+      out.push(m.get(1).unwrap().to_owned())
+    }
+  }
+  out
+}
+
+///|
+fn WatchState::busy(self : WatchState, start : Int32) -> Bool {
+  let mut last : Bool? = None
+  for line_v in self.text_since(start).split("\n") {
+    if re_status.execute(line_v).matched() {
+      last = Some(false)
+    } else if re_compiling.execute(line_v).matched() {
+      last = Some(true)
+    }
+  }
+  match last {
+    None => true
+    Some(b) => b
+  }
+}
+
+///|
+async fn WatchState::wait_compiled(
+  self : WatchState,
+  start : Int32,
+  timeout_ms~ : Int64 = 120000L,
+  quiet_ms~ : Int64 = 700L,
+) -> Unit raise WatchErr {
+  let deadline = @async.now() + timeout_ms
+  while true {
+    let now = @async.now()
+    match self.exited {
+      Some(code) =>
+        raise Fail(
+          "`typst watch` exited with \{code}:\n" + self.text_since(start),
+        )
+      None => ()
+    }
+    if !self.busy(start) && now - self.changed >= quiet_ms {
+      return
+    }
+    if now > deadline {
+      let secs = timeout_ms / 1000L
+      raise Fail(
+        "no recompilation within \{secs} s; printed since the change:\n" +
+        self.text_since(start),
+      )
+    }
+    @async.sleep(100)
+  }
+}
+
+///|
+async fn WatchState::expect_quiet(
+  self : WatchState,
+  start : Int32,
+  duration_ms~ : Int32 = 1500,
+) -> Unit raise WatchErr {
+  @async.sleep(duration_ms)
+  let printed = self.text_since(start)
+  if !printed.is_empty() {
+    raise Fail("unexpected output:\n" + printed)
+  }
+}
+
+///|
+fn WatchState::stop(self : WatchState) -> Unit {
+  match self.proc {
+    Some(p) => {
+      p.cancel()
+      self.proc = None
+    }
+    None => ()
+  }
+  match self.reader {
+    Some(r) => {
+      r.close()
+      self.reader = None
+    }
+    None => ()
+  }
+}
+
+///|
+async fn start_watch(
+  group : @async.TaskGroup[Unit],
+  command : Array[String],
+  args : Array[String],
+  cwd : String,
+  global_args~ : Array[String] = [],
+) -> WatchState {
+  let full_args : Array[String] = []
+  for i in 1..<command.length() {
+    full_args.push(command[i])
+  }
+  for g in global_args {
+    full_args.push(g)
+  }
+  full_args.push("watch")
+  for a in args {
+    full_args.push(a)
+  }
+  let (reader, writer) = @process.read_from_process(shared=true)
+  let devnull = @process.redirect_from_file("/dev/null")
+  let proc = @process.spawn(
+    group,
+    command[0],
+    full_args,
+    cwd=cwd[:],
+    stdin=devnull,
+    stdout=writer,
+    stderr=writer,
+    no_wait=true,
+  )
+  let st : WatchState = {
+    out: Buffer(capacity=4096),
+    changed: @async.now(),
+    exited: None,
+    pid: proc.pid,
+    proc: Some(proc),
+    reader: Some(reader),
+  }
+  group.spawn_bg(no_wait=true, async fn() {
+    while true {
+      match (reader.read_some() catch { _ => None }) {
+        Some(chunk) => {
+          st.out.write_bytesview(chunk[:])
+          st.changed = @async.now()
+        }
+        None => break
+      }
+    }
+    st.exited = Some(proc.wait() catch { _ => -1 })
+  })
+  st
+}
+
+///|
+fn last_cycle(text : String, fullscreen : Bool) -> String {
+  let lines = text.split("\n").map(fn(s) { s.to_owned() }).collect()
+  let mut start = -1
+  for i in 0..<lines.length() {
+    if re_compiling.execute(lines[i][:]).matched() {
+      start = i
+    }
+  }
+  if start < 0 {
+    return text
+  }
+  if fullscreen {
+    start = if start > 3 { start - 3 } else { 0 }
+  }
+  lines[start:].iter().collect().join("\n")
+}
+
+///|
+fn diagnostics_of(cycle : String) -> String {
+  let lines = cycle.split("\n").map(fn(s) { s.to_owned() }).collect()
+  let mut last = -1
+  for i in 0..<lines.length() {
+    if re_status.execute(lines[i][:]).matched() {
+      last = i
+    }
+  }
+  if last < 0 {
+    return cycle
+  }
+  if last + 2 >= lines.length() {
+    return ""
+  }
+  lines[last + 2:].iter().collect().join("\n")
+}
+
+///|
+fn re_sub_all(
+  s : String,
+  re : @regexp.Regexp,
+  f : (@regexp.MatchResult) -> String,
+) -> String {
+  let buf = StringBuilder()
+  let mut rest = s[:]
+  while true {
+    let m = re.execute(rest)
+    if !m.matched() {
+      buf.write_string(rest.to_owned())
+      break
+    }
+    buf.write_string(m.before().to_owned())
+    buf.write_string(f(m))
+    rest = m.after()
+  }
+  buf.to_string()
+}
+
+///|
+async fn normalize(text : String, directory : String) -> String {
+  let real = @fs.realpath(directory) catch { _ => directory }
+  let mut t = text.replace_all(old=real, new="<dir>")
+  t = t.replace_all(old=directory, new="<dir>")
+  t = re_sub_all(t, re_time, fn(_) { "[TIME]" })
+  re_sub_all(t, re_dur_norm, fn(m) {
+    m.get(1).unwrap().to_owned() + " DURATION"
+  })
+}
+
+///|
+async fn write_text(path : String, data : String) -> Unit {
+  @fs.write_file(path, data, create_mode=CreateOrTruncate)
+}
+
+///|
+async fn write_bytes(path : String, data : Bytes) -> Unit {
+  @fs.write_file(path, data, create_mode=CreateOrTruncate)
+}
+
+///|
+async fn replace_text(path : String, data : String) -> Unit {
+  let tmp = path + ".tmp~"
+  write_text(tmp, data)
+  @fs.rename(tmp, path, replace=true)
+}
+
+///|
+async fn replace_bytes(path : String, data : Bytes) -> Unit {
+  let tmp = path + ".tmp~"
+  write_bytes(tmp, data)
+  @fs.rename(tmp, path, replace=true)
+}
+
+///|
+async fn move_away_and_write_text(path : String, data : String) -> Unit {
+  let backup = path + "~"
+  @fs.rename(path, backup, replace=true)
+  write_text(path, data)
+  @fs.remove(backup, allow_missing=true)
+}
+
+///|
+let crc_table : FixedArray[UInt32] = {
+  let t = FixedArray::make(256, 0U)
+  for n in 0..<256 {
+    let mut c = n.reinterpret_as_uint()
+    for _ in 0..<8 {
+      if (c & 1U) != 0U {
+        c = 0xedb88320U ^ (c >> 1)
+      } else {
+        c = c >> 1
+      }
+    }
+    t[n] = c
+  }
+  t
+}
+
+///|
+fn crc32(b : Bytes) -> UInt32 {
+  let mut c = 0xffffffffU
+  for i in 0..<b.length() {
+    let idx = ((c ^ b[i].to_int().reinterpret_as_uint()) & 0xffU).reinterpret_as_int()
+    c = crc_table[idx] ^ (c >> 8)
+  }
+  c ^ 0xffffffffU
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : UInt32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte(((v >> 16) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte(((v >> 8) & 0xffU).reinterpret_as_int().to_byte())
+  buf.write_byte((v & 0xffU).reinterpret_as_int().to_byte())
+}
+
+///|
+fn png_chunk(kind : Bytes, data : Bytes) -> Bytes {
+  let buf = Buffer(capacity=12 + data.length())
+  write_u32_be(buf, data.length().reinterpret_as_uint())
+  buf.write_bytesview(kind[:])
+  buf.write_bytesview(data[:])
+  let payload = Buffer(capacity=4 + data.length())
+  payload.write_bytesview(kind[:])
+  payload.write_bytesview(data[:])
+  write_u32_be(buf, crc32(payload.to_bytes()))
+  buf.to_bytes()
+}
+
+///|
+fn make_png(w : Int32, h : Int32, r : Int32, g : Int32, b : Int32) -> Bytes {
+  let ihdr = Buffer(capacity=13)
+  write_u32_be(ihdr, w.reinterpret_as_uint())
+  write_u32_be(ihdr, h.reinterpret_as_uint())
+  ihdr.write_byte(b'\x08')
+  ihdr.write_byte(b'\x02')
+  ihdr.write_byte(b'\x00')
+  ihdr.write_byte(b'\x00')
+  ihdr.write_byte(b'\x00')
+  let raw = Buffer(capacity=h * (1 + w * 3))
+  for _ in 0..<h {
+    raw.write_byte(b'\x00')
+    for _ in 0..<w {
+      raw.write_byte(r.to_byte())
+      raw.write_byte(g.to_byte())
+      raw.write_byte(b.to_byte())
+    }
+  }
+  let out = Buffer(capacity=128)
+  out.write_bytesview(b"\x89PNG\r\n\x1a\n"[:])
+  out.write_bytesview(png_chunk(b"IHDR", ihdr.to_bytes())[:])
+  out.write_bytesview(png_chunk(b"IDAT", @zlib.compress(raw.to_bytes()))[:])
+  out.write_bytesview(png_chunk(b"IEND", b"")[:])
+  out.to_bytes()
+}
+
+///|
+fn make_svg(color : String) -> String {
+  "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"><defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"\{color}\"/><stop offset=\"1\" stop-color=\"white\"/></linearGradient></defs><rect width=\"20\" height=\"20\" fill=\"url(#g)\"/></svg>"
+}
+
+///|
+fn make_theme(color : String) -> String {
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>name</key><string>Check</string>\n<key>settings</key><array>\n<dict><key>settings</key><dict>\n<key>background</key><string>#ffffff</string>\n<key>foreground</key><string>\{color}</string>\n</dict></dict>\n<dict><key>scope</key><string>keyword</string><key>settings</key><dict>\n<key>foreground</key><string>#aa0000</string></dict></dict>\n</array></dict></plist>\n"
+}
+
+///|
+fn make_bib(title : String) -> String {
+  "@article{knuth, author = {Donald Knuth}, title = {\{title}}, journal = {J}, year = {1984}}\n"
+}
+
+///|
+fn make_lib(label : String) -> String {
+  "#import \"deep/inner.typ\": factor\n#let data = json(\"data.json\")\n#let total = data.values.sum() * factor\n#let shout(body) = [*\{label}* #body]\n"
+}
+
+///|
+fn make_syntax(word : String) -> String {
+  "%YAML 1.2\n---\nname: Check\nfile_extensions: [chk]\nscope: source.chk\ncontexts:\n  main:\n    - match: '\\b\{word}\\b'\n      scope: keyword.control.chk\n"
+}
+
+///|
+const DATA_MAIN : String =
+  #|#set page(width: 12cm, height: auto, margin: 1cm)
+  #|#set raw(syntaxes: "check.sublime-syntax", theme: "theme.tmTheme")
+  #|#let rows = csv("table.csv")
+  #|#table(columns: 2, ..rows.flatten())
+  #|YAML: #yaml("config.yaml").name, TOML: #toml("config.toml").name,
+  #|XML: #xml("doc.xml").first().children.first().
+  #|#image("figure.pdf", width: 2cm)
+  #|#image("photo.jpg", width: 2cm)
+  #|```chk
+  #|foo bar
+  #|```
+  #|
+
+///|
+struct Project {
+  dir : String
+  pkg_dir : String
+  mut numbering : String
+  mut scale : String
+  mut extra : String
+  mut words : Int32
+}
+
+///|
+fn Project::path(self : Project, name : String) -> String {
+  self.dir + "/" + name
+}
+
+///|
+fn Project::render_main(self : Project) -> String {
+  "#import \"lib.typ\": shout, total\n#import \"@local/pkg:0.1.0\": greet\n#set page(width: 12cm, height: auto, margin: 1cm, numbering: \"i\")\n#set heading(numbering: \"\{self.numbering}\")\n#set raw(theme: \"theme.tmTheme\")\n= Title\n== Section\n#shout[imported] and #greet(\"package\").\nTotal: #total, note: #read(\"note.txt\").\n#let scale = \{self.scale}\n#let twice = x => x * scale\n#let apply(f) = f(3)\nClosure: #apply(twice), counter: #context counter(heading).display(\"A.1\").\n#include \"chapters/one.typ\"\n#image(\"figs/dot.png\", width: 1cm)\n#image(\"figs/shape.svg\", width: 1cm)\n```rust\nfn main() { let x = 1; }\n```\n\{self.extra}\nSee @knuth. #lorem(\{self.words})\n#outline()\n#bibliography(\"refs.bib\")\n"
+}
+
+///|
+async fn Project::new(dir : String) -> Project {
+  let pkg_dir = dir + "/packages/local/pkg/0.1.0"
+  let p : Project = {
+    dir,
+    pkg_dir,
+    numbering: "1.a",
+    scale: "2",
+    extra: "",
+    words: 12,
+  }
+  for sub in ["deep", "chapters", "figs", "packages/local/pkg/0.1.0", "cache"] {
+    @fs.mkdir(
+      dir + "/" + sub,
+      permission=0o755,
+      recursive=true,
+      allow_exist=true,
+    )
+  }
+  write_text(p.path("main.typ"), p.render_main())
+  write_text(p.path("lib.typ"), make_lib("Shout"))
+  write_text(p.path("deep/inner.typ"), "#let factor = 1\n")
+  write_text(p.path("data.json"), "{\"values\": [1, 2, 3]}\n")
+  write_text(p.path("note.txt"), "first")
+  write_text(
+    p.path("chapters/one.typ"),
+    "== Chapter one\nText of the chapter.\n",
+  )
+  write_bytes(p.path("figs/dot.png"), make_png(4, 4, 200, 30, 30))
+  write_text(p.path("figs/shape.svg"), make_svg("#3050c0"))
+  write_text(p.path("theme.tmTheme"), make_theme("#004488"))
+  write_text(p.path("refs.bib"), make_bib("The Book"))
+  write_text(
+    pkg_dir + "/typst.toml",
+    "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nentrypoint = \"lib.typ\"\n",
+  )
+  write_text(pkg_dir + "/lib.typ", "#let greet(who) = [Hello, #who]\n")
+  write_text(pkg_dir + "/other.typ", "#let greet(who) = [Bye, #who]\n")
+  p
+}
+
+///|
+fn Project::args(self : Project) -> Array[String] {
+  [
+    "--ignore-system-fonts",
+    "--package-path",
+    self.path("packages"),
+    "--package-cache-path",
+    self.path("cache"),
+  ]
+}
+
+///|
+async fn compile_fresh(
+  command : Array[String],
+  args : Array[String],
+  cwd : String,
+  source : String,
+  output : String,
+  global_args~ : Array[String] = [],
+) -> (Int32, String) {
+  let full : Array[String] = []
+  for i in 1..<command.length() {
+    full.push(command[i])
+  }
+  for g in global_args {
+    full.push(g)
+  }
+  full.push("compile")
+  full.push(source)
+  full.push(output)
+  for a in args {
+    full.push(a)
+  }
+  let devnull = @process.redirect_from_file("/dev/null")
+  let (code, _, stderr) = @process.collect_output(
+    command[0],
+    full,
+    cwd=cwd[:],
+    stdin=devnull,
+  )
+  (code, stderr.text())
+}
+
+///|
+fn basename(p : String) -> String {
+  let mut slash = -1
+  for i in 0..<p.length() {
+    if p[i].to_int() == '/'.to_int() {
+      slash = i
+    }
+  }
+  if slash < 0 {
+    p
+  } else {
+    p[slash + 1:].to_owned()
+  }
+}
+
+///|
+fn dirname(p : String) -> String {
+  let mut slash = -1
+  for i in 0..<p.length() {
+    if p[i].to_int() == '/'.to_int() {
+      slash = i
+    }
+  }
+  if slash < 0 {
+    ""
+  } else {
+    p[:slash].to_owned()
+  }
+}
+
+///|
+struct Runner {
+  name : String
+  command : Array[String]
+  keep : Bool
+  verbose : Bool
+  dir : String
+  group : @async.TaskGroup[Unit]
+  records : Array[(String, String, Bytes?)]
+  problems : Array[String]
+  mut session : WatchState?
+  mut fullscreen : Bool
+  mut fresh_args : Array[String]
+  mut global_args : Array[String]
+  mut output : String
+  mut source : String
+  mut first : Bool
+}
+
+///|
+async fn Runner::log(self : Runner, msg : String) -> Unit {
+  if self.verbose {
+    @stdio.stderr.write(msg + "\n")
+  }
+}
+
+///|
+async fn Runner::start(
+  self : Runner,
+  args : Array[String],
+  output : String,
+  fresh_args~ : Array[String]? = None,
+  fullscreen~ : Bool = false,
+  source~ : String = "main.typ",
+  global_args~ : Array[String] = [],
+) -> Unit {
+  self.fullscreen = fullscreen
+  self.output = output
+  self.source = source
+  self.fresh_args = match fresh_args {
+    Some(a) => a
+    None => args
+  }
+  self.global_args = global_args
+  self.first = true
+  let wargs : Array[String] = [source, output]
+  if !fullscreen {
+    wargs.push("--no-fullscreen")
+  }
+  for a in args {
+    wargs.push(a)
+  }
+  self.session = Some(
+    start_watch(self.group, self.command, wargs, self.dir, global_args~),
+  )
+}
+
+///|
+async fn Runner::compare_with_fresh(
+  self : Runner,
+  name : String,
+  status : String,
+  diagnostics : String,
+) -> Bytes? {
+  let fresh_dir = @fs.tmpdir(prefix="watch-fresh-")
+  let fresh = fresh_dir + "/" + basename(self.output)
+  let (code, stderr) = compile_fresh(
+    self.command,
+    self.fresh_args,
+    self.dir,
+    self.source,
+    fresh,
+    global_args=self.global_args,
+  )
+  let failed = status.has_prefix("compiled with errors")
+  let mut result : Bytes? = None
+  if (code != 0) != failed {
+    self.problems.push(
+      "\{name}: `\{status}`, but a fresh compilation exits with \{code}:\n\{stderr}",
+    )
+  } else {
+    let norm_err = normalize(stderr, self.dir)
+    let norm_diag = normalize(diagnostics, self.dir)
+    if norm_err != norm_diag {
+      self.problems.push(
+        "\{name}: the diagnostics differ from a fresh compilation's:\n\{diagnostics}\n--- fresh\n\{stderr}",
+      )
+    }
+    if !failed {
+      let produced = Buffer(capacity=4096)
+      let entries = @fs.readdir(fresh_dir, include_hidden=false, sort=true)
+      let out_parent = dirname(self.dir + "/" + self.output)
+      for entry in entries {
+        let expected = @fs.read_file(fresh_dir + "/" + entry).binary()
+        let watched_path = out_parent + "/" + entry
+        if !@fs.exists(watched_path) {
+          self.problems.push("\{name}: `\{entry}` was not written")
+          continue
+        }
+        let watched = @fs.read_file(watched_path).binary()
+        produced.write_bytesview(watched[:])
+        if watched != expected {
+          self.problems.push(
+            "\{name}: `\{entry}` differs from a fresh compilation (\{watched.length()} and \{expected.length()} bytes): stale state",
+          )
+          if self.keep {
+            write_bytes(watched_path + ".watched", watched)
+            write_bytes(watched_path + ".fresh", expected)
+          }
+        }
+      }
+      result = Some(produced.to_bytes())
+    }
+  }
+  @fs.rmdir(fresh_dir, recursive=true, allow_missing=true)
+  result
+}
+
+///|
+async fn Runner::step(
+  self : Runner,
+  name : String,
+  action~ : (async () -> Unit)? = None,
+  expect~ : String = "compiled successfully",
+  compare~ : Bool = true,
+  timeout_ms~ : Int64 = 120000L,
+) -> Unit {
+  let session = self.session.unwrap()
+  let start = if self.first { 0 } else { session.mark() }
+  self.first = false
+  self.log("[\{self.name}] \{name}")
+  match action {
+    Some(act) => act()
+    None => ()
+  }
+  if expect == "quiet" {
+    let ok = try {
+      session.expect_quiet(start)
+      true
+    } catch {
+      Fail(msg) => {
+        self.problems.push("\{name}: \{msg}")
+        self.records.push((name, "<failed>", None))
+        false
+      }
+      Skip(_) => false
+    }
+    if ok {
+      self.records.push((name, "", None))
+    }
+    return
+  }
+  let ok = try {
+    session.wait_compiled(start, timeout_ms~)
+    true
+  } catch {
+    Fail(msg) => {
+      self.problems.push("\{name}: \{msg}")
+      self.records.push((name, "<failed>", None))
+      false
+    }
+    Skip(_) => false
+  }
+  if !ok {
+    return
+  }
+  let cycle = last_cycle(session.text_since(start), self.fullscreen)
+  let sts = session.statuses(start)
+  let status = sts[sts.length() - 1]
+  self.log("[\{self.name}]   \{status}")
+  if !status.has_prefix(expect) {
+    self.problems.push("\{name}: expected `\{expect}`, got `\{status}`")
+  }
+  let produced = if compare {
+    self.compare_with_fresh(name, status, diagnostics_of(cycle))
+  } else {
+    None
+  }
+  self.records.push((name, normalize(cycle, self.dir), produced))
+}
+
+///|
+fn Runner::finish(self : Runner) -> Unit {
+  match self.session {
+    Some(s) => {
+      s.stop()
+      self.session = None
+    }
+    None => ()
+  }
+}
+
+///|
+async fn made_pdf(
+  cache : Map[String, Bytes],
+  port_cmd : Array[String],
+  text : String,
+) -> Bytes raise WatchErr {
+  match cache.get(text) {
+    Some(b) => return b
+    None => ()
+  }
+  let dir = @fs.tmpdir(prefix="watch-made-") catch {
+    e => raise Fail("could not create tmpdir: \{e}")
+  }
+  write_text(dir + "/doc.typ", text) catch {
+    e => {
+      @fs.rmdir(dir, recursive=true, allow_missing=true) catch {
+        _ => ()
+      }
+      raise Fail("could not write doc.typ: \{e}")
+    }
+  }
+  let (code, stderr) = compile_fresh(
+    port_cmd,
+    ["--ignore-system-fonts", "--creation-timestamp", "0"],
+    dir,
+    "doc.typ",
+    "doc.pdf",
+  ) catch {
+    e => {
+      @fs.rmdir(dir, recursive=true, allow_missing=true) catch {
+        _ => ()
+      }
+      raise Fail("compile_fresh failed: \{e}")
+    }
+  }
+  if code != 0 {
+    @fs.rmdir(dir, recursive=true, allow_missing=true) catch {
+      _ => ()
+    }
+    raise Fail("could not make a PDF:\n" + stderr)
+  }
+  let data = @fs.read_file(dir + "/doc.pdf").binary() catch {
+    e => {
+      @fs.rmdir(dir, recursive=true, allow_missing=true) catch {
+        _ => ()
+      }
+      raise Fail("could not read doc.pdf: \{e}")
+    }
+  }
+  @fs.rmdir(dir, recursive=true, allow_missing=true) catch {
+    _ => ()
+  }
+  cache[text] = data
+  data
+}
+
+///|
+async fn scenario_main(r : Runner) -> Unit {
+  let p = Project::new(r.dir)
+  r.start(p.args(), "out.svg")
+  r.step("initial compilation")
+  r.step(
+    "main file, written in place",
+    action=Some(async fn() {
+      p.words = 14
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "main file, replaced by a rename",
+    action=Some(async fn() {
+      p.words = 16
+      replace_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "main file, moved away and written anew",
+    action=Some(async fn() {
+      p.words = 18
+      move_away_and_write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "main file, once more in place",
+    action=Some(async fn() {
+      p.words = 20
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "imported file",
+    action=Some(async fn() {
+      replace_text(p.path("lib.typ"), make_lib("Louder"))
+    }),
+  )
+  r.step(
+    "file imported by an imported file",
+    action=Some(async fn() {
+      write_text(p.path("deep/inner.typ"), "#let factor = 10\n")
+    }),
+  )
+  r.step(
+    "data file read by an imported file (json)",
+    action=Some(async fn() {
+      write_text(p.path("data.json"), "{\"values\": [1, 2, 3, 100]}\n")
+    }),
+  )
+  r.step(
+    "data file (read)",
+    action=Some(async fn() {
+      move_away_and_write_text(p.path("note.txt"), "second")
+    }),
+  )
+  r.step(
+    "included file",
+    action=Some(async fn() {
+      write_text(p.path("chapters/one.typ"), "== Chapter 1\nOther text.\n")
+    }),
+  )
+  r.step(
+    "image (PNG)",
+    action=Some(async fn() {
+      replace_bytes(p.path("figs/dot.png"), make_png(4, 4, 30, 160, 60))
+    }),
+  )
+  r.step(
+    "image (SVG)",
+    action=Some(async fn() {
+      write_text(p.path("figs/shape.svg"), make_svg("#c05030"))
+    }),
+  )
+  r.step(
+    "syntax theme",
+    action=Some(async fn() {
+      write_text(p.path("theme.tmTheme"), make_theme("#226600"))
+    }),
+  )
+  r.step(
+    "bibliography",
+    action=Some(async fn() {
+      write_text(p.path("refs.bib"), make_bib("Another Book"))
+    }),
+  )
+  r.step(
+    "file of a local package",
+    action=Some(async fn() {
+      write_text(p.pkg_dir + "/lib.typ", "#let greet(who) = [Hi, #who]\n")
+    }),
+  )
+  r.step(
+    "manifest of a local package (another entrypoint)",
+    action=Some(async fn() {
+      replace_text(
+        p.pkg_dir + "/typst.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nentrypoint = \"other.typ\"\n",
+      )
+    }),
+  )
+  r.step(
+    "numbering pattern",
+    action=Some(async fn() {
+      p.numbering = "I.1"
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "what a closure captures",
+    action=Some(async fn() {
+      p.scale = "5"
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "a warning",
+    action=Some(async fn() {
+      p.extra = "#text(font: \"No Such Font\")[warned]"
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+    expect="compiled with warnings",
+  )
+  r.step(
+    "the same warning again",
+    action=Some(async fn() {
+      p.words = 21
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+    expect="compiled with warnings",
+  )
+  r.step(
+    "an error",
+    action=Some(async fn() {
+      p.extra = "#(1 +"
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+    expect="compiled with errors",
+  )
+  r.step(
+    "an error in an imported file",
+    action=Some(async fn() {
+      p.extra = ""
+      write_text(p.path("main.typ"), p.render_main())
+      write_text(p.path("deep/inner.typ"), "#let factor = \n")
+    }),
+    expect="compiled with errors",
+  )
+  r.step(
+    "fixed",
+    action=Some(async fn() {
+      write_text(p.path("deep/inner.typ"), "#let factor = 3\n")
+    }),
+    expect="compiled successfully",
+  )
+  r.step(
+    "a new dependency",
+    action=Some(async fn() {
+      write_text(p.path("chapters/two.typ"), "== Chapter two\nNew.\n")
+      p.extra = "#include \"chapters/two.typ\""
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "the new dependency changes",
+    action=Some(async fn() {
+      write_text(p.path("chapters/two.typ"), "== Chapter two\nNewer.\n")
+    }),
+  )
+  r.step(
+    "a dependency is dropped",
+    action=Some(async fn() {
+      p.extra = ""
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+  r.step(
+    "the dropped dependency changes",
+    action=Some(async fn() {
+      write_text(p.path("chapters/two.typ"), "== Unused\n")
+    }),
+    expect="quiet",
+  )
+  r.step(
+    "a file that never was a dependency changes",
+    action=Some(async fn() { write_text(p.path("unrelated.txt"), "x") }),
+    expect="quiet",
+  )
+  r.step(
+    "a dependency is removed",
+    action=Some(async fn() { @fs.remove(p.path("note.txt")) }),
+    expect="compiled with errors",
+  )
+  r.step(
+    "and created again",
+    action=Some(async fn() { write_text(p.path("note.txt"), "third") }),
+  )
+  r.step(
+    "and changed",
+    action=Some(async fn() { write_text(p.path("note.txt"), "fourth") }),
+  )
+  r.step(
+    "a directory is removed and created again",
+    action=Some(async fn() {
+      @fs.rmdir(p.path("figs"), recursive=true, allow_missing=true)
+      @fs.mkdir(
+        p.path("figs"),
+        permission=0o755,
+        recursive=true,
+        allow_exist=true,
+      )
+      write_bytes(p.path("figs/dot.png"), make_png(4, 4, 10, 10, 200))
+      write_text(p.path("figs/shape.svg"), make_svg("#101010"))
+    }),
+  )
+  r.step(
+    "a file in the new directory changes",
+    action=Some(async fn() {
+      write_text(p.path("figs/shape.svg"), make_svg("#909090"))
+    }),
+  )
+  r.step(
+    "another file in the new directory changes",
+    action=Some(async fn() {
+      write_bytes(p.path("figs/dot.png"), make_png(4, 4, 250, 250, 0))
+    }),
+  )
+  r.step(
+    "the main file, at the end",
+    action=Some(async fn() {
+      p.words = 30
+      write_text(p.path("main.typ"), p.render_main())
+    }),
+  )
+}
+
+///|
+async fn scenario_data(
+  r : Runner,
+  root : String,
+  port_cmd : Array[String],
+  pdf_cache : Map[String, Bytes],
+) -> Unit raise WatchErr {
+  let p = fn(n : String) { r.dir + "/" + n }
+  let pdf1 = made_pdf(
+    pdf_cache, port_cmd, "#set page(width: 3cm, height: 2cm, fill: aqua)\nOne\n",
+  )
+  let pdf2 = made_pdf(
+    pdf_cache, port_cmd, "#set page(width: 3cm, height: 2cm, fill: yellow)\nTwo\n",
+  )
+  let photo = @fs.read_file(root + "/bench/glacier.jpg").binary() catch {
+    e => raise Fail("could not read bench/glacier.jpg: \{e}")
+  }
+  let cut_photo = {
+    let buf = Buffer(capacity=photo.length() * 2 / 3 + 2)
+    buf.write_bytesview(photo[:photo.length() * 2 / 3])
+    buf.write_bytesview(b"\xff\xd9"[:])
+    buf.to_bytes()
+  }
+  try {
+    write_text(p("main.typ"), DATA_MAIN)
+    write_text(p("check.sublime-syntax"), make_syntax("foo"))
+    write_text(p("theme.tmTheme"), make_theme("#004488"))
+    write_text(p("table.csv"), "a,b\n1,2\n")
+    write_text(p("config.yaml"), "name: first\n")
+    write_text(p("config.toml"), "name = \"first\"\n")
+    write_text(p("doc.xml"), "<doc>first</doc>\n")
+    write_bytes(p("figure.pdf"), pdf1)
+    write_bytes(p("photo.jpg"), photo)
+    r.start(["--ignore-system-fonts"], "out.svg")
+    r.step("initial compilation")
+    r.step(
+      "csv",
+      action=Some(async fn() { write_text(p("table.csv"), "a,b\n1,2\n3,4\n") }),
+    )
+    r.step(
+      "yaml",
+      action=Some(async fn() {
+        replace_text(p("config.yaml"), "name: second\n")
+      }),
+    )
+    r.step(
+      "toml",
+      action=Some(async fn() {
+        move_away_and_write_text(p("config.toml"), "name = \"second\"\n")
+      }),
+    )
+    r.step(
+      "xml",
+      action=Some(async fn() { write_text(p("doc.xml"), "<doc>second</doc>\n") }),
+    )
+    r.step(
+      "image (PDF)",
+      action=Some(async fn() { replace_bytes(p("figure.pdf"), pdf2) }),
+    )
+    r.step(
+      "image (JPEG)",
+      action=Some(async fn() { write_bytes(p("photo.jpg"), cut_photo) }),
+    )
+    r.step(
+      "syntax definition",
+      action=Some(async fn() {
+        write_text(p("check.sublime-syntax"), make_syntax("bar"))
+      }),
+    )
+    r.step(
+      "the main file",
+      action=Some(async fn() { write_text(p("main.typ"), DATA_MAIN + "End.\n") }),
+    )
+  } catch {
+    e => raise Fail("scenario_data error: \{e}")
+  }
+}
+
+///|
+async fn scenario_links(r : Runner) -> Unit raise WatchErr {
+  for part in r.command {
+    if part.has_suffix(".wasm") {
+      raise Skip("the wasm build cannot tell a symbolic link")
+    }
+  }
+  let p = fn(n : String) { r.dir + "/" + n }
+  try {
+    @fs.mkdir(p("store"), permission=0o755, recursive=true, allow_exist=true)
+    write_text(p("store/data.txt"), "one")
+    write_text(p("store/other.txt"), "other")
+    @fs.symlink(target="store/data.txt", p("data.txt"), force_symlink=true)
+    write_text(p("main.typ"), "#read(\"data.txt\")\n")
+    r.start(["--ignore-system-fonts"], "out.svg")
+    r.step("initial compilation")
+    r.step(
+      "the link's file, written in place",
+      action=Some(async fn() { write_text(p("store/data.txt"), "two") }),
+    )
+    r.step(
+      "the link's file, replaced by a rename",
+      action=Some(async fn() { replace_text(p("store/data.txt"), "three") }),
+    )
+    r.step(
+      "and written in place again",
+      action=Some(async fn() { write_text(p("store/data.txt"), "four") }),
+    )
+    r.step(
+      "the main file",
+      action=Some(async fn() {
+        write_text(p("main.typ"), "#read(\"data.txt\")!\n")
+      }),
+    )
+    r.step(
+      "the link's file, once more",
+      action=Some(async fn() { write_text(p("store/data.txt"), "five") }),
+    )
+  } catch {
+    e => raise Fail("scenario_links error: \{e}")
+  }
+}
+
+///|
+async fn scenario_linked(r : Runner) -> Unit {
+  let p = fn(n : String) { r.dir + "/" + n }
+  let mk_linked = fn(w : Int32) {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\{w}\" height=\"20\"><image href=\"photo.png\" width=\"20\" height=\"20\"/></svg>"
+  }
+  write_text(p("art.svg"), mk_linked(20))
+  write_bytes(p("photo.png"), make_png(4, 4, 200, 30, 30))
+  write_text(
+    p("main.typ"),
+    "#set page(width: 4cm, height: 3cm)\n#image(\"art.svg\", width: 1cm)\n#pagebreak()\n#box(width: 1cm, height: 1cm, fill: tiling(size: (5mm, 5mm), image(\"art.svg\", width: 5mm)))\n",
+  )
+  let is_port = r.name == "port"
+  r.start(["--ignore-system-fonts"], "page-{p}.png")
+  r.step("initial compilation", compare=is_port)
+  r.step(
+    "the linked image",
+    action=Some(async fn() {
+      replace_bytes(p("photo.png"), make_png(4, 4, 30, 30, 200))
+    }),
+    compare=is_port,
+  )
+  r.step(
+    "the linked image, written in place",
+    action=Some(async fn() {
+      write_bytes(p("photo.png"), make_png(4, 4, 30, 200, 30))
+    }),
+    compare=is_port,
+  )
+  r.step(
+    "the first image again",
+    action=Some(async fn() {
+      replace_bytes(p("photo.png"), make_png(4, 4, 200, 30, 30))
+    }),
+    compare=is_port,
+  )
+  r.step(
+    "the SVG",
+    action=Some(async fn() { write_text(p("art.svg"), mk_linked(30)) }),
+    compare=is_port,
+  )
+}
+
+///|
+async fn scenario_fullscreen(r : Runner) -> Unit {
+  let main_p = r.dir + "/main.typ"
+  write_text(main_p, "= Fullscreen\nText.\n")
+  r.start(["--ignore-system-fonts"], "out.svg", fullscreen=true, global_args=[
+    "--color", "always",
+  ])
+  r.step("initial compilation")
+  r.step(
+    "a warning",
+    action=Some(async fn() {
+      write_text(main_p, "= Fullscreen\n#text(font: \"No Such Font\")[x]\n")
+    }),
+    expect="compiled with warnings",
+  )
+  r.step(
+    "an error",
+    action=Some(async fn() { write_text(main_p, "= Fullscreen\n#(\n") }),
+    expect="compiled with errors",
+  )
+  r.step(
+    "fixed",
+    action=Some(async fn() { write_text(main_p, "= Fullscreen\nDone.\n") }),
+    expect="compiled successfully",
+  )
+}
+
+///|
+async fn scenario_missing(r : Runner) -> Unit {
+  @fs.mkdir(
+    r.dir + "/project",
+    permission=0o755,
+    recursive=true,
+    allow_exist=true,
+  )
+  r.start(["--ignore-system-fonts"], "out.svg", source="project/main.typ")
+  r.step("no input file", expect="compiled with errors")
+  r.step(
+    "the input file appears",
+    action=Some(async fn() {
+      write_text(r.dir + "/project/main.typ", "Now it is there.\n")
+    }),
+    expect="compiled successfully",
+  )
+  r.step(
+    "and changes",
+    action=Some(async fn() {
+      write_text(r.dir + "/project/main.typ", "And changed.\n")
+    }),
+  )
+}
+
+///|
+async fn scenario_pages(r : Runner) -> Unit {
+  let main_p = r.dir + "/main.typ"
+  let mk = fn(s : String) {
+    "#set page(width: 4cm, height: 3cm)\nOne\n#pagebreak()\nTwo \{s}\n#pagebreak()\nThree\n"
+  }
+  write_text(main_p, mk("a"))
+  r.start(["--ignore-system-fonts"], "page-{p}.svg")
+  r.step("initial compilation")
+  let times : Map[Int32, (Int64, Int32)] = Map([])
+  r.step(
+    "the second page changes",
+    action=Some(async fn() {
+      for i in [1, 2, 3] {
+        times[i] = @fs.mtime("\{r.dir}/page-\{i}.svg")
+      }
+      @async.sleep(50)
+      replace_text(main_p, mk("b"))
+    }),
+  )
+  for i in [1, 2, 3] {
+    let cur = @fs.mtime("\{r.dir}/page-\{i}.svg")
+    let rewritten = cur != times[i]
+    if rewritten != (i == 2) && (i == 2 || r.name == "port") {
+      let what = if rewritten { "rewritten" } else { "not rewritten" }
+      r.problems.push("pages: page \{i} was \{what}")
+    }
+  }
+  r.step(
+    "an unchanged page whose file is gone is written again",
+    action=Some(async fn() {
+      @fs.remove(r.dir + "/page-3.svg")
+      replace_text(main_p, mk("c"))
+    }),
+  )
+}
+
+///|
+async fn scenario_stdin(r : Runner) -> Unit {
+  r.start(["--ignore-system-fonts"], "out.svg", source="-")
+  r.step("initial compilation", compare=false)
+}
+
+///|
+async fn scenario_html(r : Runner) -> Unit {
+  let main_p = r.dir + "/main.typ"
+  write_text(main_p, "= HTML\nText.\n")
+  r.start(
+    ["--ignore-system-fonts", "--features", "html", "--no-serve"],
+    "out.html",
+    fresh_args=Some(["--ignore-system-fonts", "--features", "html"]),
+  )
+  r.step("initial compilation", expect="compiled with warnings")
+  r.step(
+    "a change",
+    action=Some(async fn() { write_text(main_p, "= HTML\nOther text.\n") }),
+    expect="compiled with warnings",
+  )
+}
+
+///|
+fn parse_hex_bytes(hex : String) -> Bytes {
+  let n = hex.length() / 2
+  Bytes::makei(n, fn(i) {
+    let pair = hex[i * 2:i * 2 + 2].to_owned()
+    let v = @string.parse_int(pair, radix=16) catch { _ => 0 }
+    v.to_byte()
+  })
+}
+
+///|
+async fn scenario_pinned(
+  r : Runner,
+  pinned_dir : String,
+  name : String,
+) -> Unit {
+  let fixture_path = "\{pinned_dir}/\{name}.json"
+  let text = @fs.read_file(fixture_path).text()
+  let parsed = @json.parse(text) catch {
+    e => {
+      r.problems.push("failed to parse \{fixture_path}: \{e}")
+      return
+    }
+  }
+  let steps : Array[Map[String, Json]] = []
+  match parsed {
+    Object(m) =>
+      match m.get("steps") {
+        Some(Array(xs)) =>
+          for x in xs {
+            match x {
+              Object(o) => steps.push(o)
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+    _ => ()
+  }
+  let write_step_files = async fn(step : Map[String, Json]) {
+    match step.get("files") {
+      Some(Object(fm)) =>
+        for path, val in fm {
+          match val {
+            String(s) => write_text(r.dir + "/" + path, s)
+            _ => ()
+          }
+        }
+      _ => ()
+    }
+    match step.get("binary") {
+      Some(Object(bm)) =>
+        for path, val in bm {
+          match val {
+            String(h) => write_bytes(r.dir + "/" + path, parse_hex_bytes(h))
+            _ => ()
+          }
+        }
+      _ => ()
+    }
+  }
+  write_step_files(steps[0])
+  r.start(["--ignore-system-fonts"], "out.svg")
+  for i in 0..<steps.length() {
+    let step = steps[i]
+    let edit_note = match step.get("edit") {
+      Some(String(s)) => s
+      _ => ""
+    }
+    if i == 0 {
+      r.step("initial compilation", compare=false)
+    } else {
+      @async.sleep(300)
+      r.step(
+        edit_note,
+        action=Some(async fn() { write_step_files(step) }),
+        compare=false,
+      )
+    }
+    let produced = @fs.read_file(r.dir + "/out.svg").text()
+    let fresh = match step.get("fresh") {
+      Some(String(s)) => s
+      _ => ""
+    }
+    let watch_opt = match step.get("watch") {
+      Some(String(s)) => Some(s)
+      _ => None
+    }
+    let want = match watch_opt {
+      Some(w) => w
+      None => fresh
+    }
+    if produced != want {
+      let what = match watch_opt {
+        Some(_) => "upstream's watch"
+        None => "a fresh compilation"
+      }
+      r.problems.push(
+        "step \{i} (\{edit_note}): the page is not what \{what} gives (\{fixture_path})",
+      )
+    }
+    let last_idx = r.records.length() - 1
+    let (lbl, printed, _) = r.records[last_idx]
+    r.records[last_idx] = (lbl, printed, Some(@utf8.encode(produced[:])))
+  }
+}
+
+///|
+async fn run_scenario(
+  root : String,
+  pinned_dir : String,
+  port_cmd : Array[String],
+  pdf_cache : Map[String, Bytes],
+  name : String,
+  binaries : Array[(String, Array[String])],
+  keep : Bool,
+  verbose : Bool,
+) -> (Int32?, Array[String]) {
+  let problems : Array[String] = []
+  let runners : Array[(String, String, Array[(String, String, Bytes?)])] = []
+  let mut skipped_msg : String? = None
+  for pair in binaries {
+    let (label, cmd) = pair
+    let raw_dir = @fs.tmpdir(prefix="watch-\{name}-\{label}-")
+    let dir = @fs.realpath(raw_dir) catch { _ => raw_dir }
+    let r_probs : Array[String] = []
+    let r_recs : Array[(String, String, Bytes?)] = []
+    @async.with_task_group(async fn(group) {
+      let runner : Runner = {
+        name: label,
+        command: cmd,
+        keep,
+        verbose,
+        dir,
+        group,
+        records: r_recs,
+        problems: r_probs,
+        session: None,
+        fullscreen: false,
+        fresh_args: [],
+        global_args: [],
+        output: "",
+        source: "main.typ",
+        first: true,
+      }
+      let run_res : Result[Unit, WatchErr] = try {
+        if name == "main" {
+          scenario_main(runner) catch {
+            e => raise Fail("scenario_main: \{e}")
+          }
+        } else if name == "data" {
+          scenario_data(runner, root, port_cmd, pdf_cache)
+        } else if name == "links" {
+          scenario_links(runner)
+        } else if name == "linked" {
+          scenario_linked(runner) catch {
+            e => raise Fail("scenario_linked: \{e}")
+          }
+        } else if name == "fullscreen" {
+          scenario_fullscreen(runner) catch {
+            e => raise Fail("scenario_fullscreen: \{e}")
+          }
+        } else if name == "missing" {
+          scenario_missing(runner) catch {
+            e => raise Fail("scenario_missing: \{e}")
+          }
+        } else if name == "pages" {
+          scenario_pages(runner) catch {
+            e => raise Fail("scenario_pages: \{e}")
+          }
+        } else if name == "stdin" {
+          scenario_stdin(runner) catch {
+            e => raise Fail("scenario_stdin: \{e}")
+          }
+        } else if name == "html" {
+          scenario_html(runner) catch {
+            e => raise Fail("scenario_html: \{e}")
+          }
+        } else if name.has_prefix("pinned-") {
+          scenario_pinned(runner, pinned_dir, name[7:].to_owned()) catch {
+            e => raise Fail("scenario_pinned: \{e}")
+          }
+        }
+        Ok(())
+      } catch {
+        e => Err(e)
+      }
+      runner.finish()
+      match run_res {
+        Err(Skip(msg)) => skipped_msg = Some(msg)
+        Err(Fail(msg)) => r_probs.push(msg)
+        Ok(_) => ()
+      }
+    })
+    match skipped_msg {
+      Some(msg) => {
+        @fs.rmdir(dir, recursive=true, allow_missing=true)
+        return (None, [msg])
+      }
+      None => ()
+    }
+    for pr in r_probs {
+      problems.push("[\{name}, \{label}] \{pr}")
+    }
+    runners.push((label, dir, r_recs))
+  }
+  if runners.length() == 2 {
+    let port_recs = runners[0].2
+    let up_recs = runners[1].2
+    let mut same_steps = port_recs.length() == up_recs.length()
+    if same_steps {
+      for i in 0..<port_recs.length() {
+        if port_recs[i].0 != up_recs[i].0 {
+          same_steps = false
+          break
+        }
+      }
+    }
+    if same_steps {
+      for i in 0..<port_recs.length() {
+        let (step, printed, produced) = port_recs[i]
+        let (_, expected, reference) = up_recs[i]
+        if printed != expected {
+          problems.push(
+            "[\{name}] \{step}: printed\n\{printed}\n--- upstream printed\n\{expected}",
+          )
+        }
+        match (produced, reference) {
+          (Some(a), Some(b)) if a != b =>
+            problems.push(
+              "[\{name}] \{step}: the output differs from upstream's",
+            )
+          _ => ()
+        }
+      }
+    } else {
+      problems.push("[\{name}] the runs took different steps")
+    }
+  }
+  for r in runners {
+    if keep || !problems.is_empty() {
+      println("  kept " + r.1)
+    } else {
+      @fs.rmdir(r.1, recursive=true, allow_missing=true)
+    }
+  }
+  let steps = if runners.is_empty() { 0 } else { runners[0].2.length() }
+  (Some(steps), problems)
+}
+
+///|
+fn parse_seconds(status : String) -> Double raise WatchErr {
+  let mm = re_minutes.execute(status[:])
+  if mm.matched() {
+    let mins = @string.parse_int(mm.get(1).unwrap().to_owned()) catch { _ => 0 }
+    let secs = @string.parse_double(mm.get(2).unwrap().to_owned()) catch {
+      _ => 0.0
+    }
+    return mins.to_double() * 60.0 + secs
+  }
+  let md = re_duration.execute(status[:])
+  if !md.matched() {
+    raise Fail("no duration in `\{status}`")
+  }
+  let v = @string.parse_double(md.get(1).unwrap().to_owned()) catch { _ => 0.0 }
+  let unit = md.get(2).unwrap().to_owned()
+  let mult = match unit {
+    "ns" => 1.0e-9
+    "µs" => 1.0e-6
+    "ms" => 1.0e-3
+    _ => 1.0
+  }
+  v * mult
+}
+
+///|
+fn replace_first(
+  text : String,
+  old : String,
+  repl : String,
+) -> String raise WatchErr {
+  let n = text.length()
+  let m = old.length()
+  for i in 0..<=(n - m) {
+    if text[i:i + m].to_owned() == old {
+      return text[:i].to_owned() + repl + text[i + m:].to_owned()
+    }
+  }
+  raise Fail("`\{old}` is not in the file")
+}
+
+///|
+fn repeat_x(n : Int32) -> String {
+  let buf = StringBuilder()
+  for _ in 0..<n {
+    buf.write_char('x')
+  }
+  buf.to_string()
+}
+
+///|
+fn pad4(n : Int32) -> String {
+  let s = n.to_string()
+  let buf = StringBuilder()
+  for _ in 0..<(4 - s.length()) {
+    buf.write_char('0')
+  }
+  buf.write_string(s)
+  buf.to_string()
+}
+
+///|
+enum EditFn {
+  End
+  EndSteady
+  Comment
+  Loop
+  Replace(String, String) // old, template with %d
+}
+
+///|
+fn apply_edit(ef : EditFn, text : String, n : Int32) -> String raise WatchErr {
+  match ef {
+    End => text + repeat_x(n) + "\n"
+    EndSteady => text + "x\{pad4(n)}\n"
+    Comment => text + "// " + repeat_x(n) + "\n"
+    Loop =>
+      if n > 9 {
+        replace_first(text, "== Section", "== Section \{pad4(n)}")
+      } else {
+        replace_first(text, "== Section", "== Section" + repeat_x(n))
+      }
+    Replace(old, tmpl) =>
+      replace_first(text, old, tmpl.replace_all(old="%d", new=n.to_string()))
+  }
+}
+
+///|
+struct BenchDoc {
+  name : String
+  source : String // "" means deck
+  main : String
+  middle : EditFn
+  imported : (String, EditFn)?
+  packages : Bool
+  everything : (String, EditFn)?
+}
+
+///|
+fn bench_documents(root : String) -> Array[BenchDoc] {
+  let docs = root + "/tests/recompile/docs"
+  let pkgs = root + "/tests/packages/docs"
+  let paragraphs = Replace("size: 10.5pt)", "size: 10.5%dpt)")
+  [
+    {
+      name: "long",
+      source: root + "/bench/long.typ",
+      main: "long.typ",
+      middle: Loop,
+      imported: None,
+      packages: false,
+      everything: Some(("long.typ", paragraphs)),
+    },
+    {
+      name: "longer",
+      source: root + "/bench/longer.typ",
+      main: "longer.typ",
+      middle: Loop,
+      imported: None,
+      packages: false,
+      everything: Some(("longer.typ", paragraphs)),
+    },
+    {
+      name: "showcase",
+      source: root + "/bench/showcase.typ",
+      main: "showcase.typ",
+      middle: Replace("Maxwell's law,", "Maxwell's law %d,"),
+      imported: Some(
+        (
+          "works.bib",
+          Replace("title={At-scale impact", "title={At-scale%d impact"),
+        ),
+      ),
+      packages: false,
+      everything: None,
+    },
+    {
+      name: "touying",
+      source: pkgs + "/touying/theme-metropolis.typ",
+      main: "theme-metropolis.typ",
+      middle: Replace("Only on the second.", "Only on the second %d."),
+      imported: Some(
+        (
+          "packages/preview/touying/0.8.0/themes/metropolis.typ",
+          Replace("set text(size: 0.8em)", "set text(size: 0.8%dem)"),
+        ),
+      ),
+      packages: true,
+      everything: None,
+    },
+    {
+      name: "handbook",
+      source: pkgs + "/ilm/bakers-handbook.typ",
+      main: "bakers-handbook.typ",
+      middle: Replace(
+        "Every ingredient is expressed", "Every ingredient %d is expressed",
+      ),
+      imported: Some(
+        (
+          "packages/preview/ilm/2.1.1/lib.typ",
+          Replace("text(size: 0.68em", "text(size: 0.68%dem"),
+        ),
+      ),
+      packages: true,
+      everything: None,
+    },
+    {
+      name: "book",
+      source: docs + "/book",
+      main: "main.typ",
+      middle: Replace("#outline()", "#outline()\n\nMiddle %d."),
+      imported: Some(
+        ("lib/shared.typ", Replace("block(inset: 4pt", "block(inset: 4.%dpt")),
+      ),
+      packages: false,
+      everything: None,
+    },
+    {
+      name: "chain",
+      source: docs + "/chain",
+      main: "main.typ",
+      middle: Replace("The diamond says", "The diamond %d says"),
+      imported: Some(
+        ("d.typ", Replace("This is `d`, with", "This is `d` %d, with")),
+      ),
+      packages: false,
+      everything: None,
+    },
+    {
+      name: "notes",
+      source: docs + "/notes",
+      main: "main.typ",
+      middle: Replace("As counted in @counting", "As counted %d in @counting"),
+      imported: Some(("style.typ", Replace("inset: 3pt,", "inset: 3.%dpt,"))),
+      packages: false,
+      everything: None,
+    },
+    {
+      name: "linked",
+      source: docs + "/linked",
+      main: "main.typ",
+      middle: Replace("= A tiling of it, handed", "= A tiling of it %d, handed"),
+      imported: None,
+      packages: false,
+      everything: None,
+    },
+    {
+      name: "deck",
+      source: "",
+      main: "deck.typ",
+      middle: Replace("step 7 of 14.", "step 7 of 14, %d."),
+      imported: None,
+      packages: false,
+      everything: Some(
+        ("deck.typ", Replace("#text(size: 24pt,", "#text(size: 24.%dpt,")),
+      ),
+    },
+  ]
+}
+
+///|
+async fn copy_tree(src : String, dst : String) -> Unit {
+  @fs.mkdir(dst, permission=0o755, recursive=true, allow_exist=true)
+  let entries = @fs.readdir(src, include_hidden=true, sort=true)
+  for e in entries {
+    let sp = src + "/" + e
+    let dp = dst + "/" + e
+    let k = @fs.kind(sp, follow_symlink=true)
+    if k is Directory {
+      copy_tree(sp, dp)
+    } else if k is Regular {
+      write_bytes(dp, @fs.read_file(sp).binary())
+    }
+  }
+}
+
+///|
+async fn prepare_bench_doc(
+  root : String,
+  doc : BenchDoc,
+  directory : String,
+  deck_cache : Ref[String?],
+) -> Array[String] raise WatchErr {
+  let args : Array[String] = ["--no-fullscreen", "--ignore-system-fonts"]
+  try {
+    if doc.source.is_empty() {
+      let deck_dir = match deck_cache.val {
+        Some(d) => d
+        None => {
+          let d = @fs.tmpdir(prefix="watch-bench-deck-")
+          let (code, _, serr) = @process.collect_output(
+            "moonx",
+            [root + "/bench/mkdeck.mbtx", d],
+            cwd=root[:],
+          )
+          if code != 0 {
+            raise Fail("mkdeck failed: " + serr.text())
+          }
+          deck_cache.val = Some(d)
+          d
+        }
+      }
+      copy_tree(deck_dir, directory)
+    } else {
+      let k = @fs.kind(doc.source, follow_symlink=true)
+      if k is Directory {
+        copy_tree(doc.source, directory)
+      } else {
+        let parent = dirname(doc.source)
+        let entries = @fs.readdir(parent, include_hidden=false, sort=true)
+        for entry in entries {
+          let p = parent + "/" + entry
+          let ek = @fs.kind(p, follow_symlink=true) catch { _ => continue }
+          if ek is Regular && (!entry.has_suffix(".typ") || p == doc.source) {
+            write_bytes(directory + "/" + entry, @fs.read_file(p).binary())
+          }
+        }
+      }
+    }
+    if doc.packages {
+      let pkg_src = root + "/.repos/typst-packages/preview"
+      if !@fs.exists(pkg_src) {
+        raise Skip("\{pkg_src} is missing (scripts/packages.sh)")
+      }
+      copy_tree(pkg_src, directory + "/packages/preview")
+      args.push("--package-path")
+      args.push("packages")
+      args.push("--package-cache-path")
+      args.push("packages")
+    }
+  } catch {
+    WatchErr::Skip(m) => raise Skip(m)
+    WatchErr::Fail(m) => raise Fail(m)
+    e => raise Fail("prepare_bench_doc: \{e}")
+  }
+  args
+}
+
+///|
+async fn rss_kb(pid : Int32) -> Int32 {
+  let (_, out) = @process.collect_stdout("ps", [
+    "-o",
+    "rss=",
+    "-p",
+    pid.to_string(),
+  ]) catch {
+    _ => return 0
+  }
+  @string.parse_int(out.text().trim().to_owned()) catch {
+    _ => 0
+  }
+}
+
+///|
+fn fmt1(x : Double) -> String {
+  let tenths = (x * 10.0 + 0.5).to_int64()
+  "\{tenths / 10L}.\{tenths % 10L}"
+}
+
+///|
+fn fmt_ms_stats(values : Array[Double]) -> String {
+  if values.is_empty() {
+    return "–"
+  }
+  let s = values.copy()
+  s.sort()
+  let n = s.length()
+  let med = if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
+  "\{fmt1(med * 1000.0)} (\{fmt1(s[0] * 1000.0)}–\{fmt1(s[n - 1] * 1000.0)})"
+}
+
+///|
+async fn run_bench(
+  root : String,
+  binaries : Array[(String, Array[String])],
+  edits : Int32,
+  extra : Array[String],
+  sessions : Int32,
+  only : Array[String],
+  raw_path : String?,
+) -> Unit {
+  let deck_cache : Ref[String?] = Ref(None)
+  let docs = bench_documents(root).filter(fn(d) {
+    only.is_empty() || only.contains(d.name)
+  })
+  let kinds = ["end", "middle", "imported", "comment"]
+  let results : Map[String, (Array[Double], Map[String, Array[Double]])] = Map([])
+  for doc in docs {
+    for round_idx in 0..<sessions {
+      let mut skipped_doc = false
+      for pair in binaries {
+        let (label, cmd) = pair
+        let own = if label == "upstream" { extra } else { [] }
+        let raw_dir = @fs.tmpdir(prefix="watch-bench-")
+        let dir = @fs.realpath(raw_dir) catch { _ => raw_dir }
+        let mut res_first = 0.0
+        let res_follow : Map[String, Array[Double]] = Map([])
+        let run_res : Result[Unit, WatchErr] = try {
+          let args = prepare_bench_doc(root, doc, dir, deck_cache)
+          let wargs : Array[String] = [doc.main, "out.pdf"]
+          for a in args {
+            wargs.push(a)
+          }
+          for a in own {
+            wargs.push(a)
+          }
+          let mut err : WatchErr? = None
+          @async.with_task_group(async fn(group) {
+            let st = start_watch(group, cmd, wargs, dir)
+            let r : Result[Unit, WatchErr] = try {
+              st.wait_compiled(0, timeout_ms=600000L, quiet_ms=300L)
+              let sts0 = st.statuses(0)
+              let s0 = sts0[sts0.length() - 1]
+              if s0.contains("with errors") {
+                raise Fail("\{doc.name}: " + st.text_since(0))
+              }
+              res_first = parse_seconds(s0)
+              for kind in kinds {
+                let edit_pair : (String, EditFn)? = match kind {
+                  "end" => Some((doc.main, End))
+                  "middle" => Some((doc.main, doc.middle))
+                  "imported" => doc.imported
+                  _ => Some((doc.main, Comment))
+                }
+                let (ename, efn) = match edit_pair {
+                  Some(x) => x
+                  None => continue
+                }
+                let epath = dir + "/" + ename
+                let orig = @fs.read_file(epath).text() catch {
+                  e => raise Fail("read \{epath}: \{e}")
+                }
+                let times : Array[Double] = []
+                for i in 0..<edits {
+                  let mark = st.mark()
+                  let next_text = apply_edit(efn, orig, i + 1)
+                  write_text(epath, next_text) catch {
+                    e => raise Fail("write \{epath}: \{e}")
+                  }
+                  st.wait_compiled(mark, timeout_ms=600000L, quiet_ms=300L)
+                  let stsk = st.statuses(mark)
+                  let sk = stsk[stsk.length() - 1]
+                  if sk.contains("with errors") {
+                    raise Fail("\{doc.name}, \{kind}: " + st.text_since(mark))
+                  }
+                  times.push(parse_seconds(sk))
+                }
+                res_follow[kind] = times
+                let mark_r = st.mark()
+                write_text(epath, orig) catch {
+                  e => raise Fail("restore \{epath}: \{e}")
+                }
+                st.wait_compiled(mark_r, timeout_ms=600000L, quiet_ms=300L)
+              }
+              Ok(())
+            } catch {
+              e => Err(e)
+            }
+            st.stop()
+            match r {
+              Err(e) => err = Some(e)
+              Ok(_) => ()
+            }
+          })
+          match err {
+            Some(e) => Err(e)
+            None => Ok(())
+          }
+        } catch {
+          WatchErr::Fail(m) => Err(Fail(m))
+          WatchErr::Skip(m) => Err(Skip(m))
+          e => Err(Fail("\{e}"))
+        }
+        @fs.rmdir(dir, recursive=true, allow_missing=true)
+        match run_res {
+          Err(Skip(msg)) => {
+            @stdio.stderr.write("skip \{doc.name}: \{msg}\n")
+            skipped_doc = true
+            break
+          }
+          Err(Fail(msg)) => die(msg)
+          Ok(_) => {
+            let key = "\{doc.name}:\{label}"
+            match results.get(key) {
+              Some((fs, fm)) => {
+                fs.push(res_first)
+                for k, ts in res_follow {
+                  match fm.get(k) {
+                    Some(arr) =>
+                      for t in ts {
+                        arr.push(t)
+                      }
+                    None => fm[k] = ts.copy()
+                  }
+                }
+              }
+              None => results[key] = ([res_first], res_follow)
+            }
+            match raw_path {
+              Some(rp) => {
+                let line = "\{doc.name}\t\{label}\t\{round_idx}\t\{res_first}\n"
+                @fs.write_file(rp, line, append=true, create_mode=OpenOrCreate)
+              }
+              None => ()
+            }
+          }
+        }
+      }
+      if skipped_doc {
+        break
+      }
+    }
+  }
+  println("| document | binary | first | " + kinds.join(" | ") + " |")
+  println("| --- | --- | ---: | ---: | ---: | ---: | ---: |")
+  for doc in docs {
+    for pair in binaries {
+      let key = "\{doc.name}:\{pair.0}"
+      match results.get(key) {
+        None => continue
+        Some((firsts, fm)) => {
+          let cells = kinds.map(fn(k) { fmt_ms_stats(fm.get(k).unwrap_or([])) })
+          println(
+            "| \{doc.name} | \{pair.0} | \{fmt_ms_stats(firsts)} | " +
+            cells.join(" | ") +
+            " |",
+          )
+        }
+      }
+    }
+  }
+  match deck_cache.val {
+    Some(d) => @fs.rmdir(d, recursive=true, allow_missing=true)
+    None => ()
+  }
+}
+
+///|
+async fn run_bench_memory(
+  root : String,
+  binaries : Array[(String, Array[String])],
+  extra : Array[String],
+  only : Array[String],
+  which : Array[String],
+) -> Unit {
+  let deck_cache : Ref[String?] = Ref(None)
+  let target_names = if only.is_empty() { ["longer", "deck"] } else { only }
+  let docs = bench_documents(root).filter(fn(d) {
+    target_names.contains(d.name)
+  })
+  let counts = [10, 50, 200]
+  println(
+    "| document | edits | binary | first | after 10 | after 50 | after 200 | peak |",
+  )
+  println("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |")
+  for doc in docs {
+    let kinds : Array[(String, String, EditFn)] = [
+      ("at the end", doc.main, EndSteady),
+      ("in the middle", doc.main, doc.middle),
+    ]
+    match doc.everything {
+      Some((f, e)) => kinds.push(("everything", f, e))
+      None =>
+        match doc.imported {
+          Some((f, e)) => kinds.push(("everything", f, e))
+          None => ()
+        }
+    }
+    for kitem in kinds {
+      let (kname, ename, efn) = kitem
+      if !which.is_empty() && !which.contains(kname) {
+        continue
+      }
+      for pair in binaries {
+        let (label, cmd) = pair
+        let own = if label == "upstream" { extra } else { [] }
+        let raw_dir = @fs.tmpdir(prefix="watch-bench-")
+        let dir = @fs.realpath(raw_dir) catch { _ => raw_dir }
+        let mut err : WatchErr? = None
+        let sizes : Array[Int32] = []
+        let mut peak = 0
+        try {
+          let args = prepare_bench_doc(root, doc, dir, deck_cache)
+          let wargs : Array[String] = [doc.main, "out.pdf"]
+          for a in args {
+            wargs.push(a)
+          }
+          for a in own {
+            wargs.push(a)
+          }
+          @async.with_task_group(async fn(group) {
+            let st = start_watch(group, cmd, wargs, dir)
+            let r : Result[Unit, WatchErr] = try {
+              st.wait_compiled(0, timeout_ms=600000L, quiet_ms=300L)
+              let sz0 = rss_kb(st.pid)
+              sizes.push(sz0)
+              peak = sz0
+              let epath = dir + "/" + ename
+              let orig = @fs.read_file(epath).text() catch {
+                e => raise Fail("read \{epath}: \{e}")
+              }
+              for i in 0..<200 {
+                let mark = st.mark()
+                write_text(epath, apply_edit(efn, orig, i + 10)) catch {
+                  e => raise Fail("write \{epath}: \{e}")
+                }
+                st.wait_compiled(mark, timeout_ms=600000L, quiet_ms=300L)
+                let stsk = st.statuses(mark)
+                if stsk[stsk.length() - 1].contains("with errors") {
+                  raise Fail("\{doc.name}, \{kname}: " + st.text_since(mark))
+                }
+                let sz = rss_kb(st.pid)
+                if sz > peak {
+                  peak = sz
+                }
+                if counts.contains(i + 1) {
+                  sizes.push(sz)
+                }
+              }
+              Ok(())
+            } catch {
+              WatchErr::Fail(m) => Err(Fail(m))
+              WatchErr::Skip(m) => Err(Skip(m))
+              e => Err(Fail("\{e}"))
+            }
+            st.stop()
+            match r {
+              Err(e) => err = Some(e)
+              Ok(_) => ()
+            }
+          })
+        } catch {
+          WatchErr::Fail(m) => err = Some(Fail(m))
+          WatchErr::Skip(m) => err = Some(Skip(m))
+          e => err = Some(Fail("\{e}"))
+        }
+        @fs.rmdir(dir, recursive=true, allow_missing=true)
+        match err {
+          Some(Fail(m)) => die(m)
+          Some(Skip(m)) => @stdio.stderr.write("skip \{doc.name}: \{m}\n")
+          None => {
+            let mb = fn(kb : Int32) {
+              let v = (kb.to_double() / 1024.0 + 0.5).to_int()
+              "\{v} MB"
+            }
+            let cells = sizes.map(mb).join(" | ")
+            println(
+              "| \{doc.name} | \{kname} | \{label} | \{cells} | \{mb(peak)} |",
+            )
+          }
+        }
+      }
+    }
+  }
+  match deck_cache.val {
+    Some(d) => @fs.rmdir(d, recursive=true, allow_missing=true)
+    None => ()
+  }
+}
+
+///|
+fn split_shell_words(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let cur = StringBuilder()
+  let mut in_single = false
+  let mut in_double = false
+  for i in 0..<s.length() {
+    let c = s[i].to_int().unsafe_to_char()
+    if c == '\'' && !in_double {
+      in_single = !in_single
+    } else if c == '"' && !in_single {
+      in_double = !in_double
+    } else if (c == ' ' || c == '\t') && !in_single && !in_double {
+      let w = cur.to_string()
+      if !w.is_empty() {
+        out.push(w)
+        cur.reset()
+      }
+    } else {
+      cur.write_char(c)
+    }
+  }
+  let w = cur.to_string()
+  if !w.is_empty() {
+    out.push(w)
+  }
+  out
+}
+
+///|
+async fn which_cmd(name : String) -> String {
+  if name.contains("/") {
+    return name
+  }
+  let (code, out) = @process.collect_stdout("which", [name]) catch {
+    _ => return name
+  }
+  if code == 0 {
+    let found = out.text().trim().to_owned()
+    if !found.is_empty() {
+      return found
+    }
+  }
+  name
+}
+
+///|
+fn abs_path(p : String, cwd : String) -> String {
+  if p.has_prefix("/") {
+    p
+  } else {
+    cwd + "/" + p
+  }
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let cwd = @env.current_dir().unwrap_or(root)
+  let mut typst_opt : String? = None
+  let mut upstream_opt : String? = None
+  let mut no_upstream = false
+  let only : Array[String] = []
+  let mut bench_mode = false
+  let mut bench_mem_mode = false
+  let mut edits = 5
+  let mut sessions = 5
+  let documents : Array[String] = []
+  let extra_bins : Array[String] = []
+  let mut raw_path : String? = None
+  let memory_edits : Array[String] = []
+  let mut jobs_opt : String? = None
+  let mut keep = false
+  let mut verbose = false
+  let args = @env.args()
+  let mut i = 1
+  while i < args.length() {
+    let a = args[i]
+    if a == "--typst" && i + 1 < args.length() {
+      i += 1
+      typst_opt = Some(args[i])
+    } else if a.has_prefix("--typst=") {
+      typst_opt = Some(a[8:].to_owned())
+    } else if a == "--upstream" && i + 1 < args.length() {
+      i += 1
+      upstream_opt = Some(args[i])
+    } else if a.has_prefix("--upstream=") {
+      upstream_opt = Some(a[11:].to_owned())
+    } else if a == "--no-upstream" {
+      no_upstream = true
+    } else if a == "--only" && i + 1 < args.length() {
+      i += 1
+      only.push(args[i])
+    } else if a.has_prefix("--only=") {
+      only.push(a[7:].to_owned())
+    } else if a == "--bench" {
+      bench_mode = true
+    } else if a == "--bench-memory" {
+      bench_mem_mode = true
+    } else if a == "--edits" && i + 1 < args.length() {
+      i += 1
+      edits = @string.parse_int(args[i]) catch {
+        _ => {
+          die("watch_check: invalid --edits", code=2)
+          5
+        }
+      }
+    } else if a.has_prefix("--edits=") {
+      edits = @string.parse_int(a[8:].to_owned()) catch {
+        _ => {
+          die("watch_check: invalid --edits", code=2)
+          5
+        }
+      }
+    } else if a == "--sessions" && i + 1 < args.length() {
+      i += 1
+      sessions = @string.parse_int(args[i]) catch {
+        _ => {
+          die("watch_check: invalid --sessions", code=2)
+          5
+        }
+      }
+    } else if a.has_prefix("--sessions=") {
+      sessions = @string.parse_int(a[11:].to_owned()) catch {
+        _ => {
+          die("watch_check: invalid --sessions", code=2)
+          5
+        }
+      }
+    } else if a == "--document" && i + 1 < args.length() {
+      i += 1
+      documents.push(args[i])
+    } else if a.has_prefix("--document=") {
+      documents.push(a[11:].to_owned())
+    } else if a == "--binary" && i + 1 < args.length() {
+      i += 1
+      extra_bins.push(args[i])
+    } else if a.has_prefix("--binary=") {
+      extra_bins.push(a[9:].to_owned())
+    } else if a == "--raw" && i + 1 < args.length() {
+      i += 1
+      raw_path = Some(args[i])
+    } else if a.has_prefix("--raw=") {
+      raw_path = Some(a[6:].to_owned())
+    } else if a == "--memory-edits" && i + 1 < args.length() {
+      i += 1
+      memory_edits.push(args[i])
+    } else if a.has_prefix("--memory-edits=") {
+      memory_edits.push(a[15:].to_owned())
+    } else if a == "--jobs" && i + 1 < args.length() {
+      i += 1
+      jobs_opt = Some(args[i])
+    } else if a.has_prefix("--jobs=") {
+      jobs_opt = Some(a[7:].to_owned())
+    } else if a == "--keep" {
+      keep = true
+    } else if a == "-v" || a == "--verbose" {
+      verbose = true
+    } else {
+      die("watch_check: unknown argument: " + a, code=2)
+    }
+    i += 1
+  }
+  let command : Array[String] = match typst_opt {
+    None => [root + "/_build/native/release/build/cli/cli.exe"]
+    Some(s) => {
+      let parts = split_shell_words(s)
+      if parts.is_empty() {
+        die("watch_check: empty --typst command", code=2)
+      }
+      parts[0] = abs_path(which_cmd(parts[0]), cwd)
+      parts.map(fn(p) {
+        if p.has_suffix(".wasm") {
+          abs_path(p, cwd)
+        } else {
+          p
+        }
+      })
+    }
+  }
+  if !@fs.exists(command[0]) {
+    die("watch_check: \{command[0]} does not exist (build the CLI first)")
+  }
+  let binaries : Array[(String, Array[String])] = [("port", command)]
+  let up_path = upstream_opt.unwrap_or(
+    root + "/.repos/typst/target/release/typst",
+  )
+  if !no_upstream {
+    if @fs.exists(up_path) {
+      binaries.push(("upstream", [abs_path(up_path, cwd)]))
+    } else if upstream_opt is Some(_) {
+      die("watch_check: \{up_path} does not exist")
+    } else {
+      println("watch_check: no upstream binary, checking the port alone")
+    }
+  }
+  for item in extra_bins {
+    let mut eq = -1
+    for ci in 0..<item.length() {
+      if item[ci].to_int() == '='.to_int() {
+        eq = ci
+        break
+      }
+    }
+    let label = if eq >= 0 { item[:eq].to_owned() } else { item }
+    let path = if eq >= 0 { item[eq + 1:].to_owned() } else { "" }
+    let has_up = !binaries.is_empty() &&
+      binaries[binaries.length() - 1].0 == "upstream"
+    let entry = (label, [abs_path(path, cwd)])
+    if has_up {
+      let last = binaries.pop().unwrap()
+      binaries.push(entry)
+      binaries.push(last)
+    } else {
+      binaries.push(entry)
+    }
+  }
+  let jobs_args = match jobs_opt {
+    Some(j) => ["--jobs", j]
+    None => []
+  }
+  if bench_mem_mode {
+    run_bench_memory(root, binaries, jobs_args, documents, memory_edits)
+    return
+  }
+  if bench_mode {
+    run_bench(root, binaries, edits, jobs_args, sessions, documents, raw_path)
+    return
+  }
+  let pinned_dir = root + "/tests/recompile/upstream"
+  let scenarios : Array[String] = [
+    "main", "data", "links", "linked", "fullscreen", "missing", "pages", "stdin",
+    "html",
+  ]
+  if @fs.exists(pinned_dir) {
+    let entries = @fs.readdir(pinned_dir, include_hidden=false, sort=true)
+    for e in entries {
+      if e.has_suffix(".json") {
+        scenarios.push("pinned-" + e[:e.length() - 5].to_owned())
+      }
+    }
+  }
+  let pdf_cache : Map[String, Bytes] = Map([])
+  let mut failed = false
+  for name in scenarios {
+    if !only.is_empty() && !only.contains(name) {
+      continue
+    }
+    let (steps_opt, problems) = run_scenario(
+      root, pinned_dir, command, pdf_cache, name, binaries, keep, verbose,
+    )
+    match steps_opt {
+      None => println("skip \{name}: \{problems[0]}")
+      Some(steps) =>
+        if !problems.is_empty() {
+          failed = true
+          println("FAIL \{name}")
+          for prob in problems {
+            println("  " + prob.replace_all(old="\n", new="\n    "))
+          }
+        } else {
+          println("ok   \{name} (\{steps} steps)")
+        }
+    }
+  }
+  if failed {
+    @env.exit(1)
+  }
+}
