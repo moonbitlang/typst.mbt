@@ -198,8 +198,10 @@ fn bit_length(n : Int32) -> Int32 {
 
 ///|
 fn PyRng::randbelow(self : PyRng, n : Int32) -> Int32 {
-  if n <= 1 {
-    return 0
+  // Match CPython `_randbelow_with_getrandbits(n)` including `n == 1`, which
+  // still draws `getrandbits(1)` values until a 0 is obtained.
+  if n <= 0 {
+    abort("PyRng::randbelow: n must be > 0")
   }
   let k = bit_length(n)
   while true {
@@ -273,18 +275,19 @@ async fn load_ccitt_tables(root : String) -> CcittTables {
     @fs.read_file(join_path(root, "hayro/ccitt/state_machine.mbt")).binary(),
   )
   let tuple_re = @regexp.compile("\\((\\d+), (\\d+), 0b([01]+)\\)")
-  fn parse_table(name : String) -> Map[Int32, (Int32, Int32)] {
-    let marker = "let \{name} : FixedArray[(Int, Int, Int)] = ["
-    let start = match src.find(marker) {
-      Some(i) => i + marker.length()
-      None => abort("ccitt table \{name} not found")
+  fn parse_table(name : String) -> Map[Int32, (Int32, Int32)] raise {
+    let header_re = @regexp.compile("let \{name}\\b[^=]*=\\s*\\[")
+    let hm = header_re.execute(src)
+    if !hm.matched() {
+      abort("ccitt table \{name} not found")
     }
-    let end = match src[start:].find("]") {
-      Some(rel) => start + rel
-      None => src.length()
+    let after = hm.after()
+    let end = match after.find("]") {
+      Some(rel) => rel
+      None => after.length()
     }
     let out : Map[Int32, (Int32, Int32)] = Map([])
-    let mut rest : StringView = src[start:end]
+    let mut rest : StringView = after[:end]
     while true {
       let m = tuple_re.execute(rest)
       if !m.matched() {

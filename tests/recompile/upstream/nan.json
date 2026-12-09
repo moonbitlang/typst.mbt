@@ -1,5 +1,5 @@
 {
- "generated": "by scripts/gen_recompile_upstream.py from the upstream binary. DO NOT EDIT.",
+ "generated": "by scripts/gen_recompile_upstream.mbtx from the upstream binary. DO NOT EDIT.",
  "upstream": "typst 0.15.1 (e58a63af)",
  "what": "A module that exports `float.nan`. Its hash has the bits of the float, so the module of the file evaluated again has the hash of the one before and the getter is found, although the exported values are not `==` to themselves in either process.",
  "steps": [

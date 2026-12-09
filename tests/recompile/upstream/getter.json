@@ -1,5 +1,5 @@
 {
- "generated": "by scripts/gen_recompile_upstream.py from the upstream binary. DO NOT EDIT.",
+ "generated": "by scripts/gen_recompile_upstream.mbtx from the upstream binary. DO NOT EDIT.",
  "upstream": "typst 0.15.1 (e58a63af)",
  "what": "The smallest case: a function that returns the module it captured, compared with the module. A comment in the module's file changes.",
  "steps": [

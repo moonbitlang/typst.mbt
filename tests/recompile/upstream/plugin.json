@@ -1,5 +1,5 @@
 {
- "generated": "by scripts/gen_recompile_upstream.py from the upstream binary. DO NOT EDIT.",
+ "generated": "by scripts/gen_recompile_upstream.mbtx from the upstream binary. DO NOT EDIT.",
  "upstream": "typst 0.15.1 (e58a63af)",
  "what": "The modules of plugins, which are memoized by the plugin's bytes (`Plugin::module`) and compare by identity. A plugin that is loaded in every compilation stays one module however long the session is; one that an imported file loaded is the module of that evaluation until its entry is evicted, ten recompilations after the last one that asked for it, and then another module than the one a kept call returns.",
  "steps": [
