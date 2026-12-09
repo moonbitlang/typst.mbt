@@ -79,7 +79,7 @@ async fn main {
   ]
   for item in files {
     let (name, text) = item
-    if text.find("</script") is Some(_) || text.find("</style") is Some(_) {
+    if text.contains("</script") || text.contains("</style") {
       @stdio.stderr.write(
         "\{name} must not contain a closing script or style tag\n",
       )
@@ -109,9 +109,5 @@ async fn main {
     ),
     format_constant("review_page_tail", "The markup after the pages.", tail),
   ]
-  @fs.write_file(
-    out_path,
-    out.join("\n"),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(out_path, out.join("\n"), create_mode=CreateOrTruncate)
 }

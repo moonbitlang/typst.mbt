@@ -13,8 +13,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -74,7 +74,7 @@ fn is_ws(cu : Int32) -> Bool {
 ///|
 fn lstrip_ws(s : String) -> String {
   let mut i = 0
-  while i < s.length() && is_ws(s.code_unit_at(i).to_int()) {
+  while i < s.length() && is_ws(s[i].to_int()) {
     i += 1
   }
   s[i:].to_owned()
@@ -83,11 +83,11 @@ fn lstrip_ws(s : String) -> String {
 ///|
 fn trim_ws(s : String) -> String {
   let mut start = 0
-  while start < s.length() && is_ws(s.code_unit_at(start).to_int()) {
+  while start < s.length() && is_ws(s[start].to_int()) {
     start += 1
   }
   let mut end = s.length()
-  while end > start && is_ws(s.code_unit_at(end - 1).to_int()) {
+  while end > start && is_ws(s[end - 1].to_int()) {
     end -= 1
   }
   s[start:end].to_owned()
@@ -96,7 +96,7 @@ fn trim_ws(s : String) -> String {
 ///|
 fn leading_spaces(s : String) -> Int32 {
   let mut i = 0
-  while i < s.length() && s.code_unit_at(i).to_int() == 32 {
+  while i < s.length() && s[i] == ' ' {
     i += 1
   }
   i
@@ -107,11 +107,11 @@ fn leading_spaces(s : String) -> Int32 {
 fn match_fence_open(line : String) -> String? {
   let mut i = 0
   let n = line.length()
-  while i < n && is_ws(line.code_unit_at(i).to_int()) {
+  while i < n && is_ws(line[i].to_int()) {
     i += 1
   }
   let tick_start = i
-  while i < n && line.code_unit_at(i).to_int() == 96 {
+  while i < n && line[i] == '`' {
     i += 1
   }
   let tick_len = i - tick_start
@@ -127,7 +127,7 @@ fn match_fence_open(line : String) -> String? {
     return None
   }
   for j in 0..<after.length() {
-    if !is_ws(after.code_unit_at(j).to_int()) {
+    if !is_ws(after[j].to_int()) {
       return None
     }
   }
@@ -222,11 +222,11 @@ fn make_stem(s : String) -> String {
   }
   let raw = buf.to_string()
   let mut start = 0
-  while start < raw.length() && raw.code_unit_at(start).to_int() == 45 {
+  while start < raw.length() && raw[start] == '-' {
     start += 1
   }
   let mut end = raw.length()
-  while end > start && raw.code_unit_at(end - 1).to_int() == 45 {
+  while end > start && raw[end - 1] == '-' {
     end -= 1
   }
   raw[start:end].to_owned()
@@ -248,11 +248,9 @@ async fn walk_sorted_files(
   let files : Array[String] = []
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=false) catch {
-      _ => @fs.FileKind::Unknown
-    }
+    let k = @fs.kind(full, follow_symlink=false) catch { _ => Unknown }
     match k {
-      @fs.FileKind::Directory => dirs.push(name)
+      Directory => dirs.push(name)
       _ => files.push(name)
     }
   }
@@ -329,7 +327,7 @@ async fn main {
         let (line_no, body) = blk
         let mut has_nul = false
         for l in body {
-          if l.find("\u0000") is Some(_) {
+          if l.contains("\u0000") {
             has_nul = true
             break
           }
@@ -356,11 +354,7 @@ async fn main {
         let (line_no, text) = c
         buf.write_string("--- \{stem}-l\{line_no} paged ---\n\{text}\n")
       }
-      @fs.write_file(
-        out_path,
-        buf.to_string(),
-        create_mode=@fs.CreateMode::CreateOrTruncate,
-      )
+      @fs.write_file(out_path, buf.to_string(), create_mode=CreateOrTruncate)
       total += cases.length()
     }
   }

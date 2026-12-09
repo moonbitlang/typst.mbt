@@ -41,8 +41,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -179,11 +179,9 @@ async fn walk_packages(
   let files : Array[String] = []
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=false) catch {
-      _ => @fs.FileKind::Unknown
-    }
+    let k = @fs.kind(full, follow_symlink=false) catch { _ => Unknown }
     match k {
-      @fs.FileKind::Directory => if !is_skip_dir(name) { subdirs.push(name) }
+      Directory => if !is_skip_dir(name) { subdirs.push(name) }
       _ => files.push(name)
     }
   }
@@ -350,8 +348,8 @@ fn is_ascii_digit(c : Char) -> Bool {
 fn parse_uint_prefix(s : StringView) -> (Int32, Int32)? {
   let mut i = 0
   while i < s.length() {
-    let cu = s.code_unit_at(i)
-    if cu >= '0'.to_int().to_uint16() && cu <= '9'.to_int().to_uint16() {
+    let cu = s[i]
+    if cu >= '0' && cu <= '9' {
       i += 1
     } else {
       break
@@ -381,7 +379,7 @@ fn parse_fail_line(line : String) -> (String, String)? {
   let rest = after_bracket[6:]
   let mut space_idx = -1
   for i in 0..<rest.length() {
-    let cu = rest.code_unit_at(i).to_int()
+    let cu = rest[i].to_int()
     if cu == 32 || cu == 9 || cu == 10 || cu == 13 {
       space_idx = i
       break
@@ -471,7 +469,7 @@ async fn run_moon_test(
   let out = @process.redirect_to_file(
     log_path,
     append=true,
-    create_mode=@fs.CreateMode::OpenOrCreate,
+    create_mode=OpenOrCreate,
     shared=true,
   )
   let args : Array[String] = ["test"]
@@ -617,12 +615,7 @@ fn parse_shard_spec(spec : String) -> (Int32, Int32) {
 async fn append_step_summary(text : String) -> Unit {
   match @env.get_env_vars().get("GITHUB_STEP_SUMMARY") {
     Some(path) if !path.is_empty() =>
-      @fs.write_file(
-        path,
-        text,
-        append=true,
-        create_mode=@fs.CreateMode::OpenOrCreate,
-      )
+      @fs.write_file(path, text, append=true, create_mode=OpenOrCreate)
     _ => ()
   }
 }
@@ -633,7 +626,7 @@ async fn run_tests(root : String, args : CliArgs) -> Unit {
   let out_dir = join_path(root, "_build/ci/unit")
   @fs.mkdir(out_dir, recursive=true, allow_exist=true)
   let log = join_path(out_dir, "test.log")
-  @fs.write_file(log, "", create_mode=@fs.CreateMode::CreateOrTruncate)
+  @fs.write_file(log, "", create_mode=CreateOrTruncate)
   let moon_args : Array[String] = ["--target", "native"]
   match args.jobs {
     Some(j) if j > 0 => {
@@ -711,7 +704,7 @@ async fn run_tests(root : String, args : CliArgs) -> Unit {
   @fs.write_file(
     join_path(out_dir, "failures.txt"),
     failures_content,
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
 
   let mut known = load_known_failures(root, host)
@@ -810,7 +803,7 @@ async fn run_tests(root : String, args : CliArgs) -> Unit {
   @fs.write_file(
     join_path(out_dir, "totals.json"),
     Json::object(result_obj).stringify(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
 
   let mut totals_text = match totals {
@@ -894,11 +887,9 @@ async fn find_totals_files(dir : String, out : Array[String]) -> Unit {
   entries.sort_by(lex_compare)
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=false) catch {
-      _ => @fs.FileKind::Unknown
-    }
+    let k = @fs.kind(full, follow_symlink=false) catch { _ => Unknown }
     match k {
-      @fs.FileKind::Directory => find_totals_files(full, out)
+      Directory => find_totals_files(full, out)
       _ => if name == "totals.json" { out.push(full) }
     }
   }

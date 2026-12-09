@@ -21,8 +21,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -55,7 +55,7 @@ fn hex16(v : UInt64) -> String {
   let mut shift = 60
   while shift >= 0 {
     let nibble = ((v >> shift) & 0xFUL).to_int()
-    buf.write_char(digits.code_unit_at(nibble).to_int().unsafe_to_char())
+    buf.write_char(digits[nibble].to_int().unsafe_to_char())
     shift -= 4
   }
   buf.to_string()
@@ -240,7 +240,7 @@ async fn main {
       @fs.write_file(
         out_path,
         stdout_data.binary(),
-        create_mode=@fs.CreateMode::CreateOrTruncate,
+        create_mode=CreateOrTruncate,
       )
     }
     let out = @fs.read_file(out_path).binary()
@@ -268,7 +268,7 @@ async fn main {
   @fs.write_file(
     "skrifa/oracle_tests/cases_wbtest.mbt",
     buf.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
   println("\{rows.length()} cases")
 }

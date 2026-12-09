@@ -204,7 +204,7 @@ struct Tables {
 fn parse_bin(s : StringView) -> Int32 {
   let mut v = 0
   for i in 0..<s.length() {
-    v = (v << 1) | (if s.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+    v = (v << 1) | (if s[i] == '1' { 1 } else { 0 })
   }
   v
 }
@@ -276,7 +276,7 @@ fn Bits::put(self : Bits, length : Int32, code : Int32) -> Unit {
 ///|
 fn Bits::put_str(self : Bits, s : String) -> Unit {
   for i in 0..<s.length() {
-    self.bits.push(if s.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+    self.bits.push(if s[i] == '1' { 1 } else { 0 })
   }
 }
 
@@ -619,7 +619,7 @@ async fn main {
         @fs.write_file(
           join_path(files_dir, name),
           data,
-          create_mode=@fs.CreateMode::CreateOrTruncate,
+          create_mode=CreateOrTruncate,
         )
         let rows = if rng.random() < 0.8 { h } else { 0 }
         cases.push((name, w, rows, k, eol, align, eob, black1))
@@ -631,7 +631,7 @@ async fn main {
           @fs.write_file(
             join_path(files_dir, tname),
             data[:data.length() * 2 / 3].to_owned(),
-            create_mode=@fs.CreateMode::CreateOrTruncate,
+            create_mode=CreateOrTruncate,
           )
           cases.push((tname, w, h, k, eol, align, eob, black1))
         }
@@ -646,7 +646,7 @@ async fn main {
           @fs.write_file(
             join_path(files_dir, cname),
             Bytes::from_array(d[:]),
-            create_mode=@fs.CreateMode::CreateOrTruncate,
+            create_mode=CreateOrTruncate,
           )
           cases.push((cname, w, h, k, eol, align, eob, black1))
         }
@@ -668,7 +668,7 @@ async fn main {
   @fs.write_file(
     join_path(out_dir, "cases.tsv"),
     buf.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
   println("\{cases.length()} cases, \{n} files")
 }

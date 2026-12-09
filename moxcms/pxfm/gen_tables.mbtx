@@ -116,7 +116,7 @@ fn u64_to_hex(v : UInt64) -> String {
   let mut n = v
   while n > 0UL {
     let d = (n & 0xFUL).to_int()
-    chars.push(digits.code_unit_at(d).to_int().unsafe_to_char())
+    chars.push(digits[d].to_int().unsafe_to_char())
     n = n >> 4
   }
   let buf = StringBuilder()
@@ -372,6 +372,6 @@ async fn main {
   @fs.write_file(
     join_path(root, "moxcms/pxfm/tables_gen.mbt"),
     out.join("\n"),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
 }

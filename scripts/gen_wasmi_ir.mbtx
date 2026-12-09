@@ -14,8 +14,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -172,7 +172,7 @@ fn field_name(is_result : Bool, name : String) -> String {
 fn rstrip_spaces(s : String) -> String {
   let mut end = s.length()
   while end > 0 {
-    let c = s.code_unit_at(end - 1).to_int()
+    let c = s[end - 1].to_int()
     if c == 32 || c == 9 {
       end -= 1
     } else {

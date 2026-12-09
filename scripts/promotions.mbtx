@@ -59,7 +59,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -136,7 +136,7 @@ fn lex_compare(a : String, b : String) -> Int32 {
 fn dirname(p : String) -> String {
   let mut slash = -1
   for i in 0..<p.length() {
-    if p[i].to_int() == '/'.to_int() {
+    if p[i] == '/' {
       slash = i
     }
   }
@@ -151,7 +151,7 @@ fn dirname(p : String) -> String {
 fn basename(p : String) -> String {
   let mut slash = -1
   for i in 0..<p.length() {
-    if p[i].to_int() == '/'.to_int() {
+    if p[i] == '/' {
       slash = i
     }
   }

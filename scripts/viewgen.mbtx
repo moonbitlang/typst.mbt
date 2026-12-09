@@ -48,7 +48,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -139,7 +139,7 @@ fn split_generic_call(s : String) -> (String, String)? {
   }
   let mut lt = -1
   for i in 0..<s.length() {
-    if s[i].to_int() == '<'.to_int() {
+    if s[i] == '<' {
       lt = i
       break
     }
@@ -310,7 +310,7 @@ fn method_name(name : String) -> String {
 ///|
 fn rstrip_underscores(s : String) -> String {
   let mut end = s.length()
-  while end > 0 && s[end - 1].to_int() == '_'.to_int() {
+  while end > 0 && s[end - 1] == '_' {
     end -= 1
   }
   s[:end].to_owned()
@@ -486,7 +486,7 @@ async fn main {
     let ext_block = deprecated_extend(name, "NativeElement", kept)
     let mut nl = 0
     for i in 0..<ext_block.length() {
-      if ext_block[i].to_int() == '\n'.to_int() {
+      if ext_block[i] == '\n' {
         nl = i
         break
       }

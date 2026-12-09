@@ -76,9 +76,9 @@ fn unescape(text : String) -> String {
   let n = text.length()
   while i < n {
     if i + 2 < n &&
-      text.code_unit_at(i).to_int() == 95 &&
-      is_hex_lower(text.code_unit_at(i + 1).to_int()) &&
-      is_hex_lower(text.code_unit_at(i + 2).to_int()) {
+      text[i] == '_' &&
+      is_hex_lower(text[i + 1].to_int()) &&
+      is_hex_lower(text[i + 2].to_int()) {
       let code = @string.parse_int(text[i + 1:i + 3], radix=16) catch { _ => 0 }
       buf.write_char(code.unsafe_to_char())
       i += 3
@@ -119,7 +119,7 @@ fn strip_anon_suffix(s : String) -> String {
       let mut i = idx + 7
       let n = s.length()
       let u_start = i
-      while i < n && is_digit(s.code_unit_at(i).to_int()) {
+      while i < n && is_digit(s[i].to_int()) {
         i += 1
       }
       if i == u_start || i + 2 >= n || !s[i:].has_prefix("_l") {
@@ -127,7 +127,7 @@ fn strip_anon_suffix(s : String) -> String {
       }
       i += 2
       let l_start = i
-      while i < n && is_digit(s.code_unit_at(i).to_int()) {
+      while i < n && is_digit(s[i].to_int()) {
         i += 1
       }
       if i == l_start || i != n {
@@ -141,7 +141,7 @@ fn strip_anon_suffix(s : String) -> String {
 ///|
 fn demangle_ident(s : String, pos : Ref[Int32]) -> String raise {
   let mut j = pos.val
-  while j < s.length() && is_digit(s.code_unit_at(j).to_int()) {
+  while j < s.length() && is_digit(s[j].to_int()) {
     j += 1
   }
   if j == pos.val {
@@ -166,7 +166,7 @@ fn demangle_types(
     if pos.val >= s.length() {
       fail("unterminated type list")
     }
-    if s.code_unit_at(pos.val).to_int() == close {
+    if s[pos.val].to_int() == close {
       pos.val += 1
       return items
     }
@@ -180,7 +180,7 @@ fn demangle_type(s : String, pos : Ref[Int32]) -> String raise {
   if pos.val >= s.length() {
     fail("eof in type")
   }
-  let c = s.code_unit_at(pos.val).to_int()
+  let c = s[pos.val].to_int()
   pos.val += 1
   if c == 82 {
     // 'R'
@@ -198,8 +198,8 @@ fn demangle_type(s : String, pos : Ref[Int32]) -> String raise {
     // 'W'
     let params = demangle_types(s, pos, 69).join(", ")
     let result = if pos.val < s.length() &&
-      s.code_unit_at(pos.val).to_int() != 69 &&
-      s.code_unit_at(pos.val).to_int() != 81 {
+      s[pos.val] != 'E' &&
+      s[pos.val] != 'Q' {
       demangle_type(s, pos)
     } else {
       ""
@@ -213,18 +213,18 @@ fn demangle_type(s : String, pos : Ref[Int32]) -> String raise {
     if pos.val >= s.length() {
       fail("eof in P")
     }
-    if s.code_unit_at(pos.val).to_int() == 66 {
+    if s[pos.val] == 'B' {
       // 'B'
       pos.val += 1
     } else {
-      if s.code_unit_at(pos.val).to_int() == 67 {
+      if s[pos.val] == 'C' {
         // 'C'
         pos.val += 1
       }
-      if pos.val >= s.length() || !is_digit(s.code_unit_at(pos.val).to_int()) {
+      if pos.val >= s.length() || !is_digit(s[pos.val].to_int()) {
         fail("bad package count")
       }
-      let k = s.code_unit_at(pos.val).to_int() - 48
+      let k = s[pos.val].to_int() - 48
       pos.val += 1
       for _ in 0..<k {
         pkg = demangle_ident(s, pos)
@@ -232,7 +232,7 @@ fn demangle_type(s : String, pos : Ref[Int32]) -> String raise {
       pkg = pkg + "."
     }
     let mut text = pkg + demangle_ident(s, pos).replace_all(old="__", new="_")
-    if pos.val < s.length() && s.code_unit_at(pos.val).to_int() == 71 {
+    if pos.val < s.length() && s[pos.val] == 'G' {
       // 'G'
       pos.val += 1
       text = text + "[" + demangle_types(s, pos, 69).join(", ") + "]"
@@ -250,17 +250,15 @@ fn demangle(name : String) -> String {
   let s = if name.has_prefix("_M0") { name[3:].to_owned() } else { name }
   let pos : Ref[Int32] = Ref(0)
   let run = fn() -> String raise {
-    if s.length() >= 2 &&
-      s.code_unit_at(0).to_int() == 82 &&
-      is_digit(s.code_unit_at(1).to_int()) {
+    if s.length() >= 2 && s[0] == 'R' && is_digit(s[1].to_int()) {
       pos.val = 1
       let raw = unescape(demangle_ident(s, pos))
       let mut start = 0
-      while start < raw.length() && raw.code_unit_at(start).to_int() == 36 {
+      while start < raw.length() && raw[start] == '$' {
         start += 1
       }
       let mut end = raw.length()
-      while end > start && raw.code_unit_at(end - 1).to_int() == 95 {
+      while end > start && raw[end - 1] == '_' {
         end -= 1
       }
       let path = raw[start:end].to_owned()
@@ -270,15 +268,11 @@ fn demangle(name : String) -> String {
       }
       return "closure " + strip_anon_suffix(last)
     }
-    while pos.val < s.length() &&
-          (
-            s.code_unit_at(pos.val).to_int() == 68 ||
-            s.code_unit_at(pos.val).to_int() == 84
-          ) {
+    while pos.val < s.length() && (s[pos.val] == 'D' || s[pos.val] == 'T') {
       pos.val += 1
     }
     let mut text = demangle_type(s, pos)
-    if pos.val < s.length() && is_digit(s.code_unit_at(pos.val).to_int()) {
+    if pos.val < s.length() && is_digit(s[pos.val].to_int()) {
       let ctor_raw = unescape(demangle_ident(s, pos))
       let ctor = match ctor_raw.rev_find(".") {
         Some(idx) => ctor_raw[idx + 1:].to_owned()
@@ -302,7 +296,7 @@ fn parse_line_directive(line : String) -> (String, Int32)? {
   let mut i = 0
   let n = line.length()
   while i < n {
-    let c = line.code_unit_at(i).to_int()
+    let c = line[i].to_int()
     if c == 32 || c == 9 {
       i += 1
     } else {
@@ -314,7 +308,7 @@ fn parse_line_directive(line : String) -> (String, Int32)? {
   }
   i += 6
   let d_start = i
-  while i < n && is_digit(line.code_unit_at(i).to_int()) {
+  while i < n && is_digit(line[i].to_int()) {
     i += 1
   }
   if i == d_start || i + 2 > n || !line[i:].has_prefix(" \"") {
@@ -335,9 +329,9 @@ fn match_func_def(line : String) -> String? {
   if line.is_empty() {
     return None
   }
-  let c0 = line.code_unit_at(0).to_int()
+  let c0 = line[0].to_int()
   let ok0 = (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 == 95
-  if !ok0 || line.find(";") is Some(_) {
+  if !ok0 || line.contains(";") {
     return None
   }
   let mut search_from = 0
@@ -346,16 +340,14 @@ fn match_func_def(line : String) -> String? {
       None => return None
       Some(rel) => {
         let start = search_from + rel
-        if line[:start].find("=") is Some(_) {
+        if line[:start].contains("=") {
           return None
         }
         let mut i = start + 3
-        while i < line.length() && is_ident_char(line.code_unit_at(i).to_int()) {
+        while i < line.length() && is_ident_char(line[i].to_int()) {
           i += 1
         }
-        if i > start + 3 &&
-          i < line.length() &&
-          line.code_unit_at(i).to_int() == 40 {
+        if i > start + 3 && i < line.length() && line[i] == '(' {
           return Some(line[start:i].to_owned())
         }
         search_from = start + 3
@@ -385,14 +377,14 @@ fn is_alloc_name(name : String) -> Bool {
   }
   if name.has_prefix("moonbit_make_") && name.length() > 13 {
     for i in 13..<name.length() {
-      let c = name.code_unit_at(i).to_int()
+      let c = name[i].to_int()
       if !((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95) {
         return false
       }
     }
     return true
   }
-  name.has_prefix("_M0") && name.find("to__owned") is Some(_)
+  name.has_prefix("_M0") && name.contains("to__owned")
 }
 
 ///|
@@ -404,13 +396,13 @@ fn rewrite_identifiers(
   let mut i = 0
   let n = line.length()
   while i < n {
-    let cu = line.code_unit_at(i).to_int()
+    let cu = line[i].to_int()
     if is_ident_char(cu) {
       let start = i
-      while i < n && is_ident_char(line.code_unit_at(i).to_int()) {
+      while i < n && is_ident_char(line[i].to_int()) {
         i += 1
       }
-      if i < n && line.code_unit_at(i).to_int() == 40 {
+      if i < n && line[i] == '(' {
         let name = line[start:i].to_owned()
         match on_call(name, line, i + 1) {
           Some((replacement, next_i)) => {
@@ -442,7 +434,7 @@ fn parse_sizeof_struct(
   }
   let name_start = after_lparen + prefix.length()
   let mut i = name_start
-  while i < line.length() && is_ident_char(line.code_unit_at(i).to_int()) {
+  while i < line.length() && is_ident_char(line[i].to_int()) {
     i += 1
   }
   if i == name_start || !line[i:].has_prefix("))") {
@@ -525,30 +517,27 @@ async fn instrument(
       None =>
         if within is Some(_) &&
           !line.is_empty() &&
-          line.code_unit_at(0).to_int() != 32 &&
-          line.code_unit_at(0).to_int() != 9 &&
-          line.code_unit_at(0).to_int() != 35 &&
-          line.code_unit_at(0).to_int() != 125 {
+          line[0] != ' ' &&
+          line[0] != '\t' &&
+          line[0] != '#' &&
+          line[0] != '}' {
           match match_func_def(line) {
             Some(fn_nm) => function_name = fn_nm
             None => ()
           }
         } else if !line.is_empty() &&
+          (line[0] == ' ' || line[0] == '\t') &&
           (
-            line.code_unit_at(0).to_int() == 32 ||
-            line.code_unit_at(0).to_int() == 9
-          ) &&
-          (
-            line.find("oonbit_") is Some(_) ||
-            line.find("to__owned") is Some(_) ||
-            (wanted is Some(_) && line.find("_M0") is Some(_))
+            line.contains("oonbit_") ||
+            line.contains("to__owned") ||
+            (wanted is Some(_) && line.contains("_M0"))
           ) {
           match wanted {
             Some(w_re) =>
-              if line.find("_M0") is Some(_) {
+              if line.contains("_M0") {
                 line = rewrite_identifiers(line, fn(name, _ln, after_lparen) {
                   if name.has_prefix("_M0") &&
-                    name.find("to__owned") is None &&
+                    !name.contains("to__owned") &&
                     w_re.execute(name).matched() {
                     let idx = get_site("call", name)
                     Some(
@@ -565,7 +554,7 @@ async fn instrument(
             if !is_alloc_name(name) {
               return None
             }
-            let kind = if name.find("to__owned") is Some(_) {
+            let kind = if name.contains("to__owned") {
               "to_owned"
             } else {
               "alloc"
@@ -609,16 +598,12 @@ async fn instrument(
                 ("alloc_site_counts[\{idx}]++; \{name}(", after_lparen),
               )
             }
-            if name.find("decref") is Some(_) && name.find("value_enum") is None {
+            if name.contains("decref") && !name.contains("value_enum") {
               let idx = get_site("decref", "")
               ignore(get_site("drop", ""))
               return Some(("ALLOC_SITE_DECREF(\{idx}, \{name}, ", after_lparen))
             }
-            let kind = if name.find("incref") is Some(_) {
-              "incref"
-            } else {
-              "decref"
-            }
+            let kind = if name.contains("incref") { "incref" } else { "decref" }
             let idx = get_site(kind, "")
             Some(("(alloc_site_counts[\{idx}]++, \{name})(", after_lparen))
           })
@@ -694,11 +679,7 @@ async fn instrument(
     "  fclose(f);\n" +
     "}\n",
   )
-  @fs.write_file(
-    dst,
-    out.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(dst, out.to_string(), create_mode=CreateOrTruncate)
   let header = "static long alloc_site_counts[\{cap}];\n" +
     "/* Whether the reference that is given up is the last one. */\n" +
     "#ifndef ALLOC_SITE_UNIQUE\n" +
@@ -707,11 +688,7 @@ async fn instrument(
     "#define ALLOC_SITE_DECREF(i, f, p) \\\n" +
     "  (alloc_site_counts[i]++, alloc_site_counts[(i) + 1] += ALLOC_SITE_UNIQUE(p), f(p))\n" +
     "#define ALLOC_SITE_FREE(i, p) (alloc_site_counts[i]++, moonbit_free(p))\n"
-  @fs.write_file(
-    dst + ".h",
-    header,
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(dst + ".h", header, create_mode=CreateOrTruncate)
   println("\{order.length()} call sites -> \{dst} (and \{dst}.h)")
 }
 

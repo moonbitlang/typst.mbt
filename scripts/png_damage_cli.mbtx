@@ -43,7 +43,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -867,9 +867,7 @@ fn replace_word_digits(s : String) -> String {
     let c = s[i].to_int()
     if c >= '0'.to_int() && c <= '9'.to_int() {
       let mut j = i
-      while j < n &&
-            s[j].to_int() >= '0'.to_int() &&
-            s[j].to_int() <= '9'.to_int() {
+      while j < n && s[j] >= '0' && s[j] <= '9' {
         j += 1
       }
       let left_ok = i == 0 || !is_word_char(s[i - 1].to_int())

@@ -264,7 +264,7 @@ struct CcittTables {
 fn parse_bin(s : StringView) -> Int32 {
   let mut v = 0
   for i in 0..<s.length() {
-    v = (v << 1) | (if s.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+    v = (v << 1) | (if s[i] == '1' { 1 } else { 0 })
   }
   v
 }
@@ -533,7 +533,7 @@ fn hex16(v : UInt64) -> String {
   let mut shift = 60
   while shift >= 0 {
     let nib = ((v >> shift) & 0xFUL).to_int()
-    sb.write_char(digits.code_unit_at(nib).to_int().unsafe_to_char())
+    sb.write_char(digits[nib].to_int().unsafe_to_char())
     shift -= 4
   }
   sb.to_string()
@@ -647,7 +647,7 @@ fn BitWriter::put64(self : BitWriter, n : Int32, v : Int64) -> Unit {
 ///|
 fn BitWriter::put_code(self : BitWriter, code : String) -> Unit {
   for i in 0..<code.length() {
-    self.bits.push(if code.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+    self.bits.push(if code[i] == '1' { 1 } else { 0 })
   }
 }
 
@@ -1552,7 +1552,7 @@ async fn load_standard_tables(root : String) -> Map[String, Array[HuffLeaf]] {
     }
 
     walk(0, "")
-    let tnum = name.code_unit_at(0).to_int() - 65 + 1
+    let tnum = name[0].to_int() - 65 + 1
     out["B\{tnum}"] = leaves
   }
   out

@@ -144,7 +144,7 @@ async fn main {
   @fs.write_file(
     join_path(root, "library/translations_gen.mbt"),
     buf.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
   println("\{names.length()} translation bundles")
 }

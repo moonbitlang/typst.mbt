@@ -14,8 +14,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -52,7 +52,7 @@ fn is_ident_char(cu : Int32) -> Bool {
 ///|
 fn skip_ws(src : String, start : Int32) -> Int32 {
   let mut i = start
-  while i < src.length() && is_ws(src.code_unit_at(i).to_int()) {
+  while i < src.length() && is_ws(src[i].to_int()) {
     i += 1
   }
   i
@@ -64,7 +64,7 @@ fn match_lit(src : String, start : Int32, lit : String) -> Int32? {
     return None
   }
   for j in 0..<lit.length() {
-    if src.code_unit_at(start + j) != lit.code_unit_at(j) {
+    if src[start + j] != lit[j] {
       return None
     }
   }
@@ -73,13 +73,13 @@ fn match_lit(src : String, start : Int32, lit : String) -> Int32? {
 
 ///|
 fn parse_rust_str(src : String, start : Int32) -> (String, Int32)? {
-  if start >= src.length() || src.code_unit_at(start).to_int() != 34 {
+  if start >= src.length() || src[start] != '\"' {
     return None
   }
   let mut i = start + 1
   let n = src.length()
   while i < n {
-    let c = src.code_unit_at(i).to_int()
+    let c = src[i].to_int()
     if c == 92 {
       i += 2
     } else if c == 34 {
@@ -97,7 +97,7 @@ fn unescape(s : String) -> String raise {
   let mut i = 0
   let n = s.length()
   while i < n {
-    let cu = s.code_unit_at(i).to_int()
+    let cu = s[i].to_int()
     if cu != 92 {
       // Handle full Unicode scalar values properly (including surrogate pairs)
       let ch = s.get_char(i).unwrap()
@@ -105,11 +105,11 @@ fn unescape(s : String) -> String raise {
       i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
       continue
     }
-    let next = s.code_unit_at(i + 1).to_int()
+    let next = s[i + 1].to_int()
     if next == 10 {
       i += 2
       while i < n {
-        let w = s.code_unit_at(i).to_int()
+        let w = s[i].to_int()
         if w == 32 || w == 9 || w == 10 || w == 13 {
           i += 1
         } else {
@@ -157,7 +157,7 @@ fn to_upper_hex(n : Int32) -> String {
   let chars : Array[Char] = []
   let mut v = n
   while v > 0 {
-    chars.push(digits.code_unit_at(v & 0xF).to_int().unsafe_to_char())
+    chars.push(digits[v & 0xF].to_int().unsafe_to_char())
     v = v >> 4
   }
   let buf = StringBuilder()
@@ -205,7 +205,7 @@ fn parse_shaping_tests(src : String) -> (Int32, Array[ShapingTest]) {
       None => continue
     }
     let name_start = i
-    while i < src.length() && is_ident_char(src.code_unit_at(i).to_int()) {
+    while i < src.length() && is_ident_char(src[i].to_int()) {
       i += 1
     }
     if i == name_start {
@@ -313,7 +313,7 @@ async fn main {
       let expected = unescape(t.expected)
       let fields = [t.name, font, options, expected]
       for field in fields {
-        if field.find("\t") is Some(_) || field.find("\n") is Some(_) {
+        if field.contains("\t") || field.contains("\n") {
           @stdio.stderr.write(
             "shape_hb_tests: tab or newline in field for \{t.name}\n",
           )
@@ -327,7 +327,7 @@ async fn main {
     @fs.write_file(
       join_path(out, "\{stem}.tsv"),
       content,
-      create_mode=@fs.CreateMode::CreateOrTruncate,
+      create_mode=CreateOrTruncate,
     )
     total += lines.length()
   }

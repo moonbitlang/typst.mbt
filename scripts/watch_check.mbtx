@@ -45,7 +45,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -599,7 +599,7 @@ async fn compile_fresh(
 fn basename(p : String) -> String {
   let mut slash = -1
   for i in 0..<p.length() {
-    if p[i].to_int() == '/'.to_int() {
+    if p[i] == '/' {
       slash = i
     }
   }
@@ -614,7 +614,7 @@ fn basename(p : String) -> String {
 fn dirname(p : String) -> String {
   let mut slash = -1
   for i in 0..<p.length() {
-    if p[i].to_int() == '/'.to_int() {
+    if p[i] == '/' {
       slash = i
     }
   }
@@ -2455,7 +2455,7 @@ async fn main {
   for item in extra_bins {
     let mut eq = -1
     for ci in 0..<item.length() {
-      if item[ci].to_int() == '='.to_int() {
+      if item[ci] == '=' {
         eq = ci
         break
       }

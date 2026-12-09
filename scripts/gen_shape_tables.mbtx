@@ -29,7 +29,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -210,7 +210,7 @@ fn is_all_digits(s : String) -> Bool {
 ///|
 fn lstrip_underscores(s : String) -> String {
   let mut i = 0
-  while i < s.length() && s[i].to_int() == '_'.to_int() {
+  while i < s.length() && s[i] == '_' {
     i += 1
   }
   s[i:].to_owned()
@@ -982,7 +982,7 @@ async fn gen_tag_table(hb : String, out_dir : String) -> Unit {
   for line_v in trimmed.split("\n") {
     let line = line_v.to_owned()
     let mut sp = 0
-    while sp < line.length() && line[sp].to_int() == ' '.to_int() {
+    while sp < line.length() && line[sp] == ' ' {
       sp += 1
     }
     let stripped = line[sp:].to_owned()
@@ -1028,12 +1028,9 @@ fn strip_block_comments(s : String) -> String {
   let mut i = 0
   let n = s.length()
   while i < n {
-    if i + 1 < n &&
-      s[i].to_int() == '/'.to_int() &&
-      s[i + 1].to_int() == '*'.to_int() {
+    if i + 1 < n && s[i] == '/' && s[i + 1] == '*' {
       i += 2
-      while i + 1 < n &&
-            !(s[i].to_int() == '*'.to_int() && s[i + 1].to_int() == '/'.to_int()) {
+      while i + 1 < n && !(s[i] == '*' && s[i + 1] == '/') {
         i += 1
       }
       i += 2

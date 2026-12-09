@@ -96,11 +96,11 @@ async fn code_lines(root : String, path : String) -> (Int32, Int32) {
       continue
     }
     if in_using {
-      in_using = line.find("}") is None
+      in_using = !line.contains("}")
       continue
     }
     if line.has_prefix("using ") {
-      in_using = line.find("}") is None
+      in_using = !line.contains("}")
       continue
     }
     if !line.is_empty() && !line.has_prefix("//") {

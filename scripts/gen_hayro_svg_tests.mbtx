@@ -116,7 +116,7 @@ fn hex16(v : UInt64) -> String {
   let mut shift = 60
   while shift >= 0 {
     let nibble = ((v >> shift) & 0xFUL).to_int()
-    buf.write_char(digits.code_unit_at(nibble).to_int().unsafe_to_char())
+    buf.write_char(digits[nibble].to_int().unsafe_to_char())
     shift -= 4
   }
   buf.to_string()
@@ -167,6 +167,6 @@ async fn main {
   @fs.write_file(
     out_path,
     lines.join("\n") + "\n",
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
 }

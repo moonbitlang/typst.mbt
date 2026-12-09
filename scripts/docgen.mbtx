@@ -47,7 +47,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -118,7 +118,7 @@ fn elem_var(ident : String, file : String) -> String {
 ///|
 fn rstrip_underscores(s : String) -> String {
   let mut end = s.length()
-  while end > 0 && s[end - 1].to_int() == '_'.to_int() {
+  while end > 0 && s[end - 1] == '_' {
     end -= 1
   }
   s[:end].to_owned()
@@ -310,7 +310,7 @@ fn split_generic(ty : String) -> (String, String)? {
   }
   let mut lt = -1
   for i in 0..<ty.length() {
-    if ty[i].to_int() == '<'.to_int() {
+    if ty[i] == '<' {
       lt = i
       break
     }
@@ -1094,8 +1094,7 @@ fn first_sentence(doc : String) -> String {
   let trimmed = doc.trim().to_owned()
   let mut cut = trimmed.length()
   for i in 0..<(trimmed.length() - 1) {
-    if trimmed[i].to_int() == '\n'.to_int() &&
-      trimmed[i + 1].to_int() == '\n'.to_int() {
+    if trimmed[i] == '\n' && trimmed[i + 1] == '\n' {
       cut = i
       break
     }

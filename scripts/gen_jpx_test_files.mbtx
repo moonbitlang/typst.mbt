@@ -347,7 +347,7 @@ async fn encode(
     @fs.write_file(
       src,
       cat([hdr, raw_bytes(comps, prec)]),
-      create_mode=@fs.CreateMode::CreateOrTruncate,
+      create_mode=CreateOrTruncate,
     )
     args.push("-i")
     args.push(src)
@@ -355,11 +355,7 @@ async fn encode(
     args.push(out_file)
   } else {
     let src = join_path(tmp, "in.raw")
-    @fs.write_file(
-      src,
-      raw_bytes(comps, prec),
-      create_mode=@fs.CreateMode::CreateOrTruncate,
-    )
+    @fs.write_file(src, raw_bytes(comps, prec), create_mode=CreateOrTruncate)
     let sub_parts : Array[String] = []
     for s in subs {
       sub_parts.push("\{s.0}x\{s.1}")
@@ -415,11 +411,7 @@ async fn main {
   }
 
   async fn write_out(name : String, data : Bytes) -> Unit {
-    @fs.write_file(
-      join_path(out_dir, name),
-      data,
-      create_mode=@fs.CreateMode::CreateOrTruncate,
-    )
+    @fs.write_file(join_path(out_dir, name), data, create_mode=CreateOrTruncate)
   }
 
   write_out("gray8_53.j2k", encode(opj, "x.j2k", 33, 29, opts=["-n", "3"]))

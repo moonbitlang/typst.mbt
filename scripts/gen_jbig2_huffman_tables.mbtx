@@ -164,10 +164,6 @@ async fn main {
     @env.exit(1)
   }
   let path = join_path(root, "hayro/jbig2/huffman_tables_gen.mbt")
-  @fs.write_file(
-    path,
-    out.join("\n"),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(path, out.join("\n"), create_mode=CreateOrTruncate)
   println("wrote \{path}")
 }

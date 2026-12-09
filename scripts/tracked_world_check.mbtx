@@ -43,8 +43,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -106,12 +106,12 @@ fn is_word_char(cu : Int32) -> Bool {
 
 ///|
 fn has_word_boundary_before(s : String, idx : Int32) -> Bool {
-  idx == 0 || !is_word_char(s.code_unit_at(idx - 1).to_int())
+  idx == 0 || !is_word_char(s[idx - 1].to_int())
 }
 
 ///|
 fn has_word_boundary_after(s : String, idx : Int32) -> Bool {
-  idx >= s.length() || !is_word_char(s.code_unit_at(idx).to_int())
+  idx >= s.length() || !is_word_char(s[idx].to_int())
 }
 
 ///|
@@ -254,11 +254,9 @@ async fn walk_sources(
   let dirs : Array[String] = []
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=true) catch {
-      _ => @fs.FileKind::Unknown
-    }
+    let k = @fs.kind(full, follow_symlink=true) catch { _ => Unknown }
     match k {
-      @fs.FileKind::Directory => dirs.push(name)
+      Directory => dirs.push(name)
       _ => files.push(name)
     }
   }

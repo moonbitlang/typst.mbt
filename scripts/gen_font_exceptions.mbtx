@@ -77,10 +77,6 @@ async fn main {
     )
   }
   out.push("}")
-  @fs.write_file(
-    OUT,
-    out.join("\n") + "\n",
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(OUT, out.join("\n") + "\n", create_mode=CreateOrTruncate)
   println("\{rows.length()} exceptions")
 }

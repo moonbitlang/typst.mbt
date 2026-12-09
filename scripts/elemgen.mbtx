@@ -52,7 +52,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -143,7 +143,7 @@ fn split_generic_call(s : String) -> (String, String)? {
   }
   let mut lt = -1
   for i in 0..<s.length() {
-    if s[i].to_int() == '<'.to_int() {
+    if s[i] == '<' {
       lt = i
       break
     }
@@ -618,7 +618,7 @@ fn is_foldable(fi : FoldInfo, mty : String) -> Bool {
   if mty.has_suffix("]") {
     let mut lb = -1
     for i in 0..<mty.length() {
-      if mty[i].to_int() == '['.to_int() {
+      if mty[i] == '[' {
         lb = i
         break
       }

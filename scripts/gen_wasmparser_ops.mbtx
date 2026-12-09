@@ -44,7 +44,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }
@@ -192,8 +192,7 @@ fn strip_line_comments(s : String) -> String {
     let line = line_v.to_owned()
     let mut cut = line.length()
     for i in 0..<(line.length() - 1) {
-      if line[i].to_int() == '/'.to_int() &&
-        line[i + 1].to_int() == '/'.to_int() {
+      if line[i] == '/' && line[i + 1] == '/' {
         cut = i
         break
       }
@@ -263,7 +262,7 @@ async fn parse_ops(lib_rs : String) -> Array[OpSpec] {
             }
             let mut colon = -1
             for ci in 0..<f.length() {
-              if f[ci].to_int() == ':'.to_int() {
+              if f[ci] == ':' {
                 colon = ci
                 break
               }

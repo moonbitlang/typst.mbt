@@ -65,8 +65,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -144,23 +144,19 @@ fn norm(s : String) -> String {
   let mut i = 0
   let n = s.length()
   while i < n {
-    let cu = s.code_unit_at(i).to_int()
+    let cu = s[i].to_int()
     if cu >= 48 && cu <= 57 {
       let mut j = i
-      while j < n &&
-            s.code_unit_at(j).to_int() >= 48 &&
-            s.code_unit_at(j).to_int() <= 57 {
+      while j < n && s[j].to_int() >= 48 && s[j].to_int() <= 57 {
         j += 1
       }
       if j + 2 < n &&
-        s.code_unit_at(j).to_int() == 46 &&
-        s.code_unit_at(j + 1).to_int() == 46 &&
-        s.code_unit_at(j + 2).to_int() >= 48 &&
-        s.code_unit_at(j + 2).to_int() <= 57 {
+        s[j] == '.' &&
+        s[j + 1] == '.' &&
+        s[j + 2].to_int() >= 48 &&
+        s[j + 2].to_int() <= 57 {
         let mut k = j + 2
-        while k < n &&
-              s.code_unit_at(k).to_int() >= 48 &&
-              s.code_unit_at(k).to_int() <= 57 {
+        while k < n && s[k].to_int() >= 48 && s[k].to_int() <= 57 {
           k += 1
         }
         buf1.write_string("N..N")
@@ -177,16 +173,14 @@ fn norm(s : String) -> String {
   i = 0
   let n1 = s1.length()
   while i < n1 {
-    let cu = s1.code_unit_at(i).to_int()
+    let cu = s1[i].to_int()
     if cu >= 48 && cu <= 57 {
-      let before_ok = i == 0 || !is_word_char(s1.code_unit_at(i - 1).to_int())
+      let before_ok = i == 0 || !is_word_char(s1[i - 1].to_int())
       let mut j = i
-      while j < n1 &&
-            s1.code_unit_at(j).to_int() >= 48 &&
-            s1.code_unit_at(j).to_int() <= 57 {
+      while j < n1 && s1[j].to_int() >= 48 && s1[j].to_int() <= 57 {
         j += 1
       }
-      let after_ok = j >= n1 || !is_word_char(s1.code_unit_at(j).to_int())
+      let after_ok = j >= n1 || !is_word_char(s1[j].to_int())
       if before_ok && after_ok {
         buf2.write_char('N')
         i = j
@@ -257,14 +251,14 @@ fn greedy_quoted(s : String) -> String? {
 fn match_content_head(s : String) -> String {
   let mut i = 0
   while i < s.length() {
-    let cu = s.code_unit_at(i).to_int()
+    let cu = s[i].to_int()
     if (cu >= 97 && cu <= 122) || cu == 46 {
       i += 1
     } else {
       break
     }
   }
-  if i > 0 && i < s.length() && s.code_unit_at(i).to_int() == 40 {
+  if i > 0 && i < s.length() && s[i] == '(' {
     s[:i].to_owned()
   } else {
     "?"
@@ -389,11 +383,9 @@ async fn walk_files(root : String, rel : String, out : Array[String]) -> Unit {
   let dirs : Array[String] = []
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=true) catch {
-      _ => @fs.FileKind::Unknown
-    }
+    let k = @fs.kind(full, follow_symlink=true) catch { _ => Unknown }
     match k {
-      @fs.FileKind::Directory => dirs.push(name)
+      Directory => dirs.push(name)
       _ => files.push(name)
     }
   }
@@ -458,7 +450,7 @@ async fn main {
             break
           }
         }
-        if gl.length() < 2 || gl[1].find("\"ok\"") is None || has_text {
+        if gl.length() < 2 || !gl[1].contains("\"ok\"") || has_text {
           continue
         }
       }
