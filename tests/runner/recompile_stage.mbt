@@ -55,7 +55,7 @@
 // files of every step before it is compiled and a digest of what it gave
 // after, and `--replay=DIR/<document>/<sequence>/step<N>` compiles one such
 // snapshot as the first compilation of a process and prints its digest
-// (`scripts/recompile_soak.py` compares them). The snapshot that has no
+// (`scripts/recompile_soak.mbtx` compares them). The snapshot that has no
 // digest is the one whose compilation killed the runner: an edit can make
 // the compiler abort where upstream panics (a frame of infinite size, for
 // one), and replaying that snapshot tells whether the abort has anything
@@ -625,7 +625,7 @@ fn run_sequence(
               differing = true
               stats.pinned_as_upstream += 1
               // What a new process gives is a fresh compilation: not what
-              // this step gave (`scripts/recompile_soak.py`).
+              // this step gave (`scripts/recompile_soak.mbtx`).
               if snapshots is Some(dir) {
                 write_file(
                   "\{dir}/step\{step}/as-upstream.txt",

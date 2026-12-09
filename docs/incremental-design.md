@@ -2274,7 +2274,7 @@ stage: 240 sequences, none fails; the watch loop gave upstream's watch
 output at the 13 pinned steps at which upstream's watch differs from a
 fresh compilation, byte for byte, and a fresh compilation's everywhere
 else, including the four pinned steps at which upstream's watch agrees
-with one. `scripts/recompile_soak.py --minutes 10` with that runner:
+with one. `scripts/recompile_soak.mbtx --minutes 10` with that runner:
 124 documents, seeds 1000 to 1004, 620 runs, 3040 sequences, 34 594
 steps, 102 372 compilations, 1835 steps compiled again in new processes,
 no failure and no abort. (Run three times with the same result: before
@@ -2775,7 +2775,7 @@ off: 176, 4 by that reference alone). `evict(0)` is
 what makes the reference with memoization independent when everything
 else fails, and memoization off what makes the second reference so.
 
-**Soak.** `scripts/recompile_soak.py` on the final tree: 126 documents,
+**Soak.** `scripts/recompile_soak.mbtx` on the final tree: 126 documents,
 seeds 9000 to 9012, 36.9 minutes with 12 jobs (while the other gates of
 the step ran on the machine): 1638 runs, 7930 sequences, 90 237 steps, 267
 045 compilations, 4849 steps compiled again as the first compilation of a
@@ -3440,7 +3440,7 @@ differs, and the verdicts of the stages are what they are without it
 (the 18 pinned steps included). There are more entries than before
 (`paged` 33 509, `recompile` 80 787): every block is one.
 
-**Soak.** `scripts/recompile_soak.py --minutes 20` with the runner of the
+**Soak.** `scripts/recompile_soak.mbtx --minutes 20` with the runner of the
 slice and cold references (three steps of every run compiled again as
 the first compilation of a new process): 127 documents, seeds 12000 to
 12009, 30.0 minutes with 10 jobs (the runs in flight are finished; the
@@ -4061,7 +4061,7 @@ among those that are computed a second time: `paged` 39 031 entries
 (80 787), `packages` 1 309 051 (1 307 462); no difference, and the
 `recompile` stage accepts its 18 pinned steps under it.
 
-**Soak.** `scripts/recompile_soak.py --minutes 20` on the tree with the
+**Soak.** `scripts/recompile_soak.mbtx --minutes 20` on the tree with the
 review's changes, cold references included: 127 documents, seeds 9100 to
 9107, 21.3 minutes with 12 jobs: 1016 runs, 4920 sequences, 55 995
 steps, 165 729 compilations, 3008 steps compiled again as the first

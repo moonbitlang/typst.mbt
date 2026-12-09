@@ -1,0 +1,543 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  @stdio.stderr.write(
+    "gen_wasmi_ir: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
+  "."
+}
+
+///|
+async fn find_source() -> String {
+  let argv = @env.args()
+  if argv.length() > 1 {
+    return argv[1]
+  }
+  let home = @env.get_env_vars().get("HOME").unwrap_or("")
+  let reg = join_path(home, ".cargo/registry/src")
+  if @fs.exists(reg) {
+    let entries = @fs.readdir(reg, include_hidden=false, sort=true)
+    entries.sort_by(lex_compare)
+    for e in entries {
+      if e.has_prefix("index.crates.io-") {
+        let cand = join_path(
+          join_path(reg, e),
+          "wasmi_ir-1.0.9/src/for_each_op.rs",
+        )
+        if @fs.exists(cand) {
+          return cand
+        }
+      }
+    }
+  }
+  println("wasmi_ir-1.0.9 sources not found; pass the path explicitly")
+  @env.exit(1)
+}
+
+///|
+fn map_type(rust_ty : String) -> String? {
+  match rust_ty {
+    "Slot" => Some("Slot")
+    "[Slot; 2]" | "[Slot; 3]" => Some("FixedArray[Slot]")
+    "SlotSpan" => Some("SlotSpan")
+    "FixedSlotSpan<2>" => Some("FixedSlotSpan")
+    "BoundedSlotSpan" => Some("BoundedSlotSpan")
+    "BranchOffset" => Some("BranchOffset")
+    "BranchOffset16" => Some("BranchOffset16")
+    "Const16<i32>"
+    | "Const16<u32>"
+    | "Const16<i64>"
+    | "Const16<u64>"
+    | "Const16<NonZeroI32>"
+    | "Const16<NonZeroU32>"
+    | "Const16<NonZeroI64>"
+    | "Const16<NonZeroU64>" => Some("Const16")
+    "Const32<i64>"
+    | "Const32<u64>"
+    | "Const32<f64>"
+    | "Const32<u32>"
+    | "Const32<i32>"
+    | "Const32<f32>" => Some("Const32")
+    "AnyConst32" => Some("AnyConst32")
+    "AnyConst16" => Some("AnyConst16")
+    "ShiftAmount<i32>" | "ShiftAmount<i64>" | "ShiftAmount<u32>" =>
+      Some("ShiftAmount")
+    "Sign<f32>" | "Sign<f64>" => Some("Sign")
+    "Offset16" => Some("Offset16")
+    "Offset8" => Some("Offset8")
+    "Offset64Lo" => Some("Offset64Lo")
+    "Offset64Hi" => Some("Offset64Hi")
+    "Address32" => Some("Address32")
+    "FuncType" => Some("FuncType")
+    "Func" => Some("Func")
+    "InternalFunc" => Some("InternalFunc")
+    "Global" => Some("Global")
+    "Memory" => Some("Memory")
+    "Table" => Some("Table")
+    "Data" => Some("Data")
+    "Elem" => Some("Elem")
+    "TrapCode" => Some("@wasmi_core.TrapCode")
+    "BlockFuel" => Some("BlockFuel")
+    "ImmLaneIdx2" | "ImmLaneIdx4" | "ImmLaneIdx8" | "ImmLaneIdx16" =>
+      Some("ImmLaneIdx")
+    "i8" | "i16" | "u8" | "u16" | "u32" => Some("Int")
+    _ => None
+  }
+}
+
+///|
+fn is_moonbit_keyword(name : String) -> Bool {
+  name == "type" ||
+  name == "fn" ||
+  name == "match" ||
+  name == "if" ||
+  name == "else" ||
+  name == "let" ||
+  name == "mut" ||
+  name == "for"
+}
+
+///|
+fn field_name(is_result : Bool, name : String) -> String {
+  if is_result {
+    name
+  } else if is_moonbit_keyword(name) {
+    name + "_"
+  } else {
+    name
+  }
+}
+
+///|
+fn rstrip_spaces(s : String) -> String {
+  let mut end = s.length()
+  while end > 0 {
+    let c = s.code_unit_at(end - 1).to_int()
+    if c == 32 || c == 9 {
+      end -= 1
+    } else {
+      break
+    }
+  }
+  s[:end].to_owned()
+}
+
+///|
+struct OpField {
+  is_result : Bool
+  name : String
+  rust_type : String
+}
+
+///|
+struct OpSpec {
+  docs : Array[String]
+  snake : String
+  name : String
+  fields : Array[OpField]
+}
+
+///|
+fn parse_ops(text : String) -> Array[OpSpec] raise {
+  let ops : Array[OpSpec] = []
+  let lines : Array[String] = []
+  for raw in text.split("\n") {
+    lines.push(raw.to_owned())
+  }
+  let group_re = @regexp.compile("^@(\\w+) \\{$")
+  let snake_re = @regexp.compile("^#\\[snake_name\\((r#)?(\\w+)\\)\\]$")
+  let inline_re = @regexp.compile("^(\\w+)\\s*\\{\\s*(.*?)\\s*\\}\\s*,?$")
+  let block_re = @regexp.compile("^(\\w+)\\s*(\\{)?\\s*(,)?$")
+  let field_re = @regexp.compile("^(@)?(\\w+):\\s*(.+?)$")
+  let mut group : String? = None
+  let mut docs : Array[String] = []
+  let mut i = 0
+  while i < lines.length() {
+    let line = lines[i].trim().to_owned()
+    let gm = group_re.execute(line)
+    if gm.matched() {
+      let g = gm.get(1).unwrap().to_owned()
+      if g == "default" || g == "simd" {
+        group = Some(g)
+        i += 1
+        continue
+      }
+    }
+    if group is None {
+      i += 1
+      continue
+    }
+    if line.has_prefix("///") {
+      let after = line[3:]
+      let d = if line == "///" || after.has_prefix(" ") {
+        after.trim().to_owned()
+      } else {
+        after.to_owned()
+      }
+      docs.push(d)
+      i += 1
+      continue
+    }
+    let sm = snake_re.execute(line)
+    if sm.matched() {
+      let has_r = match sm.get(1) {
+        Some(v) if !v.is_empty() => true
+        _ => false
+      }
+      let snake = sm.get(2).unwrap().to_owned() + (if has_r { "_" } else { "" })
+      i += 1
+      let name_line = lines[i].trim().to_owned()
+      let im = inline_re.execute(name_line)
+      if im.matched() {
+        let name = im.get(1).unwrap().to_owned()
+        let body = im.get(2).unwrap().to_owned()
+        let fields : Array[OpField] = []
+        for raw_p in body.split(",") {
+          let p = raw_p.trim().to_owned()
+          if p.is_empty() {
+            continue
+          }
+          let fm = field_re.execute(p)
+          if !fm.matched() {
+            println("gen_wasmi_ir: bad inline field: \{p}")
+            @env.exit(1)
+          }
+          let is_res = match fm.get(1) {
+            Some(v) if !v.is_empty() => true
+            _ => false
+          }
+          fields.push({
+            is_result: is_res,
+            name: fm.get(2).unwrap().to_owned(),
+            rust_type: fm.get(3).unwrap().trim().to_owned(),
+          })
+        }
+        ops.push({ docs, snake, name, fields, })
+        docs = []
+        i += 1
+        continue
+      }
+      let bm = block_re.execute(name_line)
+      if !bm.matched() {
+        println("gen_wasmi_ir: bad op line: \{name_line}")
+        @env.exit(1)
+      }
+      let name = bm.get(1).unwrap().to_owned()
+      let has_brace = match bm.get(2) {
+        Some(v) if !v.is_empty() => true
+        _ => false
+      }
+      let fields : Array[OpField] = []
+      if has_brace {
+        i += 1
+        while i < lines.length() {
+          let fl = lines[i].trim().to_owned()
+          if fl.has_prefix("}") {
+            break
+          }
+          if fl.has_prefix("///") || fl.has_prefix("//") || fl.is_empty() {
+            i += 1
+            continue
+          }
+          let fl_clean = if fl.has_suffix(",") {
+            fl[:fl.length() - 1].to_owned()
+          } else {
+            fl
+          }
+          let fm = field_re.execute(fl_clean)
+          if !fm.matched() {
+            println("gen_wasmi_ir: bad field line: \{fl}")
+            @env.exit(1)
+          }
+          let is_res = match fm.get(1) {
+            Some(v) if !v.is_empty() => true
+            _ => false
+          }
+          fields.push({
+            is_result: is_res,
+            name: fm.get(2).unwrap().to_owned(),
+            rust_type: fm.get(3).unwrap().trim().to_owned(),
+          })
+          i += 1
+        }
+      }
+      ops.push({ docs, snake, name, fields, })
+      docs = []
+      i += 1
+      continue
+    }
+    i += 1
+  }
+  ops
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let src = find_source()
+  let text = @utf8.decode_lossy(@fs.read_file(src).binary())
+  let ops = parse_ops(text)
+  let seen : Map[String, Unit] = Map([])
+  for op in ops {
+    if seen.contains(op.name) {
+      println("gen_wasmi_ir: duplicate op name \{op.name}")
+      @env.exit(1)
+    }
+    seen[op.name] = ()
+  }
+  let out : Array[String] = [
+    "// Generated by scripts/gen_wasmi_ir.mbtx from wasmi_ir 1.0.9's for_each_op.rs.",
+    "// Do not edit by hand.", "", "///|", "/// A Wasmi instruction.", "///", "/// Wasmi instructions are composed of so-called instruction words.",
+    "/// This type represents all such words and for simplicity we call the type [`Op`], still.",
+    "///", "/// Most instructions are composed of a single instruction word. An example of",
+    "/// this is [`Op::I32Add`]. However, some instructions, like the `select` instructions",
+    "/// are composed of two or more instruction words.", "pub(all) enum Op {",
+  ]
+  for op in ops {
+    for d in op.docs {
+      out.push(rstrip_spaces("  /// " + d))
+    }
+    if !op.fields.is_empty() {
+      let parts : Array[String] = []
+      for f in op.fields {
+        let mty = match map_type(f.rust_type) {
+          Some(t) => t
+          None => {
+            println("unmapped type \{f.rust_type} in \{op.name}")
+            @env.exit(1)
+          }
+        }
+        parts.push("\{field_name(f.is_result, f.name)}~ : \{mty}")
+      }
+      out.push("  \{op.name}(\{parts.join(", ")})")
+    } else {
+      out.push("  \{op.name}")
+    }
+  }
+  out.push("}")
+  out.push("")
+
+  for op in ops {
+    out.push("///|")
+    out.push("/// Creates a new [`Op::\{op.name}`].")
+    if !op.fields.is_empty() {
+      let params : Array[String] = []
+      let args : Array[String] = []
+      for f in op.fields {
+        let fnm = field_name(f.is_result, f.name)
+        let mty = map_type(f.rust_type).unwrap()
+        params.push("\{fnm} : \{mty}")
+        args.push("\{fnm}~")
+      }
+      out.push("pub fn Op::\{op.snake}(\{params.join(", ")}) -> Op {")
+      out.push("  \{op.name}(\{args.join(", ")})")
+    } else {
+      out.push("pub fn Op::\{op.snake}() -> Op {")
+      out.push("  \{op.name}")
+    }
+    out.push("}")
+    out.push("")
+  }
+
+  out.push("///|")
+  out.push("/// The name of the instruction (its `Debug` variant name).")
+  out.push("pub fn Op::name(self : Op) -> String {")
+  out.push("  match self {")
+  for op in ops {
+    let pat = if op.fields.is_empty() { op.name } else { "\{op.name}(..)" }
+    out.push("    \{pat} => \"\{op.name}\"")
+  }
+  out.push("  }")
+  out.push("}")
+  out.push("")
+
+  out.push("///|")
+  out.push(
+    "/// Visits the result slots of the instruction (visit_results.rs), returning",
+  )
+  out.push("/// the instruction with the slots the visitor returned.")
+  out.push(
+    "pub fn[V : VisitResults] Op::visit_results(self : Op, visitor : V) -> Op {",
+  )
+  out.push("  match self {")
+  for op in ops {
+    let mut res_field : OpField? = None
+    for f in op.fields {
+      if f.is_result {
+        res_field = Some(f)
+        break
+      }
+    }
+    let rf = match res_field {
+      Some(f) if f.rust_type != "[Slot; 2]" => f
+      _ => continue
+    }
+    let binds_arr : Array[String] = ["\{rf.name}~"]
+    for f in op.fields {
+      if !f.is_result {
+        binds_arr.push("\{field_name(f.is_result, f.name)}~")
+      }
+    }
+    let binds = binds_arr.join(", ")
+    out.push("    \{op.name}(\{binds}) => {")
+    match rf.rust_type {
+      "Slot" =>
+        out.push("      let \{rf.name} = visitor.visit_result_reg(\{rf.name})")
+      "SlotSpan" =>
+        out.push(
+          "      let \{rf.name} = visitor.visit_result_regs(\{rf.name}, None)",
+        )
+      "BoundedSlotSpan" => {
+        out.push("      let len = \{rf.name}.len()")
+        out.push(
+          "      let \{rf.name} = BoundedSlotSpan::new(visitor.visit_result_regs(\{rf.name}.span(), Some(len)), len)",
+        )
+      }
+      "FixedSlotSpan<2>" =>
+        out.push(
+          "      let \{rf.name} = FixedSlotSpan::from_span_unchecked(visitor.visit_result_regs(\{rf.name}.span(), Some(2)))",
+        )
+      _ => {
+        println("unexpected result type \{rf.rust_type}")
+        @env.exit(1)
+      }
+    }
+    out.push("      \{op.name}(\{binds})")
+    out.push("    }")
+  }
+  out.push("    _ => self")
+  out.push("  }")
+  out.push("}")
+  out.push("")
+
+  let accessors : Array[(Bool, String, String, String, String)] = [
+    (true, "result", "Slot", "result_slot", "set_result"),
+    (
+      false, "offset", "BranchOffset16", "branch_offset16", "set_branch_offset16",
+    ),
+    (false, "offset", "BranchOffset", "branch_offset", "set_branch_offset"),
+    (true, "results", "SlotSpan", "results_span", "set_results_span"),
+  ]
+  for acc in accessors {
+    let (want_res, fname, fty, getter, setter) = acc
+    let mty = map_type(fty).unwrap()
+    let matching : Array[OpSpec] = []
+    for op in ops {
+      for f in op.fields {
+        if f.is_result == want_res && f.name == fname && f.rust_type == fty {
+          matching.push(op)
+        }
+      }
+    }
+    out.push("///|")
+    out.push(
+      "/// Returns the `\{fname}: \{fty}` field of the instruction, if any.",
+    )
+    out.push("pub fn Op::\{getter}(self : Op) -> \{mty}? {")
+    out.push("  match self {")
+    for op in matching {
+      let rest = if op.fields.length() > 1 { ", .." } else { "" }
+      out.push("    \{op.name}(\{fname}~\{rest}) => Some(\{fname})")
+    }
+    out.push("    _ => None")
+    out.push("  }")
+    out.push("}")
+    out.push("")
+    out.push("///|")
+    out.push(
+      "/// Returns the instruction with its `\{fname}: \{fty}` field replaced, if it has one.",
+    )
+    out.push("pub fn Op::\{setter}(self : Op, new_value : \{mty}) -> Op? {")
+    out.push("  match self {")
+    for op in matching {
+      let others : Array[String] = []
+      for f in op.fields {
+        if f.name != fname {
+          others.push(field_name(f.is_result, f.name))
+        }
+      }
+      let pat = if others.is_empty() {
+        "\{op.name}(..)"
+      } else {
+        let bs : Array[String] = []
+        for o in others {
+          bs.push("\{o}~")
+        }
+        "\{op.name}(\{bs.join(", ")}, ..)"
+      }
+      let args : Array[String] = ["\{fname}=new_value"]
+      for o in others {
+        args.push("\{o}~")
+      }
+      out.push("    \{pat} => Some(\{op.name}(\{args.join(", ")}))")
+    }
+    out.push("    _ => None")
+    out.push("  }")
+    out.push("}")
+    out.push("")
+  }
+
+  let path = join_path(root, "wasmi/ir/op_gen.mbt")
+  @fs.write_file(path, out.join("\n"), create_mode=CreateOrTruncate)
+  println("wrote \{path}: \{ops.length()} ops")
+}
