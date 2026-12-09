@@ -11,7 +11,23 @@ import {
 ---
 
 ///|
-/// Generate MoonBit element descriptors from gen/manifest.json.
+/// Generate MoonBit element descriptors (`library/elems_gen.mbt`) from
+/// `gen/manifest.json` and `scripts/typemap.json`.
+///
+/// Custom behavior lives in handwritten `library/*.mbt` hooks:
+/// - `<elem>_<field>_default() -> Value` for non-trivial `#[default(..)]`
+/// - `<elem>_<field>_parse(Engine, Args, ParseLocals) -> Value? raise SourceError`
+/// - `<elem>_<field>_output(Value) -> Value` and
+///   `<elem>_<field>_eq(Value, Value) -> Bool` (`FieldInfo.output`, `FieldInfo.eq`)
+/// - `<elem>_<field>_derived_fold(Value, Value) -> Value` for the companion
+///   `<field>-derived` field of a `#[fold]` `Derived<S, D>` field
+/// - capability hooks: `<elem>_init`, `<elem>_synthesize(Engine, Content, StyleChain)`,
+///   `<elem>_show_set(Content, StyleChain)`, `<elem>_local_name_key()`
+///
+/// Missing hooks get stubs in `library/elems_todo_gen.mbt`.
+/// Type mapping (`mbt_type`): `Derived<S, D>` casts as its user-visible source
+/// type `S`; only `Sides<Option<T>>` and `Corners<Option<T>>` are castable
+/// upstream (bare `Sides<T>`/`Corners<T>` stay `Value`).
 ///
 /// Usage: moonx scripts/elemgen.mbtx
 

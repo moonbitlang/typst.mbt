@@ -12,6 +12,19 @@ import {
 ///|
 /// Generate typed element views (`library/elem_views_gen.mbt`).
 ///
+/// Generated API per element (e.g. `HeadingElem`):
+/// - `HeadingElem::of(content) -> HeadingElem?` (`to_packed::<HeadingElem>()`)
+/// - `HeadingElem::pack(self) -> Content` and `impl NativeElement for HeadingElem`
+/// - `HeadingElem::new(required...) -> HeadingElem`
+/// - `elem.body() -> Content` (required), `elem.level(styles) -> Smart[..]` (settable)
+/// - `HeadingElem::level_in(styles) -> ..`, `elem.level_local() -> ..?`
+/// - `elem.numbering() -> ..?` (synthesized)
+/// - `elem.with_level(v) -> HeadingElem`, `HeadingElem::set_level(v) -> Style`
+///
+/// Field values are stored already cast, so getters cast back infallibly
+/// (aborting with the field name on a missing default port). Handwritten
+/// wrappers and methods with the same name win.
+///
 /// Usage: moonx scripts/viewgen.mbtx
 
 ///|

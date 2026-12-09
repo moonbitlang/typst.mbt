@@ -9,7 +9,17 @@ import {
 ---
 
 ///|
-/// Generates the operator tables of the wasmparser port (wasmparser/).
+/// Generates the operator tables of the wasmparser port (`wasmparser/`) from
+/// wasmparser 0.228.0's `_for_each_operator_group!` macro in `src/lib.rs`:
+/// - `wasmparser/readers_core_operators_gen.mbt`: `Operator` enum and
+///   `Operator::proposal` / `Operator::visit_name`
+/// - `wasmparser/validator_operators_gen.mbt`: `WasmProposalValidator`
+///   proposal checks + `visit_operator` dispatch
+/// - `wasmparser/validator_core_gen.mbt`: `VisitConstOperator` dispatch
+/// - `wasmparser/validator_operators_todo_gen.mbt`: stubs for unported
+///   `OperatorValidatorTemp::visit_*` methods (their proposals — gc, legacy
+///   exceptions, stack switching, shared-everything threads — are disabled for
+///   wasmi, so proposal checks reject them before any stub can run)
 ///
 /// Usage: moonx scripts/gen_wasmparser_ops.mbtx [path/to/wasmparser-0.228.0]
 

@@ -11,7 +11,20 @@ import {
 ---
 
 ///|
-/// Generate MoonBit native function wrappers from gen/manifest.json.
+/// Generate MoonBit native function wrappers (`library/funcs_gen.mbt`) and
+/// `register_scopes()` from `gen/manifest.json` and `scripts/typemap.json`.
+///
+/// Each `native_<key>() -> NativeFuncData` calls a handwritten implementation:
+///
+///     impl_<key>(self?, engine?, context?, args?, span?, params...) -> T [raise E]
+///
+/// where `E` is `SourceError` for `SourceResult` returns and `HintedError` for
+/// `StrResult`/`HintedStrResult` returns. A function with a plain return does
+/// not `raise`. Missing implementations get stubs in `library/funcs_todo_gen.mbt`.
+///
+/// Non-trivial `#[default(..)]` values call `impl_<key>__<param>_default()`.
+/// A `Spanned<T>` parameter default skips the literal shortcut so the call-site
+/// span is always attached.
 ///
 /// Usage: moonx scripts/funcgen.mbtx
 
