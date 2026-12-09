@@ -14,11 +14,6 @@ pub extend FileId with Eq::{not_equal, equal}
 pub extend FileId with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FileId with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// Upstream `Debug for FileId` is that of its rooted path
 /// (typst-syntax/src/path.rs:183).
 pub impl @debug.Debug for FileId with fn to_repr(self) {
@@ -58,11 +53,6 @@ pub extend Span with Eq::{not_equal, equal}
 pub extend Span with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Span with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Span with @debug.Debug::{to_repr}
@@ -81,11 +71,6 @@ pub extend SpanNumber with Eq::{not_equal, equal}
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend SpanNumber with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SpanNumber with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")

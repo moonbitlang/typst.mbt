@@ -109,11 +109,6 @@ pub extend LocationKey with Eq::{not_equal, equal}
 pub extend LocationKey with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LocationKey with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// Create a location key from a location.
 pub fn LocationKey::new(location : Location) -> LocationKey {
   LocationKey(location.0)

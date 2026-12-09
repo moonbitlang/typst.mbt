@@ -121,7 +121,7 @@ pub impl Compare for Version with fn compare(self, other) {
 }
 
 ///|
-pub extend Version with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend Version with Compare::{compare}
 
 ///|
 pub impl Eq for Version with fn equal(self, other) {

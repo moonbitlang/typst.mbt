@@ -12,11 +12,6 @@ pub(all) struct GlyphId(UInt32)
 pub extend GlyphId with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend GlyphId with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend GlyphId with Hash::{hash, hash_combine}
@@ -184,11 +179,6 @@ pub(all) struct Tag(UInt32)
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Tag with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tag with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

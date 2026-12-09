@@ -47,11 +47,6 @@ pub(all) struct Scope {
 pub extend Scope with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Scope with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Scope with Hash::{hash, hash_combine}
@@ -342,7 +337,7 @@ pub(all) struct MatchPower(Double)
 pub extend MatchPower with Eq::{not_equal, equal}
 
 ///|
-pub extend MatchPower with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend MatchPower with Compare::{compare}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")

@@ -500,11 +500,6 @@ pub(all) struct PackageVersion {
 pub extend PackageVersion with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PackageVersion with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend PackageVersion with Hash::{hash, hash_combine}
@@ -665,11 +660,6 @@ pub(all) struct VersionBound {
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend VersionBound with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend VersionBound with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

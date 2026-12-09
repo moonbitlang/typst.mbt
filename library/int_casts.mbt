@@ -18,11 +18,6 @@ pub extend U8 with Eq::{not_equal, equal}
 pub extend U8 with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U8 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend U8 with @debug.Debug::{to_repr}
@@ -94,11 +89,6 @@ pub extend U16 with Eq::{not_equal, equal}
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend U16 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U16 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -176,11 +166,6 @@ pub extend U32 with Eq::{not_equal, equal}
 pub extend U32 with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U32 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend U32 with @debug.Debug::{to_repr}
@@ -252,11 +237,6 @@ pub extend U64 with Eq::{not_equal, equal}
 pub extend U64 with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U64 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend U64 with @debug.Debug::{to_repr}
@@ -326,11 +306,6 @@ pub extend USize with Eq::{not_equal, equal}
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend USize with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend USize with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -408,11 +383,6 @@ pub extend I8 with Eq::{not_equal, equal}
 pub extend I8 with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I8 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend I8 with @debug.Debug::{to_repr}
@@ -484,11 +454,6 @@ pub extend I16 with Eq::{not_equal, equal}
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend I16 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I16 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -564,11 +529,6 @@ pub extend I32 with Eq::{not_equal, equal}
 pub extend I32 with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I32 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend I32 with @debug.Debug::{to_repr}
@@ -640,11 +600,6 @@ pub extend NonZeroU32 with Eq::{not_equal, equal}
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NonZeroU32 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU32 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -722,11 +677,6 @@ pub extend NonZeroU64 with Eq::{not_equal, equal}
 pub extend NonZeroU64 with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU64 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NonZeroU64 with @debug.Debug::{to_repr}
@@ -802,11 +752,6 @@ pub extend NonZeroUSize with Eq::{not_equal, equal}
 pub extend NonZeroUSize with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroUSize with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NonZeroUSize with @debug.Debug::{to_repr}
@@ -874,11 +819,6 @@ pub extend NonZeroI64 with Eq::{not_equal, equal}
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NonZeroI64 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroI64 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")

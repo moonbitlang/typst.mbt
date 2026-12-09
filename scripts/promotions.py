@@ -106,7 +106,7 @@ BUILTIN_TRAITS = {
 CORE_METHODS = {
     "Eq": ["not_equal", "equal"],
     "Hash": ["hash", "hash_combine"],
-    "Compare": ["op_lt", "op_le", "op_ge", "compare", "op_gt"],
+    "Compare": ["compare"],
     "Show": ["to_string", "output"],
     "Default": ["default"],
     "Debug": ["to_repr"],

@@ -18,7 +18,7 @@ pub extend Em with Default::{default}
 pub extend Em with Eq::{not_equal, equal}
 
 ///|
-pub extend Em with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend Em with Compare::{compare}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

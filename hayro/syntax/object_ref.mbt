@@ -27,11 +27,6 @@ pub extend ObjRef with Hash::{hash, hash_combine}
 pub extend ObjRef with @debug.Debug::{to_repr}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ObjRef with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// Create a new object reference.
 pub fn ObjRef::new(obj_number : Int32, gen_number : Int32) -> ObjRef {
   { obj_number, gen_number, }

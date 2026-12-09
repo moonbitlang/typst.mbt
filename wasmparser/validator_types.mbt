@@ -25,11 +25,6 @@ pub extend CoreTypeId with Eq::{not_equal, equal}
 pub extend CoreTypeId with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CoreTypeId with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend CoreTypeId with @debug.Debug::{to_repr}
@@ -62,11 +57,6 @@ pub extend RecGroupId with Eq::{not_equal, equal}
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend RecGroupId with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RecGroupId with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")

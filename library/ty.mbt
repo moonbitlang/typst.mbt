@@ -112,11 +112,6 @@ pub impl Compare for Type with fn compare(self, other) {
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Type with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// The type's short name, how in code it is referenced (e.g. `str`).
 pub fn Type::short_name(self : Type) -> String {
   self.0.name

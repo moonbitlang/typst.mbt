@@ -21,11 +21,6 @@ pub extend U128 with Eq::{not_equal, equal}
 pub extend U128 with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U128 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 pub extend U128 with Default::{default}
 
 ///|

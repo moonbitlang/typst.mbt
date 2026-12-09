@@ -16,7 +16,7 @@ pub extend Angle with Default::{default}
 pub extend Angle with Eq::{not_equal, equal}
 
 ///|
-pub extend Angle with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend Angle with Compare::{compare}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -78,11 +78,6 @@ pub extend Quadrant with Hash::{hash, hash_combine}
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Quadrant with @debug.Debug::{to_repr}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Quadrant with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 pub fn Angle::zero() -> Angle {

@@ -171,11 +171,6 @@ pub impl[K : Compare, V : Compare] Compare for LinkedHashMap[K, V] with fn compa
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LinkedHashMap with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// Rust's `{:?}` (`debug_map`) format: `{k: v, k2: v2}`.
 pub impl[K : Show, V : Show] Show for LinkedHashMap[K, V] with fn output(
   self,

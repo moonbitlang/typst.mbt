@@ -22,7 +22,7 @@ pub struct Time {
 pub extend Time with Eq::{not_equal, equal}
 
 ///|
-pub extend Time with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend Time with Compare::{compare}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

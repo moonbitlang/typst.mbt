@@ -461,11 +461,6 @@ pub impl Compare for Yaml with fn compare(self, other) {
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Yaml with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// Rust `str` ordering (by code point).
 fn compare_str(a : String, b : String) -> Int32 {
   let ia = a.iter()

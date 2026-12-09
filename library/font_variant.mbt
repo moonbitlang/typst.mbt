@@ -25,11 +25,6 @@ pub extend FontVariant with Eq::{not_equal, equal}
 pub extend FontVariant with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontVariant with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 pub impl Default for FontVariant with fn default() {
   {
     style: Normal,

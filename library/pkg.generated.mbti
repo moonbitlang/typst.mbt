@@ -3467,10 +3467,6 @@ pub fn Abs::max(Self, Self) -> Self
 pub fn Abs::min(Self, Self) -> Self
 pub fn Abs::mm(Double) -> Self
 pub fn Abs::neg(Self) -> Self
-pub fn Abs::op_ge(Self, Self) -> Bool
-pub fn Abs::op_gt(Self, Self) -> Bool
-pub fn Abs::op_le(Self, Self) -> Bool
-pub fn Abs::op_lt(Self, Self) -> Bool
 pub fn Abs::pt(Double) -> Self
 pub fn Abs::ratio_to(Self, Self) -> Double
 pub fn Abs::raw(Double) -> Self
@@ -3636,10 +3632,6 @@ pub fn Angle::deg(Double) -> Self
 pub fn Angle::div_by(Self, Double) -> Self
 pub fn Angle::from_ratio(Ratio) -> Self
 pub fn Angle::normalized(Self) -> Self
-pub fn Angle::op_ge(Self, Self) -> Bool
-pub fn Angle::op_gt(Self, Self) -> Bool
-pub fn Angle::op_le(Self, Self) -> Bool
-pub fn Angle::op_lt(Self, Self) -> Bool
 pub fn Angle::quadrant(Self) -> Quadrant
 pub fn Angle::rad(Double) -> Self
 pub fn Angle::ratio_to(Self, Self) -> Double
@@ -5399,10 +5391,6 @@ pub fn Decimal::is_integer(Self) -> Bool
 pub fn Decimal::is_negative(Self) -> Bool
 pub fn Decimal::is_zero(Self) -> Bool
 pub fn Decimal::neg(Self) -> Self
-pub fn Decimal::op_ge(Self, Self) -> Bool
-pub fn Decimal::op_gt(Self, Self) -> Bool
-pub fn Decimal::op_le(Self, Self) -> Bool
-pub fn Decimal::op_lt(Self, Self) -> Bool
 pub fn Decimal::output() -> CastInfo
 pub fn Decimal::repr(Self) -> String
 pub fn Decimal::round(Self, Int32) -> Self?
@@ -5678,10 +5666,6 @@ pub fn Duration::is_zero(Self) -> Bool
 pub fn Duration::minutes(Self) -> Double
 pub fn Duration::mul(Self, Double) -> Self
 pub fn Duration::neg(Self) -> Self
-pub fn Duration::op_ge(Self, Self) -> Bool
-pub fn Duration::op_gt(Self, Self) -> Bool
-pub fn Duration::op_le(Self, Self) -> Bool
-pub fn Duration::op_lt(Self, Self) -> Bool
 pub fn Duration::output() -> CastInfo
 pub fn Duration::repr(Self) -> String
 pub fn Duration::seconds(Self) -> Double
@@ -5890,10 +5874,6 @@ pub fn Em::get(Self) -> Double
 pub fn Em::is_zero(Self) -> Bool
 pub fn Em::new(Double) -> Self
 pub fn Em::one() -> Self
-pub fn Em::op_ge(Self, Self) -> Bool
-pub fn Em::op_gt(Self, Self) -> Bool
-pub fn Em::op_le(Self, Self) -> Bool
-pub fn Em::op_lt(Self, Self) -> Bool
 pub fn Em::ratio_to(Self, Self) -> Double
 pub fn Em::repr(Self) -> String
 pub fn Em::resolve(Self, StyleChain) -> Abs
@@ -6308,10 +6288,6 @@ pub(all) enum FixedAlignment {
 pub fn FixedAlignment::compare(Self, Self) -> Int32
 pub fn FixedAlignment::from_side(Side) -> Self
 pub fn FixedAlignment::inv(Self) -> Self
-pub fn FixedAlignment::op_ge(Self, Self) -> Bool
-pub fn FixedAlignment::op_gt(Self, Self) -> Bool
-pub fn FixedAlignment::op_le(Self, Self) -> Bool
-pub fn FixedAlignment::op_lt(Self, Self) -> Bool
 pub fn FixedAlignment::position(Self, Abs) -> Abs
 
 #derive(Eq)
@@ -6684,10 +6660,6 @@ pub fn Fr::div_by(Self, Double) -> Self
 pub fn Fr::get(Self) -> Double
 pub fn Fr::new(Double) -> Self
 pub fn Fr::one() -> Self
-pub fn Fr::op_ge(Self, Self) -> Bool
-pub fn Fr::op_gt(Self, Self) -> Bool
-pub fn Fr::op_le(Self, Self) -> Bool
-pub fn Fr::op_lt(Self, Self) -> Bool
 pub fn Fr::ratio_to(Self, Self) -> Double
 pub fn Fr::repr(Self) -> String
 pub fn Fr::share(Self, Self, Abs) -> Abs
@@ -10117,10 +10089,6 @@ pub fn Ratio::mul_ratio(Self, Self) -> Self
 pub fn Ratio::new(Double) -> Self
 pub fn[T : Numeric] Ratio::of(Self, T) -> T
 pub fn Ratio::one() -> Self
-pub fn Ratio::op_ge(Self, Self) -> Bool
-pub fn Ratio::op_gt(Self, Self) -> Bool
-pub fn Ratio::op_le(Self, Self) -> Bool
-pub fn Ratio::op_lt(Self, Self) -> Bool
 pub fn Ratio::ratio_to(Self, Self) -> Double
 pub fn Ratio::recip(Self) -> Self
 pub fn Ratio::repr(Self) -> String
@@ -12935,10 +12903,6 @@ pub fn Version::compare(Self, Self) -> Int32
 pub fn Version::component(Self, String) -> Int64 raise HintedError
 pub fn Version::input() -> CastInfo
 pub fn Version::new() -> Self
-pub fn Version::op_ge(Self, Self) -> Bool
-pub fn Version::op_gt(Self, Self) -> Bool
-pub fn Version::op_le(Self, Self) -> Bool
-pub fn Version::op_lt(Self, Self) -> Bool
 pub fn Version::output() -> CastInfo
 pub fn Version::push(Self, UInt32) -> Unit
 pub fn Version::repr(Self) -> String

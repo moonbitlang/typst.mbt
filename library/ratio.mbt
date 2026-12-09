@@ -16,7 +16,7 @@ pub extend Ratio with Default::{default}
 pub extend Ratio with Eq::{not_equal, equal}
 
 ///|
-pub extend Ratio with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend Ratio with Compare::{compare}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
