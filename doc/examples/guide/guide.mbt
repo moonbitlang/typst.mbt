@@ -1,6 +1,6 @@
 // The samples of docs/edsl-guide.md as compiled code. The section numbers
 // refer to that document; `guide_test.mbt` checks what the guide says about
-// each sample. `python3 scripts/edsl_guide_check.py` checks that every
+// each sample. `moonx scripts/edsl_guide_check.mbtx` checks that every
 // sample of the guide is in this file.
 
 ///|

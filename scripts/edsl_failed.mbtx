@@ -1,0 +1,213 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+}
+---
+
+///|
+fn strip_trailing_cr(s : String) -> String {
+  if s.has_suffix("\r") {
+    s[:s.length() - 1].to_owned()
+  } else {
+    s
+  }
+}
+
+///|
+fn parse_uint_prefix(s : StringView) -> (Int32, Int32)? {
+  let mut i = 0
+  while i < s.length() {
+    let cu = s.code_unit_at(i).to_int()
+    if cu >= 48 && cu <= 57 {
+      i += 1
+    } else {
+      break
+    }
+  }
+  if i == 0 {
+    return None
+  }
+  let n = @string.parse_int(s[:i]) catch { _ => return None }
+  Some((n, i))
+}
+
+///|
+/// Search for `tests/edsl_gen/s(\d+)/gen_cases\.mbt:(\d+):\d+`
+fn find_location(line : String) -> (Int32, Int32)? {
+  let prefix = "tests/edsl_gen/s"
+  let mut pos = 0
+  while pos < line.length() {
+    match line[pos:].find(prefix) {
+      None => return None
+      Some(rel) => {
+        let start = pos + rel + prefix.length()
+        match parse_uint_prefix(line[start:]) {
+          Some((shard, n1)) => {
+            let after_shard = line[start + n1:]
+            let mid = "/gen_cases.mbt:"
+            if after_shard.has_prefix(mid) {
+              let after_mid = after_shard[mid.length():]
+              match parse_uint_prefix(after_mid) {
+                Some((line_no, n2)) => {
+                  let after_ln = after_mid[n2:]
+                  if after_ln.has_prefix(":") &&
+                    parse_uint_prefix(after_ln[1:]) is Some(_) {
+                    return Some((shard, line_no))
+                  }
+                }
+                None => ()
+              }
+            }
+          }
+          None => ()
+        }
+        pos = pos + rel + 1
+      }
+    }
+  }
+  None
+}
+
+///|
+fn strip_box_prefix(s : String) -> String {
+  let mut i = 0
+  let n = s.length()
+  while i < n {
+    let ch = s.get_char(i).unwrap()
+    if ch == '─' || ch == ' ' {
+      i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+    } else {
+      break
+    }
+  }
+  s[i:].trim().to_owned()
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  if argv.length() < 4 {
+    println(
+      "Usage: moonx scripts/edsl_failed.mbtx <check log> <manifest.tsv> <failed.txt>",
+    )
+    @env.exit(2)
+  }
+  let log_path = argv[1]
+  let manifest_path = argv[2]
+  let failed_path = argv[3]
+
+  let ranges : Array[(Int32, Int32, Int32, Int32)] = []
+  let manifest_text = @utf8.decode_lossy(@fs.read_file(manifest_path).binary())
+  let mut col : Map[String, Int32] = Map([])
+  let mut first_line = true
+  for raw in manifest_text.split("\n") {
+    let line = strip_trailing_cr(raw.to_owned())
+    if first_line {
+      first_line = false
+      col = Map([])
+      let mut idx = 0
+      for name in line.split("\t") {
+        col[name.to_owned()] = idx
+        idx += 1
+      }
+      continue
+    }
+    if line.is_empty() {
+      continue
+    }
+    let row : Array[String] = []
+    for f in line.split("\t") {
+      row.push(f.to_owned())
+    }
+    let shard = @string.parse_int(row[col.get("shard").unwrap()])
+    let fl = @string.parse_int(row[col.get("first_line").unwrap()])
+    let ll = @string.parse_int(row[col.get("last_line").unwrap()])
+    let number = @string.parse_int(row[col.get("number").unwrap()])
+    ranges.push((shard, fl, ll, number))
+  }
+
+  let known : Map[Int32, Unit] = Map([])
+  if @fs.exists(failed_path) {
+    let text = @utf8.decode_lossy(@fs.read_file(failed_path).binary())
+    for raw in text.split("\n") {
+      let line = strip_trailing_cr(raw.to_owned())
+      match line.find("\t") {
+        Some(tab) => {
+          let n = @string.parse_int(line[:tab]) catch { _ => continue }
+          known[n] = ()
+        }
+        None => ()
+      }
+    }
+  }
+
+  let found : Map[Int32, String] = Map([])
+  let mut in_error = false
+  let mut place : (Int32, Int32)? = None
+  let log_text = @utf8.decode_lossy(@fs.read_file(log_path).binary())
+  for raw in log_text.split("\n") {
+    let line = strip_trailing_cr(raw.to_owned())
+    if line.has_prefix("Error:") {
+      in_error = true
+      place = None
+      continue
+    }
+    if line.has_prefix("Warning:") {
+      in_error = false
+      continue
+    }
+    if !in_error {
+      continue
+    }
+    if place is None {
+      match find_location(line) {
+        Some(loc) => {
+          place = Some(loc)
+          continue
+        }
+        None => ()
+      }
+    }
+    match (place, line.find("╰")) {
+      (Some((shard, at)), Some(idx)) => {
+        let message = strip_box_prefix(line[idx + 1:].to_owned())
+        for r in ranges {
+          let (s, first, last, number) = r
+          if s == shard && first <= at && at <= last {
+            if !found.contains(number) {
+              found[number] = message
+            }
+            break
+          }
+        }
+        in_error = false
+      }
+      _ => ()
+    }
+  }
+
+  let new_nums : Array[Int32] = []
+  for n in found.keys() {
+    if !known.contains(n) {
+      new_nums.push(n)
+    }
+  }
+  new_nums.sort()
+  let buf = StringBuilder()
+  for number in new_nums {
+    let msg = found.get(number).unwrap()
+    buf.write_string("\{number}\t\{msg}\n")
+  }
+  if !new_nums.is_empty() || !@fs.exists(failed_path) {
+    @fs.write_file(
+      failed_path,
+      buf.to_string(),
+      append=true,
+      create_mode=@fs.CreateMode::OpenOrCreate,
+    )
+  }
+  println(new_nums.length())
+}

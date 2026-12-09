@@ -1,0 +1,311 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+}
+---
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+fn is_word_char(cu : Int32) -> Bool {
+  (cu >= 65 && cu <= 90) ||
+  (cu >= 97 && cu <= 122) ||
+  (cu >= 48 && cu <= 57) ||
+  cu == 95
+}
+
+///|
+fn has_word_boundary_before(s : String, idx : Int32) -> Bool {
+  idx == 0 || !is_word_char(s.code_unit_at(idx - 1).to_int())
+}
+
+///|
+fn has_word_boundary_after(s : String, idx : Int32) -> Bool {
+  idx >= s.length() || !is_word_char(s.code_unit_at(idx).to_int())
+}
+
+///|
+fn contains_token(
+  s : String,
+  tok : String,
+  wb_before~ : Bool,
+  wb_after~ : Bool,
+) -> Bool {
+  let mut pos = 0
+  while pos < s.length() {
+    match s[pos:].find(tok) {
+      None => return false
+      Some(rel) => {
+        let start = pos + rel
+        let end = start + tok.length()
+        if (!wb_before || has_word_boundary_before(s, start)) &&
+          (!wb_after || has_word_boundary_after(s, end)) {
+          return true
+        }
+        pos = start + 1
+      }
+    }
+  }
+  false
+}
+
+///|
+fn remove_token(
+  s : String,
+  tok : String,
+  wb_before~ : Bool,
+  wb_after~ : Bool,
+) -> String {
+  let buf = StringBuilder()
+  let mut pos = 0
+  let mut i = 0
+  while i < s.length() {
+    match s[i:].find(tok) {
+      None => {
+        buf.write_string(s[pos:].to_owned())
+        return buf.to_string()
+      }
+      Some(rel) => {
+        let start = i + rel
+        let end = start + tok.length()
+        if (!wb_before || has_word_boundary_before(s, start)) &&
+          (!wb_after || has_word_boundary_after(s, end)) {
+          buf.write_string(s[pos:start].to_owned())
+          pos = end
+          i = end
+        } else {
+          i = start + 1
+        }
+      }
+    }
+  }
+  buf.write_string(s[pos:].to_owned())
+  buf.to_string()
+}
+
+///|
+/// Match `&(@library.)?World\b`
+fn has_raw_world(code : String) -> Bool {
+  contains_token(code, "&World", wb_before=false, wb_after=true) ||
+  contains_token(code, "&@library.World", wb_before=false, wb_after=true)
+}
+
+///|
+/// Match `\b(world|tracked)\.raw\b`
+fn has_raw_field(code : String) -> Bool {
+  contains_token(code, "world.raw", wb_before=true, wb_after=true) ||
+  contains_token(code, "tracked.raw", wb_before=true, wb_after=true)
+}
+
+///|
+/// Match `\b(?:World::(library|main)\b|world\.(library|main)\(\))`
+fn has_untracked(code : String) -> Bool {
+  contains_token(code, "World::library", wb_before=true, wb_after=true) ||
+  contains_token(code, "World::main", wb_before=true, wb_after=true) ||
+  contains_token(code, "world.library()", wb_before=true, wb_after=false) ||
+  contains_token(code, "world.main()", wb_before=true, wb_after=false)
+}
+
+///|
+/// Match `\bWorld::(source|file|book|font|today)\b`
+fn has_raw_read(code : String) -> Bool {
+  contains_token(code, "World::source", wb_before=true, wb_after=true) ||
+  contains_token(code, "World::file", wb_before=true, wb_after=true) ||
+  contains_token(code, "World::book", wb_before=true, wb_after=true) ||
+  contains_token(code, "World::font", wb_before=true, wb_after=true) ||
+  contains_token(code, "World::today", wb_before=true, wb_after=true)
+}
+
+///|
+fn strip_allowed_raw_uses(code : String) -> String {
+  let mut rest = code
+  rest = remove_token(
+    rest,
+    "world : &@library.World",
+    wb_before=true,
+    wb_after=true,
+  )
+  rest = remove_token(
+    rest,
+    "compile_impl(world,",
+    wb_before=true,
+    wb_after=false,
+  )
+  rest = remove_token(
+    rest,
+    "compile_with(world,",
+    wb_before=true,
+    wb_after=false,
+  )
+  rest = remove_token(
+    rest,
+    "@library.TrackedWorld::new(world,",
+    wb_before=false,
+    wb_after=false,
+  )
+  rest = remove_token(rest, "world.main()", wb_before=true, wb_after=false)
+  rest = remove_token(rest, "world.library()", wb_before=true, wb_after=false)
+  rest = remove_token(rest, "world: tracked", wb_before=true, wb_after=true)
+  rest
+}
+
+///|
+async fn walk_sources(
+  root : String,
+  rel : String,
+  out : Array[(String, String)],
+) -> Unit {
+  let dir = join_path(root, rel)
+  if !@fs.exists(dir) {
+    return
+  }
+  let entries = @fs.readdir(dir, include_hidden=false, sort=true)
+  let files : Array[String] = []
+  let dirs : Array[String] = []
+  for name in entries {
+    let full = join_path(dir, name)
+    let k = @fs.kind(full, follow_symlink=true) catch {
+      _ => @fs.FileKind::Unknown
+    }
+    match k {
+      @fs.FileKind::Directory => dirs.push(name)
+      _ => files.push(name)
+    }
+  }
+  files.sort_by(lex_compare)
+  dirs.sort_by(lex_compare)
+  for name in files {
+    if !name.has_suffix(".mbt") {
+      continue
+    }
+    if name.has_suffix("_test.mbt") || name.has_suffix("_wbtest.mbt") {
+      continue
+    }
+    let child_rel = "\{rel}/\{name}"
+    out.push((child_rel, join_path(root, child_rel)))
+  }
+  for sub in dirs {
+    walk_sources(root, "\{rel}/\{sub}", out)
+  }
+}
+
+///|
+fn is_raw_world_file(rel : String) -> Bool {
+  rel == "library/tracked_world.mbt" ||
+  rel == "library/memo_check.mbt" ||
+  rel == "typst/lib.mbt"
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let engine = [
+    "library", "eval", "realize", "layout", "html", "bundle", "svg", "pdf", "render",
+    "typst",
+  ]
+  let files : Array[(String, String)] = []
+  for pkg in engine {
+    walk_sources(root, pkg, files)
+  }
+  let problems : Array[(String, Int32, String, String)] = []
+  for item in files {
+    let (rel, path) = item
+    let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+    let mut number = 0
+    for raw in text.split("\n") {
+      number += 1
+      let line = raw.to_owned()
+      let code = match line.find("//") {
+        Some(idx) => line[:idx].to_owned()
+        None => line
+      }
+      if has_raw_world(code) && !is_raw_world_file(rel) {
+        problems.push((rel, number, "a raw world", line))
+      }
+      if rel.has_prefix("library/") &&
+        rel != "library/tracked_world.mbt" &&
+        has_raw_field(code) {
+        problems.push((rel, number, "the raw world of a tracked world", line))
+      }
+      if has_untracked(code) && !is_raw_world_file(rel) {
+        problems.push((rel, number, "an untracked read of the world", line))
+      }
+      if rel == "typst/lib.mbt" {
+        let rest = strip_allowed_raw_uses(code)
+        if has_raw_read(code) ||
+          contains_token(rest, "world", wb_before=true, wb_after=true) {
+          problems.push((rel, number, "a use of the raw world", line))
+        }
+      }
+    }
+  }
+  for p in problems {
+    let (rel, number, what, line) = p
+    println("\{rel}:\{number}: \{what}: \{line.trim()}")
+  }
+  if !problems.is_empty() {
+    @stdio.stderr.write(
+      "tracked_world_check.mbtx: \{problems.length()} problems\n",
+    )
+    @env.exit(1)
+  }
+  println(
+    "tracked_world_check.mbtx: engine code reads the world through the tracked world",
+  )
+}

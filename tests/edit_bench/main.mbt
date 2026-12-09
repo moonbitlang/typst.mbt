@@ -8,7 +8,7 @@
 // Without arguments it prints the table. With arguments it runs one
 // scenario (`<document>:<place>:<edit|replace|parse>`, e.g.
 // `big:middle:replace`) for that many edits and prints nothing: the form
-// for counting allocations with `scripts/alloc_sites.py` (the difference
+// for counting allocations with `scripts/alloc_sites.mbtx` (the difference
 // of two runs with different numbers of edits, divided by the difference
 // of the numbers).
 //

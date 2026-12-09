@@ -1,0 +1,246 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+}
+---
+
+///|
+const GUIDE : String = "docs/edsl-guide.md"
+
+///|
+const PACKAGE : String = "doc/examples/guide"
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+fn is_ws(cu : Int32) -> Bool {
+  cu == 32 || cu == 9 || cu == 10 || cu == 13 || cu == 11 || cu == 12
+}
+
+///|
+fn rstrip_ws(s : String) -> String {
+  let mut end = s.length()
+  while end > 0 && is_ws(s.code_unit_at(end - 1).to_int()) {
+    end -= 1
+  }
+  s[:end].to_owned()
+}
+
+///|
+fn lstrip_ws(s : String) -> String {
+  let mut start = 0
+  while start < s.length() && is_ws(s.code_unit_at(start).to_int()) {
+    start += 1
+  }
+  s[start:].to_owned()
+}
+
+///|
+async fn lines_of(root : String, path : String) -> Array[String] {
+  let text = @utf8.decode_lossy(@fs.read_file(join_path(root, path)).binary())
+  let out : Array[String] = []
+  for raw in text.split("\n") {
+    out.push(rstrip_ws(raw.to_owned()))
+  }
+  out
+}
+
+///|
+fn replace_numbers(s : String) -> String {
+  let buf = StringBuilder()
+  let mut in_num = false
+  for ch in s {
+    if ch >= '0' && ch <= '9' {
+      if !in_num {
+        in_num = true
+        buf.write_char('N')
+      }
+    } else {
+      in_num = false
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn numberless(lines : Array[String]) -> Array[String] {
+  let out : Array[String] = []
+  for line in lines {
+    out.push(replace_numbers(line))
+  }
+  out
+}
+
+///|
+fn expected_outputs(lines : Array[String]) -> Array[String] {
+  let out : Array[String] = []
+  for line in lines {
+    let stripped = lstrip_ws(line)
+    if stripped.has_prefix("#|") {
+      out.push(stripped[2:].to_owned())
+    } else {
+      out.push(line)
+    }
+  }
+  numberless(out)
+}
+
+///|
+fn extract_blocks(
+  lines : Array[String],
+) -> Array[(String, Int32, Array[String])] {
+  let out : Array[(String, Int32, Array[String])] = []
+  let mut start : Int32? = None
+  for i, line in lines {
+    let stripped = lstrip_ws(line)
+    if stripped.has_prefix("~~~") ||
+      (
+        stripped.has_prefix("```") &&
+        (line != stripped || line.has_prefix("````"))
+      ) {
+      println("\{GUIDE}:\{i + 1}: unsupported fence: \{line}")
+      @env.exit(1)
+    }
+    if !line.has_prefix("```") {
+      continue
+    }
+    match start {
+      None => start = Some(i)
+      Some(s) =>
+        if line != "```" {
+          println("\{GUIDE}:\{i + 1}: a fence inside a block: \{line}")
+          @env.exit(1)
+        } else {
+          let lang = lines[s][3:].trim().to_owned()
+          let block : Array[String] = []
+          for j in (s + 1)..<i {
+            block.push(lines[j])
+          }
+          out.push((lang, s + 1, block))
+          start = None
+        }
+    }
+  }
+  match start {
+    Some(s) => {
+      println("\{GUIDE}:\{s + 1}: unclosed block")
+      @env.exit(1)
+    }
+    None => ()
+  }
+  out
+}
+
+///|
+fn contains_subseq(haystack : Array[String], needle : Array[String]) -> Bool {
+  let n = needle.length()
+  if n > haystack.length() {
+    return false
+  }
+  for i in 0..<=(haystack.length() - n) {
+    let mut ok = true
+    for j in 0..<n {
+      if haystack[i + j] != needle[j] {
+        ok = false
+        break
+      }
+    }
+    if ok {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn format_int_list(nums : Array[Int32]) -> String {
+  let parts : Array[String] = []
+  for n in nums {
+    parts.push(n.to_string())
+  }
+  "[" + parts.join(", ") + "]"
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let source_names : Map[String, String] = Map([
+    ("moonbit", "guide.mbt"),
+    ("text", "guide_test.mbt"),
+    ("pkg", "moon.pkg"),
+  ])
+  let sources : Map[String, Array[String]] = Map([])
+  for lang, name in source_names {
+    let lines = lines_of(root, "\{PACKAGE}/\{name}")
+    sources[lang] = if lang == "text" { expected_outputs(lines) } else { lines }
+  }
+  let mut checked = 0
+  let unchecked : Array[Int32] = []
+  let failed : Array[String] = []
+  for item in extract_blocks(lines_of(root, GUIDE)) {
+    let (lang, line, raw_block) = item
+    let block = if lang == "text" { numberless(raw_block) } else { raw_block }
+    if lang.is_empty() {
+      unchecked.push(line)
+    } else if !sources.contains(lang) {
+      failed.push("\{GUIDE}:\{line}: unknown language `\{lang}`")
+    } else if block.is_empty() ||
+      !contains_subseq(sources.get(lang).unwrap(), block) {
+      let first = if block.is_empty() { "[]" } else { "['\{block[0]}']" }
+      let fname = source_names.get(lang).unwrap()
+      failed.push("\{GUIDE}:\{line}: not in \{PACKAGE}/\{fname}: \{first}")
+    } else {
+      checked += 1
+    }
+  }
+  for msg in failed {
+    println(msg)
+  }
+  println(
+    "\{checked} blocks are in \{PACKAGE}, \{failed.length()} are not; not checked (no language): lines \{format_int_list(unchecked)}",
+  )
+  if !failed.is_empty() {
+    @env.exit(1)
+  }
+}
