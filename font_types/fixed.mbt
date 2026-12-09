@@ -11,11 +11,6 @@ pub(all) struct Fixed(Int32)
 pub extend Fixed with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Fixed with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Fixed with Hash::{hash, hash_combine}
@@ -34,11 +29,6 @@ pub(all) struct F26Dot6(Int32)
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend F26Dot6 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend F26Dot6 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -61,11 +51,6 @@ pub(all) struct F2Dot14(Int32)
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend F2Dot14 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend F2Dot14 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

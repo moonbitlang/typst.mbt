@@ -13,11 +13,6 @@ pub(all) struct Slot(Int32)
 pub extend Slot with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Slot with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Slot with Hash::{hash, hash_combine}
@@ -36,11 +31,6 @@ pub(all) struct Func(Int32)
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Func with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Func with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -63,11 +53,6 @@ pub(all) struct FuncType(Int32)
 pub extend FuncType with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FuncType with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend FuncType with Hash::{hash, hash_combine}
@@ -86,11 +71,6 @@ pub(all) struct InternalFunc(Int32)
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend InternalFunc with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend InternalFunc with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -113,11 +93,6 @@ pub(all) struct Global(Int32)
 pub extend Global with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Global with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Global with Hash::{hash, hash_combine}
@@ -136,11 +111,6 @@ pub(all) struct Memory(Int32)
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Memory with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Memory with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -163,11 +133,6 @@ pub(all) struct Table(Int32)
 pub extend Table with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Table with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Table with Hash::{hash, hash_combine}
@@ -188,11 +153,6 @@ pub(all) struct Data(Int32)
 pub extend Data with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Data with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Data with Hash::{hash, hash_combine}
@@ -211,11 +171,6 @@ pub(all) struct Elem(Int32)
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend Elem with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Elem with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

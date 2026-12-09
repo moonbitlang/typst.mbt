@@ -44,11 +44,6 @@ pub extend PackedIndex with Eq::{not_equal, equal}
 pub extend PackedIndex with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PackedIndex with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend PackedIndex with @debug.Debug::{to_repr}

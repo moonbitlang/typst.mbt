@@ -16,7 +16,7 @@ pub extend Duration with Eq::{not_equal, equal}
 pub extend Duration with Hash::{hash, hash_combine}
 
 ///|
-pub extend Duration with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend Duration with Compare::{compare}
 
 ///|
 /// Whether the duration is empty / zero.

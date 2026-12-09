@@ -61,11 +61,6 @@ pub impl Compare for Scalar with fn compare(self, other) {
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Scalar with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 pub impl Hash for Scalar with fn hash_combine(self, hasher) {
   // `0.0 == -0.0` must hash equally only if bits are equal upstream: upstream
   // hashes `to_bits`, so we do the same.

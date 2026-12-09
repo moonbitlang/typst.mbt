@@ -164,11 +164,6 @@ pub impl Compare for Element with fn compare(self, other) {
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Element with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// Create an element descriptor.
 pub fn Element::new(
   name~ : String,

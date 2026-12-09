@@ -2126,10 +2126,6 @@ pub fn Tag::from_bytes(Bytes) -> Self
 pub fn Tag::from_bytes_lossy(BytesView) -> Self
 pub fn Tag::from_str(String) -> Self
 pub fn Tag::is_null(Self) -> Bool
-pub fn Tag::op_ge(Self, Self) -> Bool
-pub fn Tag::op_gt(Self, Self) -> Bool
-pub fn Tag::op_le(Self, Self) -> Bool
-pub fn Tag::op_lt(Self, Self) -> Bool
 pub fn Tag::output(Self, &Logger) -> Unit
 pub fn Tag::to_bytes(Self) -> Bytes
 pub fn Tag::to_chars(Self) -> Array[Char]

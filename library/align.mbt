@@ -521,11 +521,6 @@ pub(all) enum VAlignment {
 pub extend VAlignment with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend VAlignment with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend VAlignment with Hash::{hash, hash_combine}
@@ -647,11 +642,6 @@ pub(all) enum OuterVAlignment {
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend OuterVAlignment with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend OuterVAlignment with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -956,7 +946,7 @@ pub(all) enum FixedAlignment {
 pub extend FixedAlignment with Eq::{not_equal, equal}
 
 ///|
-pub extend FixedAlignment with Compare::{op_lt, op_le, op_ge, compare, op_gt}
+pub extend FixedAlignment with Compare::{compare}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

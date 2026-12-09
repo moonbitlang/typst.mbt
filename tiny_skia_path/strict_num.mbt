@@ -63,11 +63,6 @@ pub impl Compare for FiniteF32 with fn compare(self, other) {
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FiniteF32 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 pub impl Hash for FiniteF32 with fn hash_combine(self, hasher) {
   hasher.combine_uint(self.0.reinterpret_as_uint())
 }
@@ -133,11 +128,6 @@ pub impl Compare for FiniteF64 with fn compare(self, other) {
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FiniteF64 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 pub impl Hash for FiniteF64 with fn hash_combine(self, hasher) {
   hasher.combine_uint64(self.0.reinterpret_as_uint64())
 }
@@ -166,11 +156,6 @@ pub extend PositiveF32 with Default::{default}
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend PositiveF32 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PositiveF32 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -227,11 +212,6 @@ pub extend PositiveF64 with Default::{default}
 pub extend PositiveF64 with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PositiveF64 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend PositiveF64 with Hash::{hash, hash_combine}
@@ -281,17 +261,6 @@ pub extend NonZeroPositiveF32 with @debug.Debug::{to_repr}
 pub extend NonZeroPositiveF32 with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroPositiveF32 with Compare::{
-  op_lt,
-  op_le,
-  op_ge,
-  compare,
-  op_gt,
-}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NonZeroPositiveF32 with Hash::{hash, hash_combine}
@@ -336,17 +305,6 @@ pub extend NonZeroPositiveF64 with @debug.Debug::{to_repr}
 pub extend NonZeroPositiveF64 with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroPositiveF64 with Compare::{
-  op_lt,
-  op_le,
-  op_ge,
-  compare,
-  op_gt,
-}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NonZeroPositiveF64 with Hash::{hash, hash_combine}
@@ -389,11 +347,6 @@ pub extend NormalizedF32 with @debug.Debug::{to_repr}
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NormalizedF32 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NormalizedF32 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
@@ -496,11 +449,6 @@ pub extend NormalizedF64 with @debug.Debug::{to_repr}
 #deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend NormalizedF64 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NormalizedF64 with Compare::{op_lt, op_le, op_ge, compare, op_gt}
 
 ///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")

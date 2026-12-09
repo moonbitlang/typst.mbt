@@ -546,11 +546,6 @@ pub(all) struct EngineFunc(Int32)
 pub extend EngineFunc with Eq::{not_equal, equal}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend EngineFunc with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 #deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
 #doc(hidden)
 pub extend EngineFunc with Hash::{hash, hash_combine}

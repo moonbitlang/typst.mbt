@@ -97,11 +97,6 @@ pub impl Compare for Name with fn compare(a, b) {
 }
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Name with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 pub impl Readable for Name with fn read(r, _) {
   let start = r.offset()
   guard skip_name_like(r, true) is Some(_) else { return None }

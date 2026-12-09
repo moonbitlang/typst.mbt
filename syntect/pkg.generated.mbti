@@ -247,10 +247,6 @@ pub fn MatchPattern::regex_with_refs(Self, Region, ByteIndex) -> Regex
 #derive(Compare, Eq, @debug.Debug)
 pub(all) struct MatchPower(Double)
 pub fn MatchPower::compare(Self, Self) -> Int32
-pub fn MatchPower::op_ge(Self, Self) -> Bool
-pub fn MatchPower::op_gt(Self, Self) -> Bool
-pub fn MatchPower::op_le(Self, Self) -> Bool
-pub fn MatchPower::op_lt(Self, Self) -> Bool
 
 pub struct ParseState {
   // private fields

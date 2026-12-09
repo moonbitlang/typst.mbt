@@ -118,10 +118,6 @@ pub fn Date::minimum() -> Self
 pub fn Date::monday_based_week(Self) -> Int32
 pub fn Date::month(Self) -> Month
 pub fn Date::next_day(Self) -> Self?
-pub fn Date::op_ge(Self, Self) -> Bool
-pub fn Date::op_gt(Self, Self) -> Bool
-pub fn Date::op_le(Self, Self) -> Bool
-pub fn Date::op_lt(Self, Self) -> Bool
 pub fn Date::ordinal(Self) -> Int32
 pub fn Date::output(Self, &Logger) -> Unit
 pub fn Date::previous_day(Self) -> Self?
@@ -247,10 +243,6 @@ pub fn PrimitiveDateTime::monday_based_week(Self) -> Int32
 pub fn PrimitiveDateTime::month(Self) -> Month
 pub fn PrimitiveDateTime::nanosecond(Self) -> Int32
 pub fn PrimitiveDateTime::new(Date, Time) -> Self
-pub fn PrimitiveDateTime::op_ge(Self, Self) -> Bool
-pub fn PrimitiveDateTime::op_gt(Self, Self) -> Bool
-pub fn PrimitiveDateTime::op_le(Self, Self) -> Bool
-pub fn PrimitiveDateTime::op_lt(Self, Self) -> Bool
 pub fn PrimitiveDateTime::ordinal(Self) -> Int32
 pub fn PrimitiveDateTime::saturating_add(Self, Duration) -> Self
 pub fn PrimitiveDateTime::saturating_sub(Self, Duration) -> Self
@@ -299,10 +291,6 @@ pub fn Time::midnight() -> Self
 pub fn Time::millisecond(Self) -> Int32
 pub fn Time::minute(Self) -> Int32
 pub fn Time::nanosecond(Self) -> Int32
-pub fn Time::op_ge(Self, Self) -> Bool
-pub fn Time::op_gt(Self, Self) -> Bool
-pub fn Time::op_le(Self, Self) -> Bool
-pub fn Time::op_lt(Self, Self) -> Bool
 pub fn Time::second(Self) -> Int32
 pub fn Time::sub_duration(Self, Duration) -> Self
 pub fn Time::sub_time(Self, Self) -> Duration

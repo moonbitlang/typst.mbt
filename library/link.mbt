@@ -179,11 +179,6 @@ pub extend Url with Eq::{not_equal, equal}
 pub extend Url with Hash::{hash, hash_combine}
 
 ///|
-#deprecated("call as `Compare::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Url with Compare::{op_lt, op_le, op_ge, compare, op_gt}
-
-///|
 /// Create a URL from a string, checking the maximum length.
 pub fn Url::new(url : String) -> Url raise HintedError {
   if @syntax.utf8_len(url) > 8000 {
