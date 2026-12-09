@@ -196,7 +196,7 @@ fn Dumper::value(self : Dumper, value : @library.Value) -> String {
 ///|
 /// Whether a style is the derived half of a property that upstream stores
 /// as one `Derived<S, D>` value: the port keeps the loaded data in an
-/// internal companion field `<field>-derived` (`scripts/elemgen.py`), set
+/// internal companion field `<field>-derived` (`scripts/elemgen.mbtx`), set
 /// by the same rule. Upstream's dump has one property for the two.
 fn is_derived_companion(style : @library.Style) -> Bool {
   guard style is Property(p) else { return false }

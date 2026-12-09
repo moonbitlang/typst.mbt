@@ -1,5 +1,5 @@
 // The signatures of the generated EDSL constructors, as the translator sees
-// them. The table itself (`api_gen.mbt`) is written by `scripts/docgen.py`,
+// them. The table itself (`api_gen.mbt`) is written by `scripts/docgen.mbtx`,
 // so the translator never hard-codes a signature.
 
 ///|

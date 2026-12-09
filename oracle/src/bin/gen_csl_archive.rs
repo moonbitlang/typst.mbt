@@ -80,7 +80,7 @@ fn main() {
     }
     out.push_str("} derive(Eq, Hash, Debug)\n\n");
     // The derived methods are not called as methods of `ArchivedStyle`: their
-    // promotion is explicit and deprecated (scripts/promotions.py).
+    // promotion is explicit and deprecated (scripts/promotions.mbtx).
     for (tr, methods) in [
         ("Eq", "not_equal, equal"),
         ("Hash", "hash, hash_combine"),

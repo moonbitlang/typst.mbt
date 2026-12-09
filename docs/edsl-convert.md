@@ -57,7 +57,7 @@ definitions (6).
 
 ## 3. The API table
 
-`scripts/docgen.py` writes `doc/convert/api_gen.mbt` from the same data
+`scripts/docgen.mbtx` writes `doc/convert/api_gen.mbt` from the same data
 that generates the constructors. Per element function: the Typst path, the
 EDSL type, whether it has a constructor, a set rule and a selector, and per
 parameter the Typst field, the MoonBit name, the MoonBit type and how it is

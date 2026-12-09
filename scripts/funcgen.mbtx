@@ -1,0 +1,970 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Generate MoonBit native function wrappers (`library/funcs_gen.mbt`) and
+/// `register_scopes()` from `gen/manifest.json` and `scripts/typemap.json`.
+///
+/// Each `native_<key>() -> NativeFuncData` calls a handwritten implementation:
+///
+///     impl_<key>(self?, engine?, context?, args?, span?, params...) -> T [raise E]
+///
+/// where `E` is `SourceError` for `SourceResult` returns and `HintedError` for
+/// `StrResult`/`HintedStrResult` returns. A function with a plain return does
+/// not `raise`. Missing implementations get stubs in `library/funcs_todo_gen.mbt`.
+///
+/// Non-trivial `#[default(..)]` values call `impl_<key>__<param>_default()`.
+/// A `Spanned<T>` parameter default skips the literal shortcut so the call-site
+/// span is always attached.
+///
+/// Usage: moonx scripts/funcgen.mbtx
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("funcgen: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("funcgen: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+struct TypeMapData {
+  typemap : Map[String, String]
+  generics : Map[String, String]
+}
+
+///|
+async fn load_typemap(root : String) -> TypeMapData {
+  let text = @fs.read_file(root + "/scripts/typemap.json").text()
+  let parsed = @json.parse(text) catch {
+    e => {
+      die("funcgen: failed to parse typemap.json: \{e}")
+      Json::null()
+    }
+  }
+  let typemap : Map[String, String] = Map([])
+  let generics : Map[String, String] = Map([])
+  match parsed {
+    Object(m) => {
+      match m.get("typemap") {
+        Some(Object(tm)) =>
+          for k, v in tm {
+            match v {
+              String(s) => typemap[k] = s
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+      match m.get("generics") {
+        Some(Object(gm)) =>
+          for k, v in gm {
+            match v {
+              String(s) => generics[k] = s
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+    }
+    _ => ()
+  }
+  { typemap, generics, }
+}
+
+///|
+fn split_generics(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let mut depth = 0
+  let cur = StringBuilder()
+  for i in 0..<s.length() {
+    let ch = s[i].to_int()
+    if ch == '<'.to_int() {
+      depth += 1
+    } else if ch == '>'.to_int() {
+      depth -= 1
+    }
+    if ch == ','.to_int() && depth == 0 {
+      out.push(cur.to_string().trim().to_owned())
+      cur.reset()
+    } else {
+      cur.write_char(ch.unsafe_to_char())
+    }
+  }
+  let last = cur.to_string().trim().to_owned()
+  if !last.is_empty() {
+    out.push(last)
+  }
+  out
+}
+
+///|
+fn split_generic_call(s : String) -> (String, String)? {
+  if !s.has_suffix(">") {
+    return None
+  }
+  let mut lt = -1
+  for i in 0..<s.length() {
+    if s[i].to_int() == '<'.to_int() {
+      lt = i
+      break
+    }
+  }
+  if lt <= 0 {
+    return None
+  }
+  let head = s[:lt].to_owned()
+  for i in 0..<head.length() {
+    let c = head[i].to_int()
+    let ok = (c >= 'a'.to_int() && c <= 'z'.to_int()) ||
+      (c >= 'A'.to_int() && c <= 'Z'.to_int()) ||
+      (c >= '0'.to_int() && c <= '9'.to_int()) ||
+      c == '_'.to_int()
+    if !ok {
+      return None
+    }
+  }
+  Some((head, s[lt + 1:s.length() - 1].to_owned()))
+}
+
+///|
+fn mbt_type(tm : TypeMapData, rust_in : String) -> String {
+  let rust = rust_in.trim().to_owned()
+  match tm.typemap.get(rust) {
+    Some(v) => return v
+    None => ()
+  }
+  match split_generic_call(rust) {
+    Some(("Option", inner_r)) => {
+      let inner = mbt_type(tm, inner_r)
+      if inner == "Value" && inner_r != "Value" {
+        "Value"
+      } else {
+        inner + "?"
+      }
+    }
+    Some(("Derived", args_s)) => {
+      let args = split_generics(args_s)
+      mbt_type(tm, args[0])
+    }
+    Some(("Vec", inner_r)) => {
+      let inner = mbt_type(tm, inner_r)
+      if inner == "Value" && inner_r != "Value" {
+        "Value"
+      } else {
+        "Array[\{inner}]"
+      }
+    }
+    Some((head, args_s)) =>
+      match tm.generics.get(head) {
+        Some(mhead) => {
+          let args = split_generics(args_s)
+          let mapped : Array[String] = []
+          for a in args {
+            let x = mbt_type(tm, a)
+            if x == "Value" && a != "Value" {
+              return "Value"
+            }
+            mapped.push(x)
+          }
+          let joined = mapped.join(", ")
+          "\{mhead}[\{joined}]"
+        }
+        None => "Value"
+      }
+    None => "Value"
+  }
+}
+
+///|
+fn accessor_name(name : String) -> String {
+  match name {
+    "dictionary" => "dict"
+    "arguments" => "args"
+    "function" => "func"
+    "type" => "type_"
+    "module" => "module_"
+    _ => name.replace_all(old="-", new="_")
+  }
+}
+
+///|
+fn mbt_str(s : String) -> String {
+  Json::string(s).stringify().replace_all(old="\\{", new="\\\\{")
+}
+
+///|
+fn mbt_since(since : String?) -> String? {
+  match since {
+    None => None
+    Some("forever") => Some("since=Forever")
+    Some("unreleased") => Some("since=Unreleased")
+    Some(ver) => {
+      let parts = ver.split(".").map(fn(s) { s.to_owned() }).collect()
+      let major = @string.parse_int(parts[0]) catch { _ => 0 }
+      let minor = @string.parse_int(parts[1]) catch { _ => 0 }
+      let patch = @string.parse_int(parts[2]) catch { _ => 0 }
+      Some("since=Version(\{major}, \{minor}, \{patch})")
+    }
+  }
+}
+
+///|
+fn is_upper(c : Int32) -> Bool {
+  c >= 'A'.to_int() && c <= 'Z'.to_int()
+}
+
+///|
+fn is_lower(c : Int32) -> Bool {
+  c >= 'a'.to_int() && c <= 'z'.to_int()
+}
+
+///|
+fn is_lower_or_digit(c : Int32) -> Bool {
+  is_lower(c) || (c >= '0'.to_int() && c <= '9'.to_int())
+}
+
+///|
+fn snake(ident : String) -> String {
+  let buf = StringBuilder()
+  let n = ident.length()
+  for i in 0..<n {
+    let c = ident[i].to_int()
+    if is_upper(c) {
+      if i > 0 {
+        let prev = ident[i - 1].to_int()
+        let next_lower = i + 1 < n && is_lower(ident[i + 1].to_int())
+        if is_lower_or_digit(prev) || (is_upper(prev) && next_lower) {
+          buf.write_char('_')
+        }
+      }
+      buf.write_char((c + 32).unsafe_to_char())
+    } else {
+      buf.write_char(c.unsafe_to_char())
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn ascii_lower(s : String) -> String {
+  let buf = StringBuilder()
+  for i in 0..<s.length() {
+    let c = s[i].to_int()
+    if is_upper(c) {
+      buf.write_char((c + 32).unsafe_to_char())
+    } else {
+      buf.write_char(c.unsafe_to_char())
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn rstrip_underscores(s : String) -> String {
+  let mut end = s.length()
+  while end > 0 && s[end - 1].to_int() == '_'.to_int() {
+    end -= 1
+  }
+  s[:end].to_owned()
+}
+
+///|
+fn module_prefix(file : String) -> String? {
+  match file {
+    "typst-library/src/foundations/calc.rs" => Some("calc")
+    "typst-library/src/math/lr.rs" => Some("math")
+    "typst-library/src/math/root.rs" => Some("math")
+    "typst-library/src/math/style.rs" => Some("math")
+    _ => None
+  }
+}
+
+///|
+fn func_key(f : Map[String, Json]) -> String {
+  let ident = rstrip_underscores(j_str(f, "ident"))
+  match j_opt_str(f, "parent") {
+    Some(p) if !p.is_empty() => snake(p) + "_" + ident
+    _ =>
+      match module_prefix(j_str(f, "file")) {
+        Some(pref) => pref + "_" + ident
+        None => ident
+      }
+  }
+}
+
+///|
+fn elem_var(ident : String, file : String) -> String {
+  let mut s = snake(ident)
+  if !s.has_suffix("_elem") {
+    s = s + "_elem"
+  }
+  if ident == "UnderlineElem" ||
+    ident == "OverlineElem" ||
+    ident == "AttachElem" {
+    if file.contains("/math/") {
+      s = "math_" + s
+    } else if file.contains("typst-pdf") {
+      s = "pdf_" + s
+    }
+  }
+  s
+}
+
+///|
+fn strip_result(ty : String) -> (String, String) {
+  match split_generic_call(ty) {
+    Some(("SourceResult", inner)) => (inner, "SourceError")
+    Some(("StrResult", inner)) | Some(("HintedStrResult", inner)) =>
+      (inner, "HintedError")
+    _ => (ty, "HintedError")
+  }
+}
+
+///|
+fn ret_type(tm : TypeMapData, rust : String) -> String {
+  if rust == "()" || rust == "NoneValue" || rust == "Never" {
+    "Unit"
+  } else {
+    mbt_type(tm, rust)
+  }
+}
+
+///|
+fn unspanned(ty : String) -> (String, Bool) {
+  match split_generic_call(ty) {
+    Some(("Spanned", inner)) => (inner, true)
+    _ => (ty, false)
+  }
+}
+
+///|
+let re_int : @regexp.Regexp = @regexp.compile("^-?\\d+$") catch { _ => panic() }
+
+///|
+let re_uint : @regexp.Regexp = @regexp.compile("^\\d+$") catch { _ => panic() }
+
+///|
+let re_float : @regexp.Regexp = @regexp.compile("^-?\\d+(\\.\\d+)?$") catch {
+  _ => panic()
+}
+
+///|
+fn literal_default(mty : String, expr : String) -> String? {
+  let e = expr.trim().to_owned()
+  if mty == "Bool" && (e == "true" || e == "false") {
+    return Some(e)
+  }
+  if mty == "Int64" && re_int.execute(e[:]).matched() {
+    return Some(e + "L")
+  }
+  if (mty == "USize" || mty == "U64" || mty == "U32" || mty == "U8") &&
+    re_uint.execute(e[:]).matched() {
+    return Some("\{mty}(\{e}L)")
+  }
+  if mty == "Double" && re_float.execute(e[:]).matched() {
+    return Some(if e.contains(".") { e } else { e + ".0" })
+  }
+  if mty.has_prefix("Smart[") && e == "Smart::Auto" {
+    return Some("Smart::Auto")
+  }
+  if mty.has_suffix("?") && e == "None" {
+    return Some("None")
+  }
+  if mty == "Value" && e == "Value::None" {
+    return Some("None")
+  }
+  None
+}
+
+///|
+async fn defined_functions(lib : String) -> Map[String, Bool] {
+  let names : Map[String, Bool] = Map([])
+  let re = @regexp.compile("^(?:pub )?fn ([a-z_][a-z0-9_]*)\\(") catch {
+    _ => panic()
+  }
+  let files = @fs.readdir(lib, include_hidden=false, sort=true)
+  for fname in files {
+    if !fname.has_suffix(".mbt") || fname.has_suffix("_gen.mbt") {
+      continue
+    }
+    let src = @fs.read_file(lib + "/" + fname).text()
+    for line_v in src.split("\n") {
+      let m = re.execute(line_v)
+      if m.matched() {
+        names[m.get(1).unwrap().to_owned()] = true
+      }
+    }
+  }
+  names
+}
+
+///|
+fn j_str(obj : Map[String, Json], key : String) -> String {
+  match obj.get(key) {
+    Some(String(s)) => s
+    _ => ""
+  }
+}
+
+///|
+fn j_opt_str(obj : Map[String, Json], key : String) -> String? {
+  match obj.get(key) {
+    Some(String(s)) => Some(s)
+    _ => None
+  }
+}
+
+///|
+fn j_truthy(obj : Map[String, Json], key : String) -> Bool {
+  match obj.get(key) {
+    Some(True) => true
+    Some(String(s)) => !s.is_empty()
+    Some(Array(xs)) => !xs.is_empty()
+    Some(Object(m)) => !m.is_empty()
+    Some(Number(n, ..)) => n != 0.0
+    _ => false
+  }
+}
+
+///|
+fn j_str_array(obj : Map[String, Json], key : String) -> Array[String] {
+  let out : Array[String] = []
+  match obj.get(key) {
+    Some(Array(xs)) =>
+      for x in xs {
+        match x {
+          String(s) => out.push(s)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+fn j_objs(obj : Map[String, Json], key : String) -> Array[Map[String, Json]] {
+  let out : Array[Map[String, Json]] = []
+  match obj.get(key) {
+    Some(Array(xs)) =>
+      for x in xs {
+        match x {
+          Object(o) => out.push(o)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+fn bstr(b : Bool) -> String {
+  if b {
+    "true"
+  } else {
+    "false"
+  }
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let lib = root + "/library"
+  let tm = load_typemap(root)
+  let defined = defined_functions(lib)
+  let mtext = @fs.read_file(root + "/gen/manifest.json").text()
+  let parsed = @json.parse(mtext) catch {
+    e => {
+      die("funcgen: failed to parse manifest.json: \{e}")
+      Json::null()
+    }
+  }
+  let manifest = match parsed {
+    Object(m) => m
+    _ => Map([])
+  }
+  let m_types = j_objs(manifest, "types")
+  let m_elems = j_objs(manifest, "elems")
+  let m_funcs = j_objs(manifest, "funcs")
+  let m_scopes = j_objs(manifest, "scopes")
+  let acc : Map[String, String] = Map([
+    ("i64", "Type::int()"),
+    ("f64", "Type::float()"),
+    ("bool", "Type::bool()"),
+  ])
+  let type_names : Map[String, String] = Map([
+    ("i64", "int"),
+    ("f64", "float"),
+    ("bool", "bool"),
+  ])
+  for t in m_types {
+    let tid = j_str(t, "ident")
+    let tname = j_str(t, "name")
+    acc[tid] = "Type::\{accessor_name(tname)}()"
+    type_names[tid] = tname
+  }
+  let elem_files : Map[String, String] = Map([])
+  for e in m_elems {
+    elem_files[j_str(e, "ident")] = j_str(e, "file")
+  }
+  let func_scopes : Map[String, Map[String, Json]] = Map([])
+  for s in m_scopes {
+    func_scopes[j_str(s, "self_ty")] = s
+  }
+  let out : Array[String] = [
+    "// Generated by scripts/funcgen.mbtx from gen/manifest.json. Do not edit.\n",
+  ]
+  let todo : Array[String] = [
+    "// Generated stubs for native functions that are not ported yet.\n",
+  ]
+  let keys : Map[String, Bool] = Map([])
+  let mut todo_stub_count = 0
+  for f in m_funcs {
+    let key = func_key(f)
+    if keys.contains(key) {
+      continue
+    }
+    keys[key] = true
+    let impl_name = "impl_\{key}"
+    let (ret_inner, raise_ty) = strip_result(j_str(f, "returns"))
+    let rty = ret_type(tm, ret_inner)
+    let sig : Array[String] = []
+    let parse : Array[String] = []
+    let call_args : Array[String] = []
+    let infos : Array[String] = []
+    let parent_opt = j_opt_str(f, "parent")
+    if j_truthy(f, "self_param") {
+      let sty = match parent_opt {
+        Some(p) if !p.is_empty() => mbt_type(tm, p)
+        _ => "Value"
+      }
+      sig.push("self_ : \{sty}")
+      parse.push("  let self_ : \{sty} = args.expect(\"self\")")
+      call_args.push("self_")
+      infos.push(
+        "    { name: \"self\", docs: \"\", input: () => input_of((Ty::new() : Ty[\{sty}])), default: None, positional: true, named: false, variadic: false, required: true, settable: false },",
+      )
+    }
+    if j_truthy(f, "engine") {
+      sig.push("engine : Engine")
+      call_args.push("engine")
+    }
+    if j_truthy(f, "context") {
+      sig.push("context : Context")
+      call_args.push("context")
+    }
+    if j_truthy(f, "args") {
+      sig.push("args : Args")
+      call_args.push("args")
+    }
+    if j_truthy(f, "span") {
+      sig.push("span : @syntax.Span")
+      call_args.push("args.span")
+    }
+    for p in j_objs(f, "params") {
+      let mut info_default = "None"
+      let pident = j_str(p, "ident")
+      let pname = j_str(p, "name")
+      let pname_s = mbt_str(pname)
+      let pdoc_s = mbt_str(j_str(p, "doc"))
+      let ident = pident + "_"
+      let (raw, spanned) = unspanned(j_str(p, "ty"))
+      let is_var = j_truthy(p, "variadic")
+      let is_named = j_truthy(p, "named")
+      let def_opt = j_opt_str(p, "default")
+      let (pty, getter, info_ty) = if is_var {
+        let item_raw = match split_generic_call(raw) {
+          Some(("Vec", inner)) => inner
+          _ => "Value"
+        }
+        let (item, item_spanned) = unspanned(item_raw)
+        let ity = mbt_type(tm, item)
+        let elem_t = if item_spanned { "@syntax.Spanned[\{ity}]" } else { ity }
+        let g = if item_spanned { "args.all_spanned()" } else { "args.all()" }
+        ("Array[\{elem_t}]", g, ity)
+      } else if is_named && def_opt is None {
+        let inner = match split_generic_call(raw) {
+          Some(("Option", x)) => x
+          _ => raw
+        }
+        let ity = mbt_type(tm, inner)
+        let pt = if spanned { "@syntax.Spanned[\{ity}]?" } else { "\{ity}?" }
+        let g = if spanned {
+          "args.named_spanned(\{pname_s})"
+        } else {
+          "args.named(\{pname_s})"
+        }
+        (pt, g, ity)
+      } else {
+        let ity = mbt_type(tm, raw)
+        let pt = if spanned { "@syntax.Spanned[\{ity}]" } else { ity }
+        let g = match def_opt {
+          Some(def_expr) => {
+            let lit = if spanned {
+              None
+            } else {
+              literal_default(ity, def_expr)
+            }
+            let dname = "\{impl_name}__\{pident}_default"
+            let dexpr = match lit {
+              None => {
+                if !defined.contains(dname) {
+                  todo.push(
+                    "///|\n/// TODO: port default `\{def_expr}`.\nfn \{dname}() -> \{pt} raise SourceError {\n  raise SourceError([SourceDiagnostic::error_at(@syntax.Span::detached(), \"default of `\{key}.\{pident}` is not yet ported\")])\n}\n",
+                  )
+                }
+                let de = "\{dname}()"
+                let val = if spanned { "\{de}.v" } else { de }
+                info_default = if defined.contains(dname) {
+                  "Some(() => IntoValue::into_value(\{val}))"
+                } else {
+                  "Some(() => try { IntoValue::into_value(\{val}) } catch { _ => None })"
+                }
+                de
+              }
+              Some(l) => {
+                info_default = "Some(() => IntoValue::into_value((\{l} : \{ity})))"
+                l
+              }
+            }
+            let base = if is_named && spanned {
+              "args.named_spanned(\{pname_s})"
+            } else if is_named {
+              "args.named(\{pname_s})"
+            } else if spanned {
+              "args.eat_spanned_cast()"
+            } else {
+              "args.eat()"
+            }
+            "match \{base} {\n    Some(v) => v\n    None => \{dexpr}\n  }"
+          }
+          None =>
+            if spanned {
+              "args.expect_spanned(\{pname_s})"
+            } else {
+              "args.expect(\{pname_s})"
+            }
+        }
+        (pt, g, ity)
+      }
+      if !j_truthy(p, "external") {
+        sig.push("\{ident} : \{pty}")
+        parse.push("  let \{ident} : \{pty} = \{getter}")
+        call_args.push(ident)
+      }
+      let positional = !is_named
+      let required = positional && def_opt is None
+      infos.push(
+        "    { name: \{pname_s}, docs: \{pdoc_s}, input: () => input_of((Ty::new() : Ty[\{info_ty}])), default: \{info_default}, positional: \{bstr(positional)}, named: \{bstr(is_named)}, variadic: \{bstr(is_var)}, required: \{bstr(required)}, settable: false },",
+      )
+    }
+    let finish = if j_truthy(f, "args") {
+      ""
+    } else {
+      "  args.take().finish()\n"
+    }
+    let call_args_s = call_args.join(", ")
+    let raw_call = "\{impl_name}(\{call_args_s})"
+    let call = if raise_ty == "HintedError" {
+      "at(args.span, () => \{raw_call})"
+    } else {
+      raw_call
+    }
+    let body = if rty == "Unit" {
+      "  \{call}\n  None"
+    } else {
+      "  let output = \{call}\n  IntoValue::into_value(output)"
+    }
+    let returns = if ret_inner == "Never" {
+      "Union([])"
+    } else if rty == "Unit" {
+      "Type(Type::none())"
+    } else {
+      "output_of((Ty::new() : Ty[\{rty}]))"
+    }
+    let f_name = j_str(f, "name")
+    let fname = if j_truthy(f, "constructor") {
+      match parent_opt {
+        Some(p) => type_names.get(p).unwrap_or(f_name)
+        None => f_name
+      }
+    } else {
+      f_name
+    }
+    let fident = j_str(f, "ident")
+    let scope_fn = if j_truthy(f, "scope") && func_scopes.contains(fident) {
+      ", scope=scope_\{key}"
+    } else {
+      ""
+    }
+    let up_pref = match parent_opt {
+      Some(p) if !p.is_empty() => p + "::"
+      _ => ""
+    }
+    let fdoc = j_str(f, "doc")
+    let ffile = j_str(f, "file")
+    let since_line = match mbt_since(j_opt_str(f, "since")) {
+      Some(s) => "        \{s},\n"
+      None => ""
+    }
+    let kws = j_str_array(f, "keywords").map(mbt_str).join(", ")
+    let infos_joined = infos.map(fn(x) { "    " + x }).join("\n")
+    let parse_block = if parse.is_empty() {
+      ""
+    } else {
+      parse.join("\n") + "\n"
+    }
+    let fname_s = mbt_str(fname)
+    let ftitle_s = mbt_str(j_str(f, "title"))
+    let fdoc_s = mbt_str(fdoc)
+    let fctx_s = bstr(j_truthy(f, "contextual"))
+    out.push(
+      "///|\nlet native_\{key}_cell : Ref[NativeFuncData?] = { val: None }\n\n///|\n/// \{fdoc} (upstream `\{up_pref}\{fident}`, \{ffile})\npub fn native_\{key}() -> NativeFuncData {\n  match native_\{key}_cell.val {\n    Some(d) => d\n    None => {\n      let d = NativeFuncData::new(\n        name=\{fname_s},\n        title=\{ftitle_s},\n\{since_line}        docs=\{fdoc_s},\n        keywords=[\{kws}],\n        contextual=\{fctx_s},\n        params=[\n\{infos_joined}\n        ],\n        returns=() => \{returns}\{scope_fn},\n        native_\{key}_call,\n      )\n      native_\{key}_cell.val = Some(d)\n      d\n    }\n  }\n}\n\n///|\nfn native_\{key}_call(engine : Engine, context : Context, args : Args) -> Value raise SourceError {\n  ignore(engine)\n  ignore(context)\n\{parse_block}\{finish}\{body}\n}\n",
+    )
+    if !defined.contains(impl_name) {
+      todo_stub_count += 1
+      let what_pref = match parent_opt {
+        Some(p) if !p.is_empty() => p + "."
+        _ =>
+          match module_prefix(ffile) {
+            Some(mp) => mp + "."
+            None => ""
+          }
+      }
+      let what = what_pref + f_name
+      let ret_sig = if rty == "Unit" {
+        " -> Unit raise \{raise_ty}"
+      } else {
+        " -> \{rty} raise \{raise_ty}"
+      }
+      let uses_arr : Array[String] = []
+      for a in sig {
+        let p0 = a.split(" : ").collect()[0].to_owned()
+        uses_arr.push("  ignore(\{p0})")
+      }
+      let uses = if uses_arr.is_empty() {
+        ""
+      } else {
+        uses_arr.join("\n") + "\n"
+      }
+      let bail_line = if raise_ty == "HintedError" {
+        "  bail(\"`\{what}` is not yet ported\")\n"
+      } else {
+        "  raise SourceError([SourceDiagnostic::error_at(@syntax.Span::detached(), \"`\{what}` is not yet ported\")])\n"
+      }
+      let sig_s = sig.join(", ")
+      todo.push(
+        "///|\n/// TODO: port `\{what}` (\{ffile}).\nfn \{impl_name}(\{sig_s})\{ret_sig} {\n\{uses}\{bail_line}}\n",
+      )
+    }
+  }
+  let re_dep_msg = @regexp.compile("message\\s*=\\s*\"([^\"]*)\"") catch {
+    _ => panic()
+  }
+  let re_feat = @regexp.compile("#\\[feature = (\\w+)\\]") catch {
+    _ => panic()
+  }
+  let re_verb_elem = @regexp.compile("^#\\[elem\\] type (\\w+);$") catch {
+    _ => panic()
+  }
+  let re_verb_type = @regexp.compile("^type (\\w+);$") catch { _ => panic() }
+  let reg : Array[String] = [
+    "///|\n/// Builds the scopes of native types, elements and functions.\nfn register_scopes() -> Unit {",
+  ]
+  for s in m_scopes {
+    let ty = j_str(s, "self_ty")
+    let s_file = j_str(s, "file")
+    let defs : Array[String] = []
+    let mut ctor : String? = None
+    for mem in j_objs(s, "members") {
+      let kind = j_str(mem, "kind")
+      let ident = j_str(mem, "ident")
+      let tokens = j_str(mem, "tokens")
+      let attrs = j_str_array(mem, "attrs").join(" ")
+      if kind == "fn" && attrs.contains("#[func") {
+        let mut found : Map[String, Json]? = None
+        for x in m_funcs {
+          if j_str(x, "ident") == ident && j_opt_str(x, "parent") == Some(ty) {
+            found = Some(x)
+            break
+          }
+        }
+        match found {
+          None => continue
+          Some(f) => {
+            let key = func_key(f)
+            if j_truthy(f, "constructor") {
+              ctor = Some(key)
+              continue
+            }
+            let mut line = "    s.define_func(native_\{key}())"
+            match j_opt_str(f, "deprecated") {
+              Some(dep) if !dep.is_empty() => {
+                let md = re_dep_msg.execute(dep[:])
+                let msg = if md.matched() {
+                  md.get(1).unwrap().to_owned()
+                } else {
+                  "item is deprecated"
+                }
+                line = line +
+                  ".with_deprecation(Deprecation::new().with_message(\{mbt_str(msg)}))"
+              }
+              _ => ()
+            }
+            let mf = re_feat.execute(attrs[:])
+            if mf.matched() {
+              line = line + ".with_feature(\{mf.get(1).unwrap().to_owned()})"
+            }
+            defs.push(line + " |> ignore")
+          }
+        }
+      } else if kind == "fn" && attrs.contains("#[defs]") {
+        let dname = "defs_\{snake(ty)}"
+        if !defined.contains(dname) {
+          todo.push(
+            "///|\n/// TODO: port `#[defs]` of `\{ty}` (\{s_file}).\nfn \{dname}(scope : Scope) -> Unit {\n  ignore(scope)\n}\n",
+          )
+        }
+        defs.push("    \{dname}(s)")
+      } else if kind == "const" && attrs.contains("#[constant") {
+        let low = ascii_lower(ident)
+        let cname = "impl_\{snake(ty)}_const_\{low}"
+        if !defined.contains(cname) {
+          todo.push(
+            "///|\n/// TODO: port constant `\{ty}::\{ident}`.\nfn \{cname}() -> Value {\n  None\n}\n",
+          )
+        }
+        let d_name = mbt_str(low.replace_all(old="_", new="-"))
+        defs.push("    s.define_(\{d_name}, \{cname}()) |> ignore")
+      } else if kind == "verbatim" && re_verb_elem.execute(tokens[:]).matched() {
+        let mv = re_verb_elem.execute(tokens[:])
+        let eid = mv.get(1).unwrap().to_owned()
+        let ev = elem_var(eid, elem_files.get(eid).unwrap_or(s_file))
+        defs.push("    s.define_elem(\{ev}()) |> ignore")
+      } else if kind == "verbatim" && re_verb_type.execute(tokens[:]).matched() {
+        let mv = re_verb_type.execute(tokens[:])
+        let tid = mv.get(1).unwrap().to_owned()
+        match acc.get(tid) {
+          Some(a) => defs.push("    s.define_type(\{a}) |> ignore")
+          None => ()
+        }
+      } else if kind == "type" && attrs.contains("#[elem") {
+        let ev = elem_var(tokens, elem_files.get(tokens).unwrap_or(""))
+        defs.push("    s.define_elem(\{ev}()) |> ignore")
+      }
+    }
+    let body = defs.join("\n")
+    match acc.get(ty) {
+      Some(a) => {
+        let ctor_line = match ctor {
+          Some(c) => "\n    data.set_constructor(native_\{c}())"
+          None => ""
+        }
+        reg.push(
+          "  \{a}.0.register(data => {\n    let s = Scope::deduplicating()\n\{body}\n    data.set_scope(s)\{ctor_line}\n  })",
+        )
+      }
+      None =>
+        if ty.has_suffix("Elem") || elem_files.contains(ty) {
+          let ev = elem_var(ty, elem_files.get(ty).unwrap_or(""))
+          reg.push(
+            "  \{ev}().hooks().scope = () => {\n    let s = Scope::deduplicating()\n\{body}\n    s\n  }",
+          )
+        } else {
+          let mut fkey_opt : String? = None
+          for x in m_funcs {
+            if j_str(x, "ident") == ty && j_opt_str(x, "parent") is None {
+              fkey_opt = Some(func_key(x))
+              break
+            }
+          }
+          match fkey_opt {
+            None => continue
+            Some(fkey) => {
+              let body2 = body.replace_all(old="    ", new="  ")
+              out.push(
+                "///|\nfn scope_\{fkey}() -> Scope {\n  let s = Scope::deduplicating()\n\{body2}\n  s\n}\n",
+              )
+            }
+          }
+        }
+    }
+  }
+  reg.push("}\n")
+  let globals : Array[(String, Array[String])] = [
+    ("foundations", ["repr", "panic", "assert", "eval", "plugin", "target"]),
+    ("model", ["numbering"]),
+    ("text", ["lower", "upper", "lorem"]),
+    ("layout", ["measure", "layout"]),
+    ("introspection", ["here", "query", "locate"]),
+    ("loading", ["read", "csv", "json", "toml", "yaml", "cbor", "xml"]),
+    (
+      "math",
+      [
+        "math_abs", "math_norm", "math_round", "math_sqrt", "math_upright", "math_bold",
+        "math_italic", "math_serif", "math_sans", "math_scr", "math_cal", "math_frak",
+        "math_mono", "math_bb", "math_display", "math_inline", "math_script", "math_sscript",
+      ],
+    ),
+  ]
+  reg.push(
+    "///|\n/// The global native functions of a category, in upstream definition\n/// order.\nfn generated_globals(category : String) -> Array[NativeFuncData] {\n  match category {",
+  )
+  for pair in globals {
+    let calls = pair.1.map(fn(n) { "native_\{n}()" }).join(", ")
+    reg.push("    \"\{pair.0}\" => [\{calls}]")
+  }
+  reg.push("    _ => []\n  }\n}\n")
+  let calc_calls : Array[String] = []
+  for f in m_funcs {
+    if j_str(f, "file") == "typst-library/src/foundations/calc.rs" {
+      calc_calls.push("native_\{func_key(f)}()")
+    }
+  }
+  let calc_s = calc_calls.join(", ")
+  reg.push(
+    "///|\n/// The functions of the `calc` module.\nfn generated_calc_funcs() -> Array[NativeFuncData] {\n  [\{calc_s}]\n}\n",
+  )
+  @fs.write_file(lib + "/funcs_gen.mbt", out.join("\n") + "\n" + reg.join("\n"))
+  @fs.write_file(lib + "/funcs_todo_gen.mbt", todo.join("\n"))
+  @stdio.stderr.write(
+    "\{keys.length()} functions, \{todo_stub_count} todo stubs\n",
+  )
+}

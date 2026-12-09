@@ -1,0 +1,491 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Generates the operator tables of the wasmparser port (`wasmparser/`) from
+/// wasmparser 0.228.0's `_for_each_operator_group!` macro in `src/lib.rs`:
+/// - `wasmparser/readers_core_operators_gen.mbt`: `Operator` enum and
+///   `Operator::proposal` / `Operator::visit_name`
+/// - `wasmparser/validator_operators_gen.mbt`: `WasmProposalValidator`
+///   proposal checks + `visit_operator` dispatch
+/// - `wasmparser/validator_core_gen.mbt`: `VisitConstOperator` dispatch
+/// - `wasmparser/validator_operators_todo_gen.mbt`: stubs for unported
+///   `OperatorValidatorTemp::visit_*` methods (their proposals — gc, legacy
+///   exceptions, stack switching, shared-everything threads — are disabled for
+///   wasmi, so proposal checks reject them before any stub can run)
+///
+/// Usage: moonx scripts/gen_wasmparser_ops.mbtx [path/to/wasmparser-0.228.0]
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("gen_wasmparser_ops: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("gen_wasmparser_ops: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+async fn find_crate() -> String {
+  let args = @env.args()
+  if args.length() > 1 {
+    return args[1]
+  }
+  let home = match @env.get_env_var("HOME") {
+    Some(h) => h
+    None => {
+      die("HOME is not set")
+      ""
+    }
+  }
+  let reg = home + "/.cargo/registry/src"
+  let cands : Array[String] = []
+  let entries = @fs.readdir(reg, include_hidden=false, sort=true) catch {
+    _ => []
+  }
+  for e in entries {
+    let p = reg + "/" + e + "/wasmparser-0.228.0"
+    if @fs.exists(p) {
+      cands.push(p)
+    }
+  }
+  if cands.is_empty() {
+    die("wasmparser-0.228.0 not found in ~/.cargo/registry/src")
+  }
+  cands[0]
+}
+
+///|
+let type_map : Map[String, String] = Map([
+  ("u32", "UInt"),
+  ("i32", "Int"),
+  ("i64", "Int64"),
+  ("u8", "Byte"),
+  ("[u8; 16]", "FixedArray[Byte]"),
+  ("$crate::MemArg", "MemArg"),
+  ("$crate::BlockType", "BlockType"),
+  ("$crate::BrTable<'a>", "BrTable"),
+  ("$crate::Ieee32", "Ieee32"),
+  ("$crate::Ieee64", "Ieee64"),
+  ("$crate::V128", "V128Value"),
+  ("$crate::HeapType", "HeapType"),
+  ("$crate::RefType", "RefType"),
+  ("$crate::ValType", "ValType"),
+  ("$crate::Ordering", "Ordering"),
+  ("$crate::TryTable", "TryTable"),
+  ("$crate::ResumeTable", "ResumeTable"),
+])
+
+///|
+let desc_map : Map[String, String] = Map([
+  ("simd", "SIMD"),
+  ("relaxed_simd", "relaxed SIMD"),
+  ("threads", "threads"),
+  ("shared_everything_threads", "shared-everything-threads"),
+  ("saturating_float_to_int", "saturating float to int conversions"),
+  ("reference_types", "reference types"),
+  ("bulk_memory", "bulk memory"),
+  ("sign_extension", "sign extension operations"),
+  ("exceptions", "exceptions"),
+  ("tail_call", "tail calls"),
+  ("function_references", "function references"),
+  ("memory_control", "memory control"),
+  ("gc", "gc"),
+  ("legacy_exceptions", "legacy exceptions"),
+  ("stack_switching", "stack switching"),
+  ("wide_arithmetic", "wide arithmetic"),
+])
+
+///|
+let const_special : Map[String, String?] = Map([
+  ("visit_i32_const", None),
+  ("visit_i64_const", None),
+  ("visit_f32_const", None),
+  ("visit_f64_const", None),
+  ("visit_v128_const", None),
+  ("visit_ref_null", None),
+  ("visit_end", None),
+  ("visit_i32_add", Some("self.validate_extended_const(\"i32.add\")")),
+  ("visit_i32_sub", Some("self.validate_extended_const(\"i32.sub\")")),
+  ("visit_i32_mul", Some("self.validate_extended_const(\"i32.mul\")")),
+  ("visit_i64_add", Some("self.validate_extended_const(\"i64.add\")")),
+  ("visit_i64_sub", Some("self.validate_extended_const(\"i64.sub\")")),
+  ("visit_i64_mul", Some("self.validate_extended_const(\"i64.mul\")")),
+  ("visit_struct_new", Some("self.validate_gc(\"struct.new\")")),
+  ("visit_struct_new_default", Some("self.validate_gc(\"struct.new_default\")")),
+  ("visit_array_new", Some("self.validate_gc(\"array.new\")")),
+  ("visit_array_new_default", Some("self.validate_gc(\"array.new_default\")")),
+  ("visit_array_new_fixed", Some("self.validate_gc(\"array.new_fixed\")")),
+  ("visit_ref_i31", Some("self.validate_gc(\"ref.i31\")")),
+  (
+    "visit_ref_i31_shared",
+    Some("self.validate_shared_everything_threads(\"ref.i31_shared\")"),
+  ),
+  ("visit_global_get", Some("self.validate_global(global_index)")),
+  ("visit_ref_func", Some("self.insert_ref_func(function_index)")),
+])
+
+///|
+const HEADER : String = "// Generated by scripts/gen_wasmparser_ops.mbtx from wasmparser 0.228.0's\n// `_for_each_operator_group!` (src/lib.rs). Do not edit.\n\n"
+
+///|
+fn deprecated_extend(
+  ty : String,
+  trait_name : String,
+  methods : Array[String],
+) -> String {
+  let parts = trait_name.split(".").map(fn(s) { s.to_owned() }).collect()
+  let short = parts[parts.length() - 1]
+  let msg = "call as `\{short}::m(x)`, or un-deprecate this `extend` to make it a method"
+  let mlist = methods.join(", ")
+  "///|\n#deprecated(\"\{msg}\")\n#doc(hidden)\npub extend \{ty} with \{trait_name}::{\{mlist}}\n"
+}
+
+///|
+fn find_substr(s : String, pat : String) -> Int32 {
+  let n = s.length()
+  let m = pat.length()
+  for i in 0..<=(n - m) {
+    if s[i:i + m].to_owned() == pat {
+      return i
+    }
+  }
+  abort("marker not found: " + pat)
+}
+
+///|
+fn strip_line_comments(s : String) -> String {
+  let lines : Array[String] = []
+  for line_v in s.split("\n") {
+    let line = line_v.to_owned()
+    let mut cut = line.length()
+    for i in 0..<(line.length() - 1) {
+      if line[i].to_int() == '/'.to_int() &&
+        line[i + 1].to_int() == '/'.to_int() {
+        cut = i
+        break
+      }
+    }
+    lines.push(line[:cut].to_owned())
+  }
+  lines.join("\n")
+}
+
+///|
+struct OpSpec {
+  proposal : String
+  name : String
+  fields : Array[(String, String)]
+  visit : String
+}
+
+///|
+async fn parse_ops(lib_rs : String) -> Array[OpSpec] {
+  let text = @fs.read_file(lib_rs).text()
+  let start = find_substr(text, "macro_rules! _for_each_operator_group")
+  let end = find_substr(text, "macro_rules! define_for_each_non_simd_operator")
+  let body = strip_line_comments(text[start:end].to_owned())
+  let ops : Array[OpSpec] = []
+  let re_group = @regexp.compile("@(\\w+)\\s*\\{") catch { _ => panic() }
+  let re_op = @regexp.compile(
+    "(\\w+)\\s*(?:\\{([^}]*)\\})?\\s*=>\\s*(visit_\\w+)\\s*\\(([^)]*)\\)",
+  ) catch {
+    _ => panic()
+  }
+  let mut pos = 0
+  while pos < body.length() {
+    let m = re_group.execute(body[pos:])
+    if !m.matched() {
+      break
+    }
+    let proposal = m.get(1).unwrap().to_owned()
+    let group_start = pos + m.before().length() + m.get(0).unwrap().length()
+    let mut depth = 1
+    let mut i = group_start
+    while depth > 0 && i < body.length() {
+      let c = body[i].to_int()
+      if c == '{'.to_int() {
+        depth += 1
+      } else if c == '}'.to_int() {
+        depth -= 1
+      }
+      i += 1
+    }
+    let group = body[group_start:i - 1].to_owned()
+    pos = i
+    let mut rest = group[:]
+    while true {
+      let om = re_op.execute(rest)
+      if !om.matched() {
+        break
+      }
+      let name = om.get(1).unwrap().to_owned()
+      let visit = om.get(3).unwrap().to_owned()
+      let fl : Array[(String, String)] = []
+      match om.get(2) {
+        Some(fstr) =>
+          for f_v in fstr.to_owned().split(",") {
+            let f = f_v.trim().to_owned()
+            if f.is_empty() {
+              continue
+            }
+            let mut colon = -1
+            for ci in 0..<f.length() {
+              if f[ci].to_int() == ':'.to_int() {
+                colon = ci
+                break
+              }
+            }
+            if colon < 0 {
+              die("bad field in wasmparser op: " + f)
+            }
+            let fname = f[:colon].trim().to_owned()
+            let fty = f[colon + 1:].trim().to_owned()
+            match type_map.get(fty) {
+              Some(mt) => fl.push((fname, mt))
+              None => die("unknown wasmparser type: " + fty)
+            }
+          }
+        None => ()
+      }
+      ops.push({ proposal, name, fields: fl, visit, })
+      rest = om.after()
+    }
+  }
+  ops
+}
+
+///|
+fn params_str(fields : Array[(String, String)]) -> String {
+  let buf = StringBuilder()
+  for f in fields {
+    buf.write_string(", \{f.0} : \{f.1}")
+  }
+  buf.to_string()
+}
+
+///|
+fn args_str(fields : Array[(String, String)]) -> String {
+  fields.map(fn(f) { f.0 }).join(", ")
+}
+
+///|
+fn gen_operator(ops : Array[OpSpec]) -> String {
+  let out = StringBuilder()
+  out.write_string(HEADER)
+  out.write_string("///|\n/// Instructions as defined [here].\n///\n")
+  out.write_string(
+    "/// [here]: https://webassembly.github.io/spec/core/binary/instructions.html\n",
+  )
+  out.write_string("pub(all) enum Operator {\n")
+  for op in ops {
+    if !op.fields.is_empty() {
+      let a = op.fields.map(fn(f) { "\{f.0}~ : \{f.1}" }).join(", ")
+      out.write_string("  \{op.name}(\{a})\n")
+    } else {
+      out.write_string("  \{op.name}\n")
+    }
+  }
+  out.write_string("} derive(Eq, Debug)\n\n")
+  out.write_string(
+    deprecated_extend("Operator", "Eq", ["not_equal", "equal"]) + "\n",
+  )
+  out.write_string(
+    deprecated_extend("Operator", "@debug.Debug", ["to_repr"]) + "\n",
+  )
+  out.write_string(
+    "///|\n/// The proposal (`@<proposal>` group of `for_each_operator!`) that\n/// introduced this operator.\n",
+  )
+  out.write_string(
+    "pub fn Operator::proposal(self : Operator) -> String {\n  match self {\n",
+  )
+  for op in ops {
+    let pat = if !op.fields.is_empty() { "\{op.name}(..)" } else { op.name }
+    out.write_string("    \{pat} => \"\{op.proposal}\"\n")
+  }
+  out.write_string("  }\n}\n\n")
+  out.write_string("///|\n/// The name of this operator's `visit_*` method.\n")
+  out.write_string(
+    "pub fn Operator::visit_name(self : Operator) -> String {\n  match self {\n",
+  )
+  for op in ops {
+    let pat = if !op.fields.is_empty() { "\{op.name}(..)" } else { op.name }
+    out.write_string("    \{pat} => \"\{op.visit}\"\n")
+  }
+  out.write_string("  }\n}\n")
+  out.to_string()
+}
+
+///|
+fn gen_validator(ops : Array[OpSpec]) -> String {
+  let out = StringBuilder()
+  out.write_string(HEADER)
+  for op in ops {
+    let ps = params_str(op.fields)
+    let a = args_str(op.fields)
+    out.write_string("///|\n")
+    out.write_string(
+      "pub fn WasmProposalValidator::\{op.visit}(\n  self : WasmProposalValidator\{ps},\n) -> Unit raise BinaryReaderError {\n",
+    )
+    if op.proposal != "mvp" {
+      let desc = desc_map[op.proposal]
+      out.write_string(
+        "  self.check_enabled(self.0.inner.features.\{op.proposal}(), \"\{desc}\")\n",
+      )
+    }
+    out.write_string("  self.0.\{op.visit}(\{a})\n}\n\n")
+  }
+  out.write_string(
+    "///|\n/// `VisitOperator::visit_operator`: validates `op`.\n",
+  )
+  out.write_string(
+    "pub fn WasmProposalValidator::visit_operator(\n  self : WasmProposalValidator,\n  op : Operator,\n) -> Unit raise BinaryReaderError {\n  match op {\n",
+  )
+  for op in ops {
+    let pat = if !op.fields.is_empty() {
+      let fs = op.fields.map(fn(f) { "\{f.0}~" }).join(", ")
+      "\{op.name}(\{fs})"
+    } else {
+      op.name
+    }
+    let a = args_str(op.fields)
+    out.write_string("    \{pat} => self.\{op.visit}(\{a})\n")
+  }
+  out.write_string("  }\n}\n")
+  out.to_string()
+}
+
+///|
+fn gen_const(ops : Array[OpSpec]) -> String {
+  let out = StringBuilder()
+  out.write_string(HEADER)
+  out.write_string(
+    "///|\n/// The `VisitOperator` impl of `VisitConstOperator` (`define_visit_operator!`\n/// in `ModuleState::check_const_expr`).\n",
+  )
+  out.write_string(
+    "fn VisitConstOperator::visit_operator(\n  self : VisitConstOperator,\n  op : Operator,\n) -> Unit raise BinaryReaderError {\n  match op {\n",
+  )
+  for op in ops {
+    match const_special.get(op.visit) {
+      None => continue
+      Some(check_opt) => {
+        let pat = if !op.fields.is_empty() {
+          let fs = op.fields.map(fn(f) { "\{f.0}~" }).join(", ")
+          "\{op.name}(\{fs})"
+        } else {
+          op.name
+        }
+        let call = "self.validator().\{op.visit}(\{args_str(op.fields)})"
+        match check_opt {
+          Some(check) =>
+            out.write_string(
+              "    \{pat} => {\n      \{check}\n      \{call}\n    }\n",
+            )
+          None => out.write_string("    \{pat} => \{call}\n")
+        }
+      }
+    }
+  }
+  out.write_string("    _ => raise self.not_const(op.visit_name())\n  }\n}\n")
+  out.to_string()
+}
+
+///|
+async fn gen_todo(out_dir : String, ops : Array[OpSpec]) -> String {
+  let implemented : Map[String, Bool] = Map([])
+  let re = @regexp.compile("fn OperatorValidatorTemp::(visit_\\w+)\\(") catch {
+    _ => panic()
+  }
+  let files = @fs.readdir(out_dir, include_hidden=false, sort=true)
+  for fname in files {
+    if !fname.has_suffix(".mbt") || fname.has_suffix("_gen.mbt") {
+      continue
+    }
+    let src = @fs.read_file(out_dir + "/" + fname).text()
+    let mut rest = src[:]
+    while true {
+      let m = re.execute(rest)
+      if !m.matched() {
+        break
+      }
+      implemented[m.get(1).unwrap().to_owned()] = true
+      rest = m.after()
+    }
+  }
+  let out = StringBuilder()
+  out.write_string(HEADER)
+  out.write_string(
+    "// Stubs for the `OperatorValidatorTemp::visit_*` methods that are not\n// ported. Define one in a handwritten file and rerun the generator to drop\n// its stub.\n\n",
+  )
+  for op in ops {
+    if implemented.contains(op.visit) {
+      continue
+    }
+    let ps = StringBuilder()
+    for f in op.fields {
+      ps.write_string(", _\{f.0} : \{f.1}")
+    }
+    let ps_s = ps.to_string()
+    out.write_string("///|\n")
+    out.write_string(
+      "fn OperatorValidatorTemp::\{op.visit}(\n  self : OperatorValidatorTemp\{ps_s},\n) -> Unit raise BinaryReaderError {\n",
+    )
+    out.write_string("  raise self.not_ported(\"\{op.visit}\")\n}\n\n")
+  }
+  out.to_string()
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let out_dir = root + "/wasmparser"
+  let crate_dir = find_crate()
+  let ops = parse_ops(crate_dir + "/src/lib.rs")
+  let seen : Map[String, Bool] = Map([])
+  for op in ops {
+    if seen.contains(op.visit) {
+      die("duplicate visit name: " + op.visit)
+    }
+    seen[op.visit] = true
+  }
+  @fs.write_file(out_dir + "/readers_core_operators_gen.mbt", gen_operator(ops))
+  @fs.write_file(out_dir + "/validator_operators_gen.mbt", gen_validator(ops))
+  @fs.write_file(out_dir + "/validator_core_gen.mbt", gen_const(ops))
+  @fs.write_file(
+    out_dir + "/validator_operators_todo_gen.mbt",
+    gen_todo(out_dir, ops),
+  )
+  println("\{ops.length()} operators")
+}

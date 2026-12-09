@@ -1,0 +1,577 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Generate typed element views (`library/elem_views_gen.mbt`).
+///
+/// Generated API per element (e.g. `HeadingElem`):
+/// - `HeadingElem::of(content) -> HeadingElem?` (`to_packed::<HeadingElem>()`)
+/// - `HeadingElem::pack(self) -> Content` and `impl NativeElement for HeadingElem`
+/// - `HeadingElem::new(required...) -> HeadingElem`
+/// - `elem.body() -> Content` (required), `elem.level(styles) -> Smart[..]` (settable)
+/// - `HeadingElem::level_in(styles) -> ..`, `elem.level_local() -> ..?`
+/// - `elem.numbering() -> ..?` (synthesized)
+/// - `elem.with_level(v) -> HeadingElem`, `HeadingElem::set_level(v) -> Style`
+///
+/// Field values are stored already cast, so getters cast back infallibly
+/// (aborting with the field name on a missing default port). Handwritten
+/// wrappers and methods with the same name win.
+///
+/// Usage: moonx scripts/viewgen.mbtx
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("viewgen: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("viewgen: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+struct TypeMapData {
+  typemap : Map[String, String]
+  generics : Map[String, String]
+}
+
+///|
+async fn load_typemap(root : String) -> TypeMapData {
+  let text = @fs.read_file(root + "/scripts/typemap.json").text()
+  let parsed = @json.parse(text) catch {
+    e => {
+      die("viewgen: failed to parse typemap.json: \{e}")
+      Json::null()
+    }
+  }
+  let typemap : Map[String, String] = Map([])
+  let generics : Map[String, String] = Map([])
+  match parsed {
+    Object(m) => {
+      match m.get("typemap") {
+        Some(Object(tm)) =>
+          for k, v in tm {
+            match v {
+              String(s) => typemap[k] = s
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+      match m.get("generics") {
+        Some(Object(gm)) =>
+          for k, v in gm {
+            match v {
+              String(s) => generics[k] = s
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+    }
+    _ => ()
+  }
+  { typemap, generics, }
+}
+
+///|
+fn split_generics(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let mut depth = 0
+  let cur = StringBuilder()
+  for i in 0..<s.length() {
+    let ch = s[i].to_int()
+    if ch == '<'.to_int() {
+      depth += 1
+    } else if ch == '>'.to_int() {
+      depth -= 1
+    }
+    if ch == ','.to_int() && depth == 0 {
+      out.push(cur.to_string().trim().to_owned())
+      cur.reset()
+    } else {
+      cur.write_char(ch.unsafe_to_char())
+    }
+  }
+  let last = cur.to_string().trim().to_owned()
+  if !last.is_empty() {
+    out.push(last)
+  }
+  out
+}
+
+///|
+fn split_generic_call(s : String) -> (String, String)? {
+  if !s.has_suffix(">") {
+    return None
+  }
+  let mut lt = -1
+  for i in 0..<s.length() {
+    if s[i].to_int() == '<'.to_int() {
+      lt = i
+      break
+    }
+  }
+  if lt <= 0 {
+    return None
+  }
+  let head = s[:lt].to_owned()
+  for i in 0..<head.length() {
+    let c = head[i].to_int()
+    let ok = (c >= 'a'.to_int() && c <= 'z'.to_int()) ||
+      (c >= 'A'.to_int() && c <= 'Z'.to_int()) ||
+      (c >= '0'.to_int() && c <= '9'.to_int()) ||
+      c == '_'.to_int()
+    if !ok {
+      return None
+    }
+  }
+  Some((head, s[lt + 1:s.length() - 1].to_owned()))
+}
+
+///|
+fn mbt_type(tm : TypeMapData, rust_in : String) -> String {
+  let rust = rust_in.trim().to_owned()
+  match tm.typemap.get(rust) {
+    Some(v) => return v
+    None => ()
+  }
+  match split_generic_call(rust) {
+    Some(("Option", inner_r)) => {
+      let inner = mbt_type(tm, inner_r)
+      if inner == "Value" && inner_r != "Value" {
+        "Value"
+      } else {
+        inner + "?"
+      }
+    }
+    Some(("Derived", args_s)) => {
+      let args = split_generics(args_s)
+      mbt_type(tm, args[0])
+    }
+    Some(("Vec", inner_r)) => {
+      let inner = mbt_type(tm, inner_r)
+      if inner == "Value" && inner_r != "Value" {
+        "Value"
+      } else {
+        "Array[\{inner}]"
+      }
+    }
+    Some((head, args_s)) =>
+      match tm.generics.get(head) {
+        Some(mhead) => {
+          let args = split_generics(args_s)
+          let mapped : Array[String] = []
+          for a in args {
+            let x = mbt_type(tm, a)
+            if x == "Value" && a != "Value" {
+              return "Value"
+            }
+            mapped.push(x)
+          }
+          let joined = mapped.join(", ")
+          "\{mhead}[\{joined}]"
+        }
+        None => "Value"
+      }
+    None => "Value"
+  }
+}
+
+///|
+fn is_upper(c : Int32) -> Bool {
+  c >= 'A'.to_int() && c <= 'Z'.to_int()
+}
+
+///|
+fn is_lower(c : Int32) -> Bool {
+  c >= 'a'.to_int() && c <= 'z'.to_int()
+}
+
+///|
+fn is_lower_or_digit(c : Int32) -> Bool {
+  is_lower(c) || (c >= '0'.to_int() && c <= '9'.to_int())
+}
+
+///|
+fn snake(ident : String) -> String {
+  let buf = StringBuilder()
+  let n = ident.length()
+  for i in 0..<n {
+    let c = ident[i].to_int()
+    if is_upper(c) {
+      if i > 0 {
+        let prev = ident[i - 1].to_int()
+        let next_lower = i + 1 < n && is_lower(ident[i + 1].to_int())
+        if is_lower_or_digit(prev) || (is_upper(prev) && next_lower) {
+          buf.write_char('_')
+        }
+      }
+      buf.write_char((c + 32).unsafe_to_char())
+    } else {
+      buf.write_char(c.unsafe_to_char())
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn elem_var(ident : String, file : String) -> String {
+  let mut s = snake(ident)
+  if !s.has_suffix("_elem") {
+    s = s + "_elem"
+  }
+  if ident == "UnderlineElem" ||
+    ident == "OverlineElem" ||
+    ident == "AttachElem" {
+    if file.contains("/math/") {
+      s = "math_" + s
+    } else if file.contains("typst-pdf") {
+      s = "pdf_" + s
+    }
+  }
+  s
+}
+
+///|
+fn deprecated_extend(
+  ty : String,
+  trait_name : String,
+  methods : Array[String],
+) -> String {
+  let parts = trait_name.split(".").map(fn(s) { s.to_owned() }).collect()
+  let short = parts[parts.length() - 1]
+  let msg = "call as `\{short}::m(x)`, or un-deprecate this `extend` to make it a method"
+  let mlist = methods.join(", ")
+  "///|\n#deprecated(\"\{msg}\")\n#doc(hidden)\npub extend \{ty} with \{trait_name}::{\{mlist}}\n"
+}
+
+///|
+let reserved_words : Map[String, Bool] = {
+  let m : Map[String, Bool] = Map([])
+  for
+    w in [
+      "as", "else", "extern", "fn", "fnalias", "if", "let", "const", "match", "using",
+      "mut", "type", "typealias", "struct", "enum", "trait", "traitalias", "derive",
+      "while", "break", "continue", "import", "return", "throw", "raise", "try",
+      "catch", "pub", "priv", "readonly", "true", "false", "_", "test", "loop", "for",
+      "in", "impl", "with", "guard", "async", "is", "suberror", "and", "letrec",
+      "enumview", "noraise", "defer", "init", "main", "method", "constructor", "virtual",
+      "where", "lazy", "sealed", "module", "move", "ref", "static", "super", "unsafe",
+      "use", "yield", "macro", "extends", "extend", "include", "abstract", "proc",
+      "do", "final", "export", "open", "of", "pack", "new",
+    ] {
+    m[w] = true
+  }
+  m
+}
+
+///|
+fn method_name(name : String) -> String {
+  if reserved_words.contains(name) {
+    name + "_"
+  } else {
+    name
+  }
+}
+
+///|
+fn rstrip_underscores(s : String) -> String {
+  let mut end = s.length()
+  while end > 0 && s[end - 1].to_int() == '_'.to_int() {
+    end -= 1
+  }
+  s[:end].to_owned()
+}
+
+///|
+fn j_str(obj : Map[String, Json], key : String) -> String {
+  match obj.get(key) {
+    Some(String(s)) => s
+    _ => ""
+  }
+}
+
+///|
+fn j_bool(obj : Map[String, Json], key : String) -> Bool {
+  match obj.get(key) {
+    Some(True) => true
+    _ => false
+  }
+}
+
+///|
+fn j_objs(obj : Map[String, Json], key : String) -> Array[Map[String, Json]] {
+  let out : Array[Map[String, Json]] = []
+  match obj.get(key) {
+    Some(Array(xs)) =>
+      for x in xs {
+        match x {
+          Object(o) => out.push(o)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+async fn scan_handwritten(
+  lib : String,
+) -> (Map[String, Bool], Map[String, Bool], Map[String, Bool]) {
+  let structs : Map[String, Bool] = Map([])
+  let methods : Map[String, Bool] = Map([])
+  let types : Map[String, Bool] = Map([])
+  let re_struct = @regexp.compile(
+    "^(?:pub(?:\\(all\\))? )?struct ([A-Z]\\w*)\\(Content\\)",
+  ) catch {
+    _ => panic()
+  }
+  let re_type = @regexp.compile(
+    "^(?:pub(?:\\(all\\))? )?(?:struct|enum|type|suberror|trait) ([A-Z]\\w*)",
+  ) catch {
+    _ => panic()
+  }
+  let re_meth = @regexp.compile(
+    "^(?:pub )?fn (?:\\[[^\\]]*\\] )?([A-Z]\\w*)::([a-z_]\\w*)",
+  ) catch {
+    _ => panic()
+  }
+  let files = @fs.readdir(lib, include_hidden=false, sort=true)
+  for fname in files {
+    if !fname.has_suffix(".mbt") || fname.has_suffix("_gen.mbt") {
+      continue
+    }
+    let src = @fs.read_file(lib + "/" + fname).text()
+    for line_v in src.split("\n") {
+      let m1 = re_struct.execute(line_v)
+      if m1.matched() {
+        structs[m1.get(1).unwrap().to_owned()] = true
+      }
+      let m2 = re_type.execute(line_v)
+      if m2.matched() {
+        types[m2.get(1).unwrap().to_owned()] = true
+      }
+      let m3 = re_meth.execute(line_v)
+      if m3.matched() {
+        let t = m3.get(1).unwrap().to_owned()
+        let m = m3.get(2).unwrap().to_owned()
+        methods["\{t}::\{m}"] = true
+      }
+    }
+  }
+  (structs, methods, types)
+}
+
+///|
+fn view_name(ident : String, file : String) -> String {
+  let var_name = elem_var(ident, file)
+  if var_name.has_prefix("math_") {
+    "Math" + ident
+  } else if var_name.has_prefix("pdf_") {
+    "Pdf" + ident
+  } else {
+    ident
+  }
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let lib = root + "/library"
+  let tm = load_typemap(root)
+  let mtext = @fs.read_file(root + "/gen/manifest.json").text()
+  let parsed = @json.parse(mtext) catch {
+    e => {
+      die("viewgen: failed to parse manifest.json: \{e}")
+      Json::null()
+    }
+  }
+  let elems = match parsed {
+    Object(m) => j_objs(m, "elems")
+    _ => []
+  }
+  let (structs, methods, types) = scan_handwritten(lib)
+  let out : Array[String] = [
+    "// Generated by scripts/viewgen.mbtx from gen/manifest.json. Do not edit.\n",
+    "///|\n/// Cast a stored field value back to its field type.\nfn[T : FromValue] view_cast(v : Value, what : String) -> T {\n  T::from_value(v) catch {\n    _ => abort(\"field `\\{what}` holds an unexpected value: \\{v.repr()}\")\n  }\n}\n",
+  ]
+  let mut count = 0
+  for e in elems {
+    let ident = j_str(e, "ident")
+    if ident == "SequenceElem" || ident == "StyledElem" {
+      continue
+    }
+    let file = j_str(e, "file")
+    let ename = j_str(e, "name")
+    let name = view_name(ident, file)
+    if types.contains(name) && !structs.contains(name) {
+      @stdio.stderr.write(
+        "skipping view \{name}: name taken by a non-view type\n",
+      )
+      continue
+    }
+    let var_name = elem_var(ident, file)
+    count += 1
+    let defs : Array[String] = []
+    let emit = fn(m : String, code : String) {
+      if !methods.contains("\{name}::\{m}") {
+        defs.push(code)
+      }
+    }
+    if !structs.contains(name) {
+      defs.push(
+        "///|\n/// Typed view of `\{ename}` content (upstream `Packed<\{ident}>`).\npub struct \{name}(Content)\n",
+      )
+    }
+    emit(
+      "of",
+      "///|\n/// View content as `\{ename}` if it is one.\npub fn \{name}::of(c : Content) -> \{name}? {\n  if c.elem() == \{var_name}() {\n    Some(\{name}(c))\n  } else {\n    None\n  }\n}\n",
+    )
+    emit(
+      "pack",
+      "///|\npub fn \{name}::pack(self : \{name}) -> Content {\n  self.0\n}\n",
+    )
+    defs.push(
+      "///|\npub impl NativeElement for \{name} with fn elem() {\n  \{var_name}()\n}\n\n///|\npub impl NativeElement for \{name} with fn from_content_unchecked(c) {\n  \{name}(c)\n}\n\n///|\npub impl NativeElement for \{name} with fn into_content(self) {\n  self.0\n}\n",
+    )
+    let native = ["into_content", "elem", "from_content_unchecked"]
+    let taken : Array[String] = []
+    let kept : Array[String] = []
+    for m in native {
+      if methods.contains("\{name}::\{m}") {
+        taken.push(m)
+      } else {
+        kept.push(m)
+      }
+    }
+    if taken.length() == native.length() {
+      die(
+        "viewgen: \{name} has regular methods for all of NativeElement's: no `extend` is possible",
+      )
+    }
+    let ext_block = deprecated_extend(name, "NativeElement", kept)
+    let mut nl = 0
+    for i in 0..<ext_block.length() {
+      if ext_block[i].to_int() == '\n'.to_int() {
+        nl = i
+        break
+      }
+    }
+    let head = ext_block[:nl].to_owned()
+    let decl = ext_block[nl + 1:].to_owned()
+    let taken_comments = StringBuilder()
+    for m in taken {
+      taken_comments.write_string(
+        "// `\{m}` is not named here: the type already has a method of this name.\n",
+      )
+    }
+    defs.push(head + "\n" + taken_comments.to_string() + decl)
+    let required : Array[(String, String, String)] = []
+    for f in j_objs(e, "fields") {
+      if j_bool(f, "external") {
+        continue
+      }
+      let fident = j_str(f, "ident")
+      let fname = j_str(f, "name")
+      let fsnake = snake(fident)
+      let ty = mbt_type(tm, j_str(f, "ty"))
+      let field_const = "\{var_name}_\{fsnake}"
+      let m = method_name(fsnake)
+      let what = Json::string("\{ename}.\{fname}").stringify()
+      if j_bool(f, "required") || j_bool(f, "variadic") {
+        required.push((m, ty, field_const))
+        emit(
+          m,
+          "///|\npub fn \{name}::\{m}(self : \{name}) -> \{ty} {\n  view_cast(self.0.field_raw(\{field_const}).unwrap(), \{what})\n}\n",
+        )
+        emit(
+          "with_\{fsnake}",
+          "///|\npub fn \{name}::with_\{fsnake}(self : \{name}, v : \{ty}) -> \{name} {\n  \{name}(self.0.with_field(\{field_const}, IntoValue::into_value(v)))\n}\n",
+        )
+      } else if j_bool(f, "synthesized") {
+        emit(
+          m,
+          "///|\npub fn \{name}::\{m}(self : \{name}) -> \{ty}? {\n  match self.0.field_raw(\{field_const}) {\n    Some(v) => Some(view_cast(v, \{what}))\n    None => None\n  }\n}\n",
+        )
+        emit(
+          "with_\{fsnake}",
+          "///|\npub fn \{name}::with_\{fsnake}(self : \{name}, v : \{ty}) -> \{name} {\n  \{name}(self.0.with_field(\{field_const}, IntoValue::into_value(v)))\n}\n",
+        )
+      } else {
+        if !j_bool(f, "ghost") {
+          emit(
+            m,
+            "///|\npub fn \{name}::\{m}(self : \{name}, styles : StyleChain) -> \{ty} {\n  let e = \{var_name}()\n  view_cast(styles.get_value_with_local(e, e.fields()[\{field_const}], self.0.field_raw(\{field_const})), \{what})\n}\n",
+          )
+          emit(
+            "\{fsnake}_local",
+            "///|\npub fn \{name}::\{fsnake}_local(self : \{name}) -> \{ty}? {\n  match self.0.field_raw(\{field_const}) {\n    Some(v) => Some(view_cast(v, \{what}))\n    None => None\n  }\n}\n",
+          )
+          emit(
+            "with_\{fsnake}",
+            "///|\npub fn \{name}::with_\{fsnake}(self : \{name}, v : \{ty}) -> \{name} {\n  \{name}(self.0.with_field(\{field_const}, IntoValue::into_value(v)))\n}\n",
+          )
+        }
+        emit(
+          "\{fsnake}_in",
+          "///|\npub fn \{name}::\{fsnake}_in(styles : StyleChain) -> \{ty} {\n  view_cast(styles.get_field(\{var_name}(), \{field_const}), \{what})\n}\n",
+        )
+        emit(
+          "set_\{fsnake}",
+          "///|\npub fn \{name}::set_\{fsnake}(v : \{ty}) -> Style {\n  Property(Property::new(\{var_name}(), \{field_const}, IntoValue::into_value(v)))\n}\n",
+        )
+      }
+    }
+    let param_list = required
+      .map(fn(r) { "\{rstrip_underscores(r.0)}_ : \{r.1}" })
+      .join(", ")
+    let field_list = required
+      .map(fn(r) {
+        "(\{r.2}, IntoValue::into_value(\{rstrip_underscores(r.0)}_))"
+      })
+      .join(", ")
+    emit(
+      "new",
+      "///|\npub fn \{name}::new(\{param_list}) -> \{name} {\n  \{name}(Content::new(\{var_name}(), [\{field_list}]))\n}\n",
+    )
+    for d in defs {
+      out.push(d)
+    }
+  }
+  @fs.write_file(lib + "/elem_views_gen.mbt", out.join("\n"))
+  @stdio.stderr.write("\{count} element views\n")
+}

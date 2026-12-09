@@ -159,7 +159,7 @@ goldens with `scripts/goldens.sh <stage>` (needs Rust; builds `oracle/`).
 
 ### Documented deviations worth revisiting
 - [ ] `Derived<S, D>` fields store the source plus an internal
-  `<field>-derived` companion (see `scripts/elemgen.py`, `DynValue::Loaded`);
+  `<field>-derived` companion (see `scripts/elemgen.mbtx`, `DynValue::Loaded`);
   only image `source`/`icc` use the companion so far — bibliography
   `sources`/`style`, cite `style`, raw `syntaxes`/`theme` and `pdf.attach`
   `path` still re-derive from the source (caches keyed by bytes).

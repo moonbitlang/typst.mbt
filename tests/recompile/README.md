@@ -764,8 +764,8 @@ again, and neither was fixed with the stage; the first has been since):
   records the theme again, and a reference shows the same pages, so the
   stage cannot see it; it is what its list of process state turned up.
   The fix is to keep the decoded data with the value as upstream does
-  (`scripts/typemap.py`: "`Derived<S, D>` casts like its user-visible
-  source"), which is not a small change.
+  (`mbt_type` in `scripts/elemgen.mbtx` maps `Derived<S, D>` to its
+  user-visible source type `S`), which is not a small change.
 
 And two things that are not bugs today:
 
