@@ -1,0 +1,1132 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+// Count allocations and reference-count operations per MoonBit source line
+// in a native program.
+//
+// The generated C of a native build has `#line` directives, so every call of
+// an allocation primitive (`moonbit_malloc`, `moonbit_make_*`) can be charged
+// to the `.mbt` line it was generated for. This script rewrites such a C file
+// so that every call site counts itself, and the program writes the counts
+// when it exits. Calls of `to_owned` (copies of views) are counted the same
+// way, by their callers' lines, and so are the reference-count operations
+// that the compiler emits: `moonbit_incref`, `moonbit_decref` (with their
+// `_cycle_free` and `_value_enum` forms) and the two halves of a release
+// that the compiler wrote out inline where it knows the type (a count
+// lowered in place, or `moonbit_free`).
+//
+//     moon build cli --target native --release
+//     moonx scripts/alloc_sites.mbtx instrument \
+//         _build/native/release/build/cli/cli.c _build/cli-alloc.c \
+//         [--calls <regex>] [--in-function <regex>]
+//     # Compile _build/cli-alloc.c with the command that `moon build cli
+//     # --target native --release --dry-run` prints for cli.c, adding
+//     # `-include _build/cli-alloc.c.h -w` and another output name.
+//     ALLOC_COUNTS=counts.txt _build/cli-alloc.exe compile doc.typ out.svg
+//     moonx scripts/alloc_sites.mbtx report counts.txt [other.txt] [-n 40] [-k kinds]
+//     moonx scripts/alloc_sites.mbtx types counts.txt [other.txt] [-n 40]
+//
+// A line of the counts file is `<count> <kind> <file>:<line>[ <type> <bytes>]`;
+// the line is that of the statement, which for a multi-line expression is
+// where it starts. The kinds:
+//   alloc     an allocation (fixed-size objects name their type and size)
+//   to_owned  a copy of a view
+//   incref    a reference taken
+//   decref    a reference given up
+//   drop      a `decref` that was the last reference (a subset of `decref`)
+//   free      an object released by inline compiler code (not in `decref`)
+//   call      with `--calls <regex>`: a matching callee charged to caller's line
+//
+// `--in-function <regex>` names the enclosing function for allocation sites
+// whose `<file>:<line>` matches (`report -k kinds`; `rc` is short for
+// `incref,decref,drop,free`).
+
+///|
+fn is_ident_char(cu : Int32) -> Bool {
+  (cu >= 65 && cu <= 90) ||
+  (cu >= 97 && cu <= 122) ||
+  (cu >= 48 && cu <= 57) ||
+  cu == 95 ||
+  cu == 36
+}
+
+///|
+fn is_hex_lower(cu : Int32) -> Bool {
+  (cu >= 48 && cu <= 57) || (cu >= 97 && cu <= 102)
+}
+
+///|
+fn is_digit(cu : Int32) -> Bool {
+  cu >= 48 && cu <= 57
+}
+
+///|
+fn unescape(text : String) -> String {
+  let buf = StringBuilder()
+  let mut i = 0
+  let n = text.length()
+  while i < n {
+    if i + 2 < n &&
+      text.code_unit_at(i).to_int() == 95 &&
+      is_hex_lower(text.code_unit_at(i + 1).to_int()) &&
+      is_hex_lower(text.code_unit_at(i + 2).to_int()) {
+      let code = @string.parse_int(text[i + 1:i + 3], radix=16) catch { _ => 0 }
+      buf.write_char(code.unsafe_to_char())
+      i += 3
+    } else {
+      let ch = text.get_char(i).unwrap()
+      buf.write_char(ch)
+      i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+    }
+  }
+  buf.to_string().replace_all(old="__", new="_")
+}
+
+///|
+fn scalar_name(c : Int32) -> String? {
+  match c {
+    115 => Some("String") // 's'
+    105 => Some("Int") // 'i'
+    108 => Some("Int64") // 'l'
+    100 => Some("Double") // 'd'
+    102 => Some("Float") // 'f'
+    98 => Some("Bool") // 'b'
+    99 => Some("Char") // 'c'
+    121 => Some("Byte") // 'y'
+    122 => Some("Bytes") // 'z'
+    117 => Some("Unit") // 'u'
+    106 => Some("UInt") // 'j'
+    109 => Some("UInt64") // 'm'
+    _ => None
+  }
+}
+
+///|
+fn strip_anon_suffix(s : String) -> String {
+  // Replace `\.anon_u\d+_l(\d+)$` with `:\1`
+  match s.rev_find(".anon_u") {
+    None => s
+    Some(idx) => {
+      let mut i = idx + 7
+      let n = s.length()
+      let u_start = i
+      while i < n && is_digit(s.code_unit_at(i).to_int()) {
+        i += 1
+      }
+      if i == u_start || i + 2 >= n || !s[i:].has_prefix("_l") {
+        return s
+      }
+      i += 2
+      let l_start = i
+      while i < n && is_digit(s.code_unit_at(i).to_int()) {
+        i += 1
+      }
+      if i == l_start || i != n {
+        return s
+      }
+      s[:idx].to_owned() + ":" + s[l_start:].to_owned()
+    }
+  }
+}
+
+///|
+fn demangle_ident(s : String, pos : Ref[Int32]) -> String raise {
+  let mut j = pos.val
+  while j < s.length() && is_digit(s.code_unit_at(j).to_int()) {
+    j += 1
+  }
+  if j == pos.val {
+    fail("expected length")
+  }
+  let n = @string.parse_int(s[pos.val:j])
+  if j + n > s.length() {
+    fail("ident out of range")
+  }
+  pos.val = j + n
+  s[j:j + n].to_owned()
+}
+
+///|
+fn demangle_types(
+  s : String,
+  pos : Ref[Int32],
+  close : Int32,
+) -> Array[String] raise {
+  let items : Array[String] = []
+  while true {
+    if pos.val >= s.length() {
+      fail("unterminated type list")
+    }
+    if s.code_unit_at(pos.val).to_int() == close {
+      pos.val += 1
+      return items
+    }
+    items.push(demangle_type(s, pos))
+  }
+  items
+}
+
+///|
+fn demangle_type(s : String, pos : Ref[Int32]) -> String raise {
+  if pos.val >= s.length() {
+    fail("eof in type")
+  }
+  let c = s.code_unit_at(pos.val).to_int()
+  pos.val += 1
+  if c == 82 {
+    // 'R'
+    return demangle_type(s, pos)
+  }
+  if c == 79 {
+    // 'O'
+    return demangle_type(s, pos) + "?"
+  }
+  if c == 85 {
+    // 'U'
+    return "(" + demangle_types(s, pos, 69).join(", ") + ")"
+  }
+  if c == 87 {
+    // 'W'
+    let params = demangle_types(s, pos, 69).join(", ")
+    let result = if pos.val < s.length() &&
+      s.code_unit_at(pos.val).to_int() != 69 &&
+      s.code_unit_at(pos.val).to_int() != 81 {
+      demangle_type(s, pos)
+    } else {
+      ""
+    }
+    let ret = if result.is_empty() { "" } else { " -> " + result }
+    return "fn(\{params})\{ret}"
+  }
+  if c == 80 {
+    // 'P'
+    let mut pkg = ""
+    if pos.val >= s.length() {
+      fail("eof in P")
+    }
+    if s.code_unit_at(pos.val).to_int() == 66 {
+      // 'B'
+      pos.val += 1
+    } else {
+      if s.code_unit_at(pos.val).to_int() == 67 {
+        // 'C'
+        pos.val += 1
+      }
+      if pos.val >= s.length() || !is_digit(s.code_unit_at(pos.val).to_int()) {
+        fail("bad package count")
+      }
+      let k = s.code_unit_at(pos.val).to_int() - 48
+      pos.val += 1
+      for _ in 0..<k {
+        pkg = demangle_ident(s, pos)
+      }
+      pkg = pkg + "."
+    }
+    let mut text = pkg + demangle_ident(s, pos).replace_all(old="__", new="_")
+    if pos.val < s.length() && s.code_unit_at(pos.val).to_int() == 71 {
+      // 'G'
+      pos.val += 1
+      text = text + "[" + demangle_types(s, pos, 69).join(", ") + "]"
+    }
+    return text
+  }
+  match scalar_name(c) {
+    Some(nm) => nm
+    None => c.unsafe_to_char().to_string()
+  }
+}
+
+///|
+fn demangle(name : String) -> String {
+  let s = if name.has_prefix("_M0") { name[3:].to_owned() } else { name }
+  let pos : Ref[Int32] = Ref(0)
+  let run = fn() -> String raise {
+    if s.length() >= 2 &&
+      s.code_unit_at(0).to_int() == 82 &&
+      is_digit(s.code_unit_at(1).to_int()) {
+      pos.val = 1
+      let raw = unescape(demangle_ident(s, pos))
+      let mut start = 0
+      while start < raw.length() && raw.code_unit_at(start).to_int() == 36 {
+        start += 1
+      }
+      let mut end = raw.length()
+      while end > start && raw.code_unit_at(end - 1).to_int() == 95 {
+        end -= 1
+      }
+      let path = raw[start:end].to_owned()
+      let last = match path.rev_find("/") {
+        Some(idx) => path[idx + 1:].to_owned()
+        None => path
+      }
+      return "closure " + strip_anon_suffix(last)
+    }
+    while pos.val < s.length() &&
+          (
+            s.code_unit_at(pos.val).to_int() == 68 ||
+            s.code_unit_at(pos.val).to_int() == 84
+          ) {
+      pos.val += 1
+    }
+    let mut text = demangle_type(s, pos)
+    if pos.val < s.length() && is_digit(s.code_unit_at(pos.val).to_int()) {
+      let ctor_raw = unescape(demangle_ident(s, pos))
+      let ctor = match ctor_raw.rev_find(".") {
+        Some(idx) => ctor_raw[idx + 1:].to_owned()
+        None => ctor_raw
+      }
+      text = text + "::" + ctor
+    }
+    if pos.val == s.length() {
+      text
+    } else {
+      name
+    }
+  }
+  run() catch {
+    _ => name
+  }
+}
+
+///|
+fn parse_line_directive(line : String) -> (String, Int32)? {
+  let mut i = 0
+  let n = line.length()
+  while i < n {
+    let c = line.code_unit_at(i).to_int()
+    if c == 32 || c == 9 {
+      i += 1
+    } else {
+      break
+    }
+  }
+  if !line[i:].has_prefix("#line ") {
+    return None
+  }
+  i += 6
+  let d_start = i
+  while i < n && is_digit(line.code_unit_at(i).to_int()) {
+    i += 1
+  }
+  if i == d_start || i + 2 > n || !line[i:].has_prefix(" \"") {
+    return None
+  }
+  let num = @string.parse_int(line[d_start:i]) catch { _ => return None }
+  let p_start = i + 2
+  let p_end = match line[p_start:].find("\"") {
+    Some(rel) => p_start + rel
+    None => return None
+  }
+  Some((line[p_start:p_end].to_owned(), num))
+}
+
+///|
+fn match_func_def(line : String) -> String? {
+  // Matches `^[A-Za-z_][^;=]*?(_M0[A-Za-z0-9_$]+)\([^;]*$`
+  if line.is_empty() {
+    return None
+  }
+  let c0 = line.code_unit_at(0).to_int()
+  let ok0 = (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 == 95
+  if !ok0 || line.find(";") is Some(_) {
+    return None
+  }
+  let mut search_from = 0
+  while search_from < line.length() {
+    match line[search_from:].find("_M0") {
+      None => return None
+      Some(rel) => {
+        let start = search_from + rel
+        if line[:start].find("=") is Some(_) {
+          return None
+        }
+        let mut i = start + 3
+        while i < line.length() && is_ident_char(line.code_unit_at(i).to_int()) {
+          i += 1
+        }
+        if i > start + 3 &&
+          i < line.length() &&
+          line.code_unit_at(i).to_int() == 40 {
+          return Some(line[start:i].to_owned())
+        }
+        search_from = start + 3
+      }
+    }
+  }
+  None
+}
+
+///|
+fn is_rc_name(name : String) -> Bool {
+  name == "moonbit_incref" ||
+  name == "moonbit_decref" ||
+  name == "moonbit_incref_cycle_free" ||
+  name == "moonbit_decref_cycle_free" ||
+  name == "moonbit_incref_value_enum" ||
+  name == "moonbit_decref_value_enum" ||
+  name == "moonbit_free" ||
+  name == "moonbit_deferred_free" ||
+  name == "Moonbit_set_rc_count"
+}
+
+///|
+fn is_alloc_name(name : String) -> Bool {
+  if name == "moonbit_malloc" {
+    return true
+  }
+  if name.has_prefix("moonbit_make_") && name.length() > 13 {
+    for i in 13..<name.length() {
+      let c = name.code_unit_at(i).to_int()
+      if !((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95) {
+        return false
+      }
+    }
+    return true
+  }
+  name.has_prefix("_M0") && name.find("to__owned") is Some(_)
+}
+
+///|
+fn rewrite_identifiers(
+  line : String,
+  on_call : (String, String, Int32) -> (String, Int32)?,
+) -> String {
+  let buf = StringBuilder()
+  let mut i = 0
+  let n = line.length()
+  while i < n {
+    let cu = line.code_unit_at(i).to_int()
+    if is_ident_char(cu) {
+      let start = i
+      while i < n && is_ident_char(line.code_unit_at(i).to_int()) {
+        i += 1
+      }
+      if i < n && line.code_unit_at(i).to_int() == 40 {
+        let name = line[start:i].to_owned()
+        match on_call(name, line, i + 1) {
+          Some((replacement, next_i)) => {
+            buf.write_string(replacement)
+            i = next_i
+            continue
+          }
+          None => ()
+        }
+      }
+      buf.write_string(line[start:i].to_owned())
+    } else {
+      let ch = line.get_char(i).unwrap()
+      buf.write_char(ch)
+      i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn parse_sizeof_struct(
+  line : String,
+  after_lparen : Int32,
+) -> (String, String, Int32)? {
+  let prefix = "sizeof(struct "
+  if !line[after_lparen:].has_prefix(prefix) {
+    return None
+  }
+  let name_start = after_lparen + prefix.length()
+  let mut i = name_start
+  while i < line.length() && is_ident_char(line.code_unit_at(i).to_int()) {
+    i += 1
+  }
+  if i == name_start || !line[i:].has_prefix("))") {
+    return None
+  }
+  let full = line[after_lparen:i + 2].to_owned()
+  let ty = line[name_start:i].to_owned()
+  Some((full, ty, i + 2))
+}
+
+///|
+struct SiteKey {
+  kind : String
+  path : String
+  number : Int32
+  type_name : String
+}
+
+///|
+fn site_map_key(k : SiteKey) -> String {
+  "\{k.kind}\u0000\{k.path}\u0000\{k.number}\u0000\{k.type_name}"
+}
+
+///|
+async fn instrument(
+  src : String,
+  dst : String,
+  calls : String?,
+  in_function : String?,
+) -> Unit {
+  let cwd = @env.current_dir().unwrap_or("")
+  let root = if cwd.has_suffix("/") { cwd } else { cwd + "/" }
+  let within : @regexp.Regexp? = match in_function {
+    Some(p) => Some(@regexp.compile(p))
+    None => None
+  }
+  let wanted : @regexp.Regexp? = match calls {
+    Some(p) => Some(@regexp.compile(p))
+    None => None
+  }
+  let mut function_name = ""
+  let sites : Map[String, Int32] = Map([])
+  let order : Array[SiteKey] = []
+  let mut cur_path = "?"
+  let mut cur_line = 0
+
+  fn get_site(kind : String, type_name : String) -> Int32 {
+    let key : SiteKey = { kind, path: cur_path, number: cur_line, type_name, }
+    let mk = site_map_key(key)
+    match sites.get(mk) {
+      Some(idx) => idx
+      None => {
+        let idx = order.length()
+        sites[mk] = idx
+        order.push(key)
+        idx
+      }
+    }
+  }
+
+  let text = @utf8.decode_lossy(@fs.read_file(src).binary())
+  let out = StringBuilder()
+  let lines : Array[String] = []
+  for raw in text.split("\n") {
+    lines.push(raw.to_owned())
+  }
+  let has_trailing_nl = text.has_suffix("\n")
+  let total_lines = if has_trailing_nl && !lines.is_empty() {
+    lines.length() - 1
+  } else {
+    lines.length()
+  }
+  for li in 0..<total_lines {
+    let mut line = lines[li]
+    match parse_line_directive(line) {
+      Some((p, n)) => {
+        cur_path = p
+        cur_line = n
+      }
+      None =>
+        if within is Some(_) &&
+          !line.is_empty() &&
+          line.code_unit_at(0).to_int() != 32 &&
+          line.code_unit_at(0).to_int() != 9 &&
+          line.code_unit_at(0).to_int() != 35 &&
+          line.code_unit_at(0).to_int() != 125 {
+          match match_func_def(line) {
+            Some(fn_nm) => function_name = fn_nm
+            None => ()
+          }
+        } else if !line.is_empty() &&
+          (
+            line.code_unit_at(0).to_int() == 32 ||
+            line.code_unit_at(0).to_int() == 9
+          ) &&
+          (
+            line.find("oonbit_") is Some(_) ||
+            line.find("to__owned") is Some(_) ||
+            (wanted is Some(_) && line.find("_M0") is Some(_))
+          ) {
+          match wanted {
+            Some(w_re) =>
+              if line.find("_M0") is Some(_) {
+                line = rewrite_identifiers(line, fn(name, _ln, after_lparen) {
+                  if name.has_prefix("_M0") &&
+                    name.find("to__owned") is None &&
+                    w_re.execute(name).matched() {
+                    let idx = get_site("call", name)
+                    Some(
+                      ("(alloc_site_counts[\{idx}]++, \{name})(", after_lparen),
+                    )
+                  } else {
+                    None
+                  }
+                })
+              }
+            None => ()
+          }
+          line = rewrite_identifiers(line, fn(name, ln, after_lparen) {
+            if !is_alloc_name(name) {
+              return None
+            }
+            let kind = if name.find("to__owned") is Some(_) {
+              "to_owned"
+            } else {
+              "alloc"
+            }
+            let (sizeof_arg, raw_ty, next_i) = match
+              parse_sizeof_struct(ln, after_lparen) {
+              Some((full, ty, ni)) => (full, ty, ni)
+              None => ("", "", after_lparen)
+            }
+            let type_name = match within {
+              Some(w_re) =>
+                if w_re.execute("\{cur_path}:\{cur_line}").matched() {
+                  "\{raw_ty}@\{function_name}"
+                } else {
+                  raw_ty
+                }
+              None => raw_ty
+            }
+            let idx = get_site(kind, type_name)
+            Some(
+              ("(alloc_site_counts[\{idx}]++, \{name})(\{sizeof_arg}", next_i),
+            )
+          })
+          line = rewrite_identifiers(line, fn(name, _ln, after_lparen) {
+            if !is_rc_name(name) {
+              return None
+            }
+            if name == "moonbit_free" {
+              let idx = get_site("free", "")
+              return Some(("ALLOC_SITE_FREE(\{idx}, ", after_lparen))
+            }
+            if name == "moonbit_deferred_free" {
+              let idx = get_site("free", "")
+              return Some(
+                ("(alloc_site_counts[\{idx}]++, \{name})(", after_lparen),
+              )
+            }
+            if name == "Moonbit_set_rc_count" {
+              let idx = get_site("decref", "")
+              return Some(
+                ("alloc_site_counts[\{idx}]++; \{name}(", after_lparen),
+              )
+            }
+            if name.find("decref") is Some(_) && name.find("value_enum") is None {
+              let idx = get_site("decref", "")
+              ignore(get_site("drop", ""))
+              return Some(("ALLOC_SITE_DECREF(\{idx}, \{name}, ", after_lparen))
+            }
+            let kind = if name.find("incref") is Some(_) {
+              "incref"
+            } else {
+              "decref"
+            }
+            let idx = get_site(kind, "")
+            Some(("(alloc_site_counts[\{idx}]++, \{name})(", after_lparen))
+          })
+        }
+    }
+    out.write_string(line)
+    if li + 1 < total_lines || has_trailing_nl {
+      out.write_char('\n')
+    }
+  }
+
+  let cap = if order.is_empty() { 1 } else { order.length() }
+  out.write_string("\n#include <stdio.h>\n#include <stdlib.h>\n")
+  out.write_string("static const char *alloc_site_names[\{cap}] = {\n")
+  for k in order {
+    let p = if k.path.has_prefix(root) {
+      k.path[root.length():].to_owned()
+    } else {
+      k.path
+    }
+    let clean = p.replace_all(old="\\", new="/").replace_all(old="\"", new="")
+    out.write_string("  \"\{k.kind} \{clean}:\{k.number}\",\n")
+  }
+  out.write_string("};\n")
+  out.write_string("static const char *alloc_site_types[\{cap}] = {\n")
+  for k in order {
+    let (nm, where_fn) = match k.type_name.find("@") {
+      Some(at) => (k.type_name[:at].to_owned(), k.type_name[at + 1:].to_owned())
+      None => (k.type_name, "")
+    }
+    let mut text_t = if nm.is_empty() { "" } else { demangle(nm) }
+    if !where_fn.is_empty() {
+      text_t = (if text_t.is_empty() { "in " } else { text_t + " in " }) +
+        where_fn
+    }
+    if !text_t.is_empty() {
+      let clean = text_t.replace_all(old="\"", new="")
+      out.write_string("  \"\{clean}\",\n")
+    } else {
+      out.write_string("  0,\n")
+    }
+  }
+  out.write_string("};\n")
+  out.write_string("static const unsigned alloc_site_sizes[\{cap}] = {\n")
+  for k in order {
+    let nm = match k.type_name.find("@") {
+      Some(at) => k.type_name[:at].to_owned()
+      None => k.type_name
+    }
+    if !nm.is_empty() && k.kind != "call" {
+      out.write_string(
+        "  sizeof(struct \{nm}) + sizeof(struct moonbit_object),\n",
+      )
+    } else {
+      out.write_string("  0,\n")
+    }
+  }
+  out.write_string("};\n")
+  out.write_string(
+    "__attribute__((destructor)) static void alloc_site_dump(void) {\n" +
+    "  const char *path = getenv(\"ALLOC_COUNTS\");\n" +
+    "  if (!path) return;\n" +
+    "  FILE *f = fopen(path, \"w\");\n" +
+    "  if (!f) return;\n" +
+    "  for (int i = 0; i < \{order.length()}; i++) {\n" +
+    "    if (!alloc_site_counts[i]) continue;\n" +
+    "    if (alloc_site_types[i])\n" +
+    "      fprintf(f, \"%ld %s %s %u\\n\", alloc_site_counts[i], alloc_site_names[i],\n" +
+    "              alloc_site_types[i], alloc_site_sizes[i]);\n" +
+    "    else\n" +
+    "      fprintf(f, \"%ld %s\\n\", alloc_site_counts[i], alloc_site_names[i]);\n" +
+    "  }\n" +
+    "  fclose(f);\n" +
+    "}\n",
+  )
+  @fs.write_file(
+    dst,
+    out.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  let header = "static long alloc_site_counts[\{cap}];\n" +
+    "/* Whether the reference that is given up is the last one. */\n" +
+    "#ifndef ALLOC_SITE_UNIQUE\n" +
+    "#define ALLOC_SITE_UNIQUE(p) (Moonbit_rc_count(Moonbit_object_header(p)) == 1)\n" +
+    "#endif\n" +
+    "#define ALLOC_SITE_DECREF(i, f, p) \\\n" +
+    "  (alloc_site_counts[i]++, alloc_site_counts[(i) + 1] += ALLOC_SITE_UNIQUE(p), f(p))\n" +
+    "#define ALLOC_SITE_FREE(i, p) (alloc_site_counts[i]++, moonbit_free(p))\n"
+  @fs.write_file(
+    dst + ".h",
+    header,
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  println("\{order.length()} call sites -> \{dst} (and \{dst}.h)")
+}
+
+///|
+struct CountEntry {
+  mut count : Int64
+  mut bytes : Int64
+}
+
+///|
+async fn read_counts(
+  path : String,
+) -> (Array[(String, String)], Map[String, CountEntry]) {
+  let order : Array[(String, String)] = []
+  let counts : Map[String, CountEntry] = Map([])
+  let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+  for raw in text.split("\n") {
+    let line = raw.to_owned()
+    if line.is_empty() {
+      continue
+    }
+    let fields : Array[String] = []
+    for f in line.split(" ") {
+      fields.push(f.to_owned())
+    }
+    if fields.length() < 3 {
+      continue
+    }
+    let number = @string.parse_int64(fields[0])
+    let kind = fields[1]
+    let mut site = fields[2]
+    let mut size = 0L
+    if fields.length() > 3 {
+      size = @string.parse_int64(fields[fields.length() - 1])
+      let mid : Array[String] = []
+      for i in 3..<(fields.length() - 1) {
+        mid.push(fields[i])
+      }
+      site = site + " " + mid.join(" ")
+    }
+    let key = "\{kind}\u0000\{site}"
+    match counts.get(key) {
+      Some(e) => {
+        e.count += number
+        e.bytes += number * size
+      }
+      None => {
+        order.push((kind, site))
+        counts[key] = { count: number, bytes: number * size, }
+      }
+    }
+  }
+  (order, counts)
+}
+
+///|
+fn pad_left(s : String, width : Int32) -> String {
+  if s.length() >= width {
+    return s
+  }
+  let buf = StringBuilder()
+  for _ in 0..<(width - s.length()) {
+    buf.write_char(' ')
+  }
+  buf.write_string(s)
+  buf.to_string()
+}
+
+///|
+fn pad_right(s : String, width : Int32) -> String {
+  if s.length() >= width {
+    return s
+  }
+  let buf = StringBuilder()
+  buf.write_string(s)
+  for _ in 0..<(width - s.length()) {
+    buf.write_char(' ')
+  }
+  buf.to_string()
+}
+
+///|
+fn signed_int64(n : Int64) -> String {
+  if n >= 0L {
+    "+\{n}"
+  } else {
+    n.to_string()
+  }
+}
+
+///|
+fn megabytes(n : Int64) -> String {
+  if n == 0L {
+    return "          "
+  }
+  let tenths = (n.to_double() / 100_000.0 + 0.5).to_int64()
+  let whole = tenths / 10L
+  let frac = tenths % 10L
+  pad_left("\{whole}.\{frac}", 7) + " MB"
+}
+
+///|
+async fn report(
+  paths : Array[String],
+  top : Int32,
+  kinds : Map[String, Unit],
+) -> Unit {
+  let (order1, first) = read_counts(paths[0])
+  fn total_of(
+    order : Array[(String, String)],
+    counts : Map[String, CountEntry],
+    kind : String,
+  ) -> Int64 {
+    let mut sum = 0L
+    for item in order {
+      let (k, s) = item
+      if k == kind {
+        sum += counts.get("\{k}\u0000\{s}").unwrap().count
+      }
+    }
+    sum
+  }
+
+  let all_kinds = ["alloc", "to_owned", "incref", "decref", "drop", "free"]
+  if paths.length() == 1 {
+    let summary : Array[String] = []
+    for k in all_kinds {
+      let t = total_of(order1, first, k)
+      if t > 0L {
+        summary.push("\{t} \{k}")
+      }
+    }
+    println(summary.join(", "))
+    let mut total_bytes = 0L
+    for _, v in first {
+      total_bytes += v.bytes
+    }
+    println("\{megabytes(total_bytes).trim()} in objects of a fixed size")
+    let rows : Array[(String, String, Int64, Int64, Int32)] = []
+    for idx, item in order1 {
+      let (k, s) = item
+      if kinds.contains(k) {
+        let e = first.get("\{k}\u0000\{s}").unwrap()
+        rows.push((k, s, e.count, e.bytes, idx))
+      }
+    }
+    rows.sort_by(fn(a, b) {
+      if b.2 > a.2 {
+        1
+      } else if b.2 < a.2 {
+        -1
+      } else {
+        a.4 - b.4
+      }
+    })
+    let lim = if rows.length() < top { rows.length() } else { top }
+    for i in 0..<lim {
+      let (k, s, n, sz, _) = rows[i]
+      println(
+        "\{pad_left(n.to_string(), 10)} \{megabytes(sz)} \{pad_right(k, 8)} \{s}",
+      )
+    }
+    return
+  }
+
+  let (order2, second) = read_counts(paths[1])
+  for k in all_kinds {
+    let t1 = total_of(order1, first, k)
+    let t2 = total_of(order2, second, k)
+    if t1 > 0L || t2 > 0L {
+      println("\{k}: \{t1} -> \{t2}")
+    }
+  }
+  let all_keys : Array[(String, String)] = []
+  let seen : Map[String, Unit] = Map([])
+  for item in order1 {
+    let key = "\{item.0}\u0000\{item.1}"
+    if !seen.contains(key) {
+      seen[key] = ()
+      all_keys.push(item)
+    }
+  }
+  for item in order2 {
+    let key = "\{item.0}\u0000\{item.1}"
+    if !seen.contains(key) {
+      seen[key] = ()
+      all_keys.push(item)
+    }
+  }
+  let diffs : Array[(Int64, Int64, Int64, String, String, Int32)] = []
+  for idx, item in all_keys {
+    let (k, s) = item
+    if !kinds.contains(k) {
+      continue
+    }
+    let key = "\{k}\u0000\{s}"
+    let a = match first.get(key) {
+      Some(e) => e.count
+      None => 0L
+    }
+    let b = match second.get(key) {
+      Some(e) => e.count
+      None => 0L
+    }
+    if a != b {
+      diffs.push((b - a, a, b, k, s, idx))
+    }
+  }
+  fn abs64(x : Int64) -> Int64 {
+    if x < 0L {
+      -x
+    } else {
+      x
+    }
+  }
+
+  diffs.sort_by(fn(x, y) {
+    let ax = abs64(x.0)
+    let ay = abs64(y.0)
+    if ay > ax {
+      1
+    } else if ay < ax {
+      -1
+    } else {
+      x.5 - y.5
+    }
+  })
+  let lim = if diffs.length() < top { diffs.length() } else { top }
+  for i in 0..<lim {
+    let (d, a, b, k, s, _) = diffs[i]
+    println(
+      "\{pad_left(signed_int64(d), 10)} \{pad_left(a.to_string(), 10)} -> \{pad_right(b.to_string(), 10)} \{pad_right(k, 8)} \{s}",
+    )
+  }
+}
+
+///|
+async fn by_type(path : String) -> (Array[String], Map[String, CountEntry]) {
+  let (order, counts) = read_counts(path)
+  let names : Array[String] = []
+  let result : Map[String, CountEntry] = Map([])
+  for item in order {
+    let (kind, site) = item
+    if kind != "alloc" {
+      continue
+    }
+    let e = counts.get("\{kind}\u0000\{site}").unwrap()
+    let name = match site.find(" ") {
+      Some(sp) => site[sp + 1:].to_owned()
+      None => {
+        let tail = match site.rev_find("/") {
+          Some(sl) => site[sl + 1:].to_owned()
+          None => site
+        }
+        "(array) " + tail
+      }
+    }
+    match result.get(name) {
+      Some(r) => {
+        r.count += e.count
+        r.bytes += e.bytes
+      }
+      None => {
+        names.push(name)
+        result[name] = { count: e.count, bytes: e.bytes, }
+      }
+    }
+  }
+  (names, result)
+}
+
+///|
+async fn report_types(paths : Array[String], top : Int32) -> Unit {
+  let (names1, first) = by_type(paths[0])
+  if paths.length() == 1 {
+    let rows : Array[(String, Int64, Int64, Int32)] = []
+    for idx, nm in names1 {
+      let e = first.get(nm).unwrap()
+      rows.push((nm, e.count, e.bytes, idx))
+    }
+    rows.sort_by(fn(a, b) {
+      if b.1 > a.1 {
+        1
+      } else if b.1 < a.1 {
+        -1
+      } else {
+        a.3 - b.3
+      }
+    })
+    let lim = if rows.length() < top { rows.length() } else { top }
+    for i in 0..<lim {
+      let (nm, n, sz, _) = rows[i]
+      println("\{pad_left(n.to_string(), 10)} \{megabytes(sz)} \{nm}")
+    }
+    return
+  }
+  let (names2, second) = by_type(paths[1])
+  let all_names : Array[String] = []
+  let seen : Map[String, Unit] = Map([])
+  for nm in names1 {
+    if !seen.contains(nm) {
+      seen[nm] = ()
+      all_names.push(nm)
+    }
+  }
+  for nm in names2 {
+    if !seen.contains(nm) {
+      seen[nm] = ()
+      all_names.push(nm)
+    }
+  }
+  let diffs : Array[(Int64, Int64, Int64, String, Int32)] = []
+  for idx, nm in all_names {
+    let a = match first.get(nm) {
+      Some(e) => e.count
+      None => 0L
+    }
+    let b = match second.get(nm) {
+      Some(e) => e.count
+      None => 0L
+    }
+    if a != b {
+      diffs.push((b - a, a, b, nm, idx))
+    }
+  }
+  fn abs64(x : Int64) -> Int64 {
+    if x < 0L {
+      -x
+    } else {
+      x
+    }
+  }
+
+  diffs.sort_by(fn(x, y) {
+    let ax = abs64(x.0)
+    let ay = abs64(y.0)
+    if ay > ax {
+      1
+    } else if ay < ax {
+      -1
+    } else {
+      x.4 - y.4
+    }
+  })
+  let lim = if diffs.length() < top { diffs.length() } else { top }
+  for i in 0..<lim {
+    let (d, a, b, nm, _) = diffs[i]
+    println(
+      "\{pad_left(signed_int64(d), 10)} \{pad_left(a.to_string(), 10)} -> \{pad_right(b.to_string(), 10)} \{nm}",
+    )
+  }
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  let mut top = 40
+  let kinds : Map[String, Unit] = Map([("alloc", ()), ("to_owned", ())])
+  let mut calls : String? = None
+  let mut in_function : String? = None
+  let pos : Array[String] = []
+  let mut i = 1
+  while i < argv.length() {
+    match argv[i] {
+      "-n" => {
+        i += 1
+        top = @string.parse_int(argv[i])
+      }
+      "-k" => {
+        i += 1
+        kinds.clear()
+        for raw_name in argv[i].split(",") {
+          let name = raw_name.to_owned()
+          if name == "rc" {
+            kinds["incref"] = ()
+            kinds["decref"] = ()
+            kinds["drop"] = ()
+            kinds["free"] = ()
+          } else {
+            kinds[name] = ()
+          }
+        }
+      }
+      "--calls" => {
+        i += 1
+        calls = Some(argv[i])
+      }
+      "--in-function" => {
+        i += 1
+        in_function = Some(argv[i])
+      }
+      a => pos.push(a)
+    }
+    i += 1
+  }
+  if pos.length() == 3 && pos[0] == "instrument" {
+    instrument(pos[1], pos[2], calls, in_function)
+  } else if pos.length() >= 2 && pos[0] == "report" {
+    let paths : Array[String] = []
+    let end = if pos.length() < 3 { pos.length() } else { 3 }
+    for j in 1..<end {
+      paths.push(pos[j])
+    }
+    report(paths, top, kinds)
+  } else if pos.length() >= 2 && pos[0] == "types" {
+    let paths : Array[String] = []
+    let end = if pos.length() < 3 { pos.length() } else { 3 }
+    for j in 1..<end {
+      paths.push(pos[j])
+    }
+    report_types(paths, top)
+  } else {
+    @stdio.stderr.write(
+      "Usage:\n  moonx scripts/alloc_sites.mbtx instrument <src.c> <dst.c> [--calls <regex>] [--in-function <regex>]\n  # Compile <dst.c> with `-include <dst.c>.h -w`, then run with ALLOC_COUNTS=counts.txt\n  moonx scripts/alloc_sites.mbtx report <counts.txt> [other.txt] [-n 40] [-k kinds]\n  moonx scripts/alloc_sites.mbtx types <counts.txt> [other.txt] [-n 40]\n",
+    )
+    @env.exit(1)
+  }
+}

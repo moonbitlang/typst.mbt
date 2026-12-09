@@ -3,7 +3,7 @@
 // card and of the figures, the scale of the chart, and what is inside a
 // tile and a card. Helper code by the rule of docs/edsl-ports.md, section
 // 9 (no text or data of the document), in both counts, and the document's
-// own in both (`scripts/edsl_helper_lines.py`).
+// own in both (`scripts/edsl_helper_lines.mbtx`).
 
 ///|
 using @doc {

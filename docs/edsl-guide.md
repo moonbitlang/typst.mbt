@@ -7,7 +7,7 @@ the reference for the API.
 
 Every MoonBit sample below is a function of `doc/examples/guide/guide.mbt`,
 named in the line above the sample, and is compiled with the package
-(`python3 scripts/edsl_guide_check.py` checks that the samples here are the
+(`moonx scripts/edsl_guide_check.mbtx` checks that the samples here are the
 text of that file, and the errors of sections 7.2 and 8 the ones their
 tests expect, but for their line and column numbers).
 What the guide says a sample does is checked by a test of

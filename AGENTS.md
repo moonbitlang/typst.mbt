@@ -74,7 +74,7 @@ when resolving merge conflicts or fixing warnings in generated output.
 Keep large immutable tables static (`ReadOnlyArray` literals with static
 entries). Use `StringView` and `ArrayView` to avoid copies in hot paths.
 Measure performance changes using [bench/README.md](bench/README.md); use
-`scripts/alloc_sites.py` for native allocation profiles.
+`moonx scripts/alloc_sites.mbtx` for native allocation profiles.
 
 ## When touching a subsystem
 
@@ -83,7 +83,7 @@ Measure performance changes using [bench/README.md](bench/README.md); use
   engine reads. A kept result must match its arguments and validated reads,
   replay its effects, and not expose mutable objects owned by the cache.
   Preserve upstream module equality and eviction behavior. Update the design
-  inventory for new state. Run `scripts/tracked_world_check.py` after
+  inventory for new state. Run `moonx scripts/tracked_world_check.mbtx` after
   changing world access; use `--check-reads` and the `recompile` mutation
   checks after changing recorded reads, store keys, validation or lifetimes.
 - **Fonts and shaping:** Use `font`, `shape` and `shape-hb` as appropriate.
@@ -115,9 +115,9 @@ Measure performance changes using [bench/README.md](bench/README.md); use
   [guide](docs/edsl-guide.md), and [translator design](docs/edsl-convert.md).
   Read [doc/kit/kit.mbt](doc/kit/kit.mbt) before adding composites. Use the
   `edsl` stage to compare with Typst twins. After editing `doc/review_page/`,
-  regenerate with `scripts/gen_review_page.py`, then run
+  regenerate with `moonx scripts/gen_review_page.mbtx`, then run
   `node scripts/review_page_check.mjs preview.html` on a generated preview.
-  After editing the guide or its examples, run `scripts/edsl_guide_check.py`.
+  After editing the guide or its examples, run `moonx scripts/edsl_guide_check.mbtx`.
 - **Real packages:** Follow [tests/packages/README.md](tests/packages/README.md).
   Pin archives and their transitive dependencies; reduce mismatches to a
   package-free regression case rather than editing the document to pass.

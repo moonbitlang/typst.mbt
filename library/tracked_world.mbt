@@ -12,7 +12,7 @@
 //
 // - The engine holds a [TrackedWorld]. Engine code has no `&World`: the
 //   raw world is a private field that only this file reads (for `library`
-//   itself that is a convention; `scripts/tracked_world_check.py` holds it).
+//   itself that is a convention; `scripts/tracked_world_check.mbtx` holds it).
 //   The tracked methods are upstream's tracked ones without `library` and
 //   `main`, which the port reads once per compilation outside of every
 //   memoized call (`typst/lib.mbt`).

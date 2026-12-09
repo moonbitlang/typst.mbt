@@ -15,7 +15,7 @@
 // What the measurement is (docs/edsl-ports.md, section 9):
 // - helper lines: the lines of code of the top-level functions and
 //   constants that have no text or data of the document. The files are
-//   split by that rule, so `python3 scripts/edsl_helper_lines.py` counts
+//   split by that rule, so `moonx scripts/edsl_helper_lines.mbtx` counts
 //   them: `shared.mbt`, `before_helpers.mbt`, `before_drawing.mbt` and
 //   `before.mbt` for the version before, `shared.mbt` and `after.mbt` for
 //   the version after (`content.mbt` is the document's text and data, this

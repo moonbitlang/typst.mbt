@@ -37,7 +37,7 @@ attempt=0
 while :; do
   attempt=$((attempt + 1))
   moon check --target native -j"$jobs" > _build/edsl-convert-check.log 2>&1 || true
-  new=$(python3 scripts/edsl_failed.py _build/edsl-convert-check.log "$gen/manifest.tsv" "$gen/failed.txt")
+  new=$(moonx scripts/edsl_failed.mbtx _build/edsl-convert-check.log "$gen/manifest.tsv" "$gen/failed.txt")
   echo "edsl_convert: check $attempt: $new new cases with compile errors"
   if [ "$new" = "0" ]; then
     break

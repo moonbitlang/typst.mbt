@@ -626,7 +626,7 @@ cards, the second in two rows), written twice: with the measured cards
 that the ports wrote by hand (`before_helpers.mbt`: the page's text width
 as a constant, each card built twice) and with `Cards` (`after.mbt`). The
 files are split by the rule of section 9, and
-`python3 scripts/edsl_helper_lines.py` counts their lines of code:
+`moonx scripts/edsl_helper_lines.mbtx` counts their lines of code:
 
 | | helper lines | of them for the cards |
 |---|---|---|
@@ -847,7 +847,7 @@ functions in a clipped block) and with the kit.
 | before | 177 | 66 + 3 at the call | 15 |
 | after | 103 | 34 + 9 at the call | 9 |
 
-(`python3 scripts/edsl_helper_lines.py`; 32 lines are in both.) What is
+(`moonx scripts/edsl_helper_lines.mbtx`; 32 lines are in both.) What is
 left in the helper with the kit is the caller's design: the fill function
 for the header and the marked row (13 lines), two rules for the text, and
 the call.
@@ -1059,7 +1059,7 @@ write the same way in another document; the document's own is what it
 has with any library: colours, measures, scales, text styles, and the
 functions that make a figure of its data. An item that is both (a table
 helper with the report's insets in it) is counted as what it exists for.
-`python3 scripts/edsl_helper_lines.py`:
+`moonx scripts/edsl_helper_lines.mbtx`:
 
 | | helper lines | what the kit provides | the document's own |
 |---|---|---|---|

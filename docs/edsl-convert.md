@@ -564,7 +564,7 @@ the shard file and the first-attempt compile status. The stage writes
 (`eval-status`, `eval-diagnostics`, `structure`, `compile-status`,
 `compile-diagnostics`, `frames`, `svg`, `pdf`, `png`, each also with
 `-memo-off` where it applies, `edsl-memo`, `typst-memo`) and the first
-difference of the first one. `scripts/edsl_report.py` aggregates both per
+difference of the first one. `scripts/edsl_report.mbtx` aggregates both per
 suite directory.
 
 ## 12. Resolution of review 1

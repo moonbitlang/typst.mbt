@@ -1,0 +1,492 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+}
+---
+
+///|
+const GOLD_ROOT : String = "tests/golden/paged"
+
+///|
+const ACT_ROOT : String = "_build/actual/paged"
+
+///|
+fn fields_for(kind : String) -> Array[String] {
+  match kind {
+    "header" => ["kind", "version", "revision", "fonts", "name"]
+    "diagnostics" => ["kind", "status", "lines"]
+    "document" => ["kind", "info", "options", "page_count"]
+    "font" =>
+      [
+        "kind", "F", "sha", "index", "variations", "family", "postscript", "upem",
+      ]
+    "image-resource" =>
+      ["kind", "I", "kind", "sha", "page", "size", "dpi", "exif", "icc", "deps"]
+    "content" => ["kind", "C", "content"]
+    "page" =>
+      ["kind", "P", "number", "bleed", "fill", "numbering", "supplement"]
+    "frame" => ["kind", "R", "size", "baseline", "hardness", "item_count"]
+    "group" =>
+      [
+        "kind", "R", "index", "position", "child", "transform", "clip", "label",
+        "parent",
+      ]
+    "text" =>
+      [
+        "kind", "R", "index", "position", "font", "size", "fill", "stroke", "lang",
+        "region", "text", "glyphs",
+      ]
+    "shape" =>
+      [
+        "kind", "R", "index", "position", "geometry", "fill", "fill_rule", "stroke",
+        "span",
+      ]
+    "image" =>
+      [
+        "kind", "R", "index", "position", "image", "size", "alt", "scaling", "span",
+      ]
+    "link" => ["kind", "R", "index", "position", "size", "destination"]
+    "tag-start" =>
+      ["kind", "R", "index", "position", "L", "C", "introspectable", "tagged"]
+    "tag-end" =>
+      ["kind", "R", "index", "position", "L", "K", "introspectable", "tagged"]
+    "end" => ["kind"]
+    _ => []
+  }
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+async fn split_sections(
+  path : String,
+) -> (Array[String], Map[String, Array[String]]) {
+  let order : Array[String] = []
+  let out : Map[String, Array[String]] = Map([])
+  if !@fs.exists(path) {
+    return (order, out)
+  }
+  let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+  let mut name : String? = None
+  let mut buf : Array[String] = []
+  for raw in text.split("\n") {
+    let line = raw.to_owned()
+    if line.has_prefix("=== ") {
+      match name {
+        Some(n) => {
+          if !out.contains(n) {
+            order.push(n)
+          }
+          out[n] = buf
+        }
+        None => ()
+      }
+      name = Some(line[4:].to_owned())
+      buf = []
+    } else if !line.is_empty() {
+      buf.push(line)
+    }
+  }
+  match name {
+    Some(n) => {
+      if !out.contains(n) {
+        order.push(n)
+      }
+      out[n] = buf
+    }
+    None => ()
+  }
+  (order, out)
+}
+
+///|
+fn is_word_char(cu : Int32) -> Bool {
+  (cu >= 65 && cu <= 90) ||
+  (cu >= 97 && cu <= 122) ||
+  (cu >= 48 && cu <= 57) ||
+  cu == 95
+}
+
+///|
+fn norm(s : String) -> String {
+  // Replace \d+\.\.\d+ with N..N, then \b\d+\b with N, then [:110]
+  let buf1 = StringBuilder()
+  let mut i = 0
+  let n = s.length()
+  while i < n {
+    let cu = s.code_unit_at(i).to_int()
+    if cu >= 48 && cu <= 57 {
+      let mut j = i
+      while j < n &&
+            s.code_unit_at(j).to_int() >= 48 &&
+            s.code_unit_at(j).to_int() <= 57 {
+        j += 1
+      }
+      if j + 2 < n &&
+        s.code_unit_at(j).to_int() == 46 &&
+        s.code_unit_at(j + 1).to_int() == 46 &&
+        s.code_unit_at(j + 2).to_int() >= 48 &&
+        s.code_unit_at(j + 2).to_int() <= 57 {
+        let mut k = j + 2
+        while k < n &&
+              s.code_unit_at(k).to_int() >= 48 &&
+              s.code_unit_at(k).to_int() <= 57 {
+          k += 1
+        }
+        buf1.write_string("N..N")
+        i = k
+        continue
+      }
+    }
+    let ch = s.get_char(i).unwrap()
+    buf1.write_char(ch)
+    i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+  }
+  let s1 = buf1.to_string()
+  let buf2 = StringBuilder()
+  i = 0
+  let n1 = s1.length()
+  while i < n1 {
+    let cu = s1.code_unit_at(i).to_int()
+    if cu >= 48 && cu <= 57 {
+      let before_ok = i == 0 || !is_word_char(s1.code_unit_at(i - 1).to_int())
+      let mut j = i
+      while j < n1 &&
+            s1.code_unit_at(j).to_int() >= 48 &&
+            s1.code_unit_at(j).to_int() <= 57 {
+        j += 1
+      }
+      let after_ok = j >= n1 || !is_word_char(s1.code_unit_at(j).to_int())
+      if before_ok && after_ok {
+        buf2.write_char('N')
+        i = j
+        continue
+      }
+    }
+    let ch = s1.get_char(i).unwrap()
+    buf2.write_char(ch)
+    i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+  }
+  let s2 = buf2.to_string()
+  if s2.length() > 110 {
+    s2[:110].to_owned()
+  } else {
+    s2
+  }
+}
+
+///|
+fn parse_json_array(line : String) -> Array[Json]? {
+  let j = @json.parse(line) catch { _ => return None }
+  match j {
+    Array(arr) => Some(arr)
+    _ => None
+  }
+}
+
+///|
+fn json_as_string(j : Json) -> String {
+  match j {
+    String(s) => s
+    _ => j.stringify()
+  }
+}
+
+///|
+fn json_as_string_array(j : Json) -> Array[String] {
+  match j {
+    Array(arr) => {
+      let out : Array[String] = []
+      for item in arr {
+        out.push(json_as_string(item))
+      }
+      out
+    }
+    _ => []
+  }
+}
+
+///|
+fn greedy_quoted(s : String) -> String? {
+  let q1 = match s.find("\"") {
+    Some(i) => i
+    None => return None
+  }
+  let q2 = match s.rev_find("\"") {
+    Some(i) => i
+    None => return None
+  }
+  if q2 > q1 {
+    Some(s[q1 + 1:q2].to_owned())
+  } else {
+    None
+  }
+}
+
+///|
+fn match_content_head(s : String) -> String {
+  let mut i = 0
+  while i < s.length() {
+    let cu = s.code_unit_at(i).to_int()
+    if (cu >= 97 && cu <= 122) || cu == 46 {
+      i += 1
+    } else {
+      break
+    }
+  }
+  if i > 0 && i < s.length() && s.code_unit_at(i).to_int() == 40 {
+    s[:i].to_owned()
+  } else {
+    "?"
+  }
+}
+
+///|
+fn classify(gl : Array[String], al : Array[String]) -> String {
+  let mut gd : Array[Json]? = None
+  for l in gl {
+    if l.has_prefix("[\"diagnostics\"") {
+      gd = parse_json_array(l)
+      break
+    }
+  }
+  let mut ad : Array[Json]? = None
+  for l in al {
+    if l.has_prefix("[\"diagnostics\"") {
+      ad = parse_json_array(l)
+      break
+    }
+  }
+  match (gd, ad) {
+    (Some(g_arr), Some(a_arr)) if g_arr.length() >= 3 && a_arr.length() >= 3 => {
+      let g_status = json_as_string(g_arr[1])
+      let a_status = json_as_string(a_arr[1])
+      let g_lines = json_as_string_array(g_arr[2])
+      let a_lines = json_as_string_array(a_arr[2])
+      if g_status == "ok" && a_status == "err" {
+        let msg = if a_lines.is_empty() { "" } else { a_lines[0] }
+        let inner = greedy_quoted(msg).unwrap_or(msg)
+        return "ours err: " + norm(inner)
+      }
+      if g_arr != a_arr {
+        let min_l = if g_lines.length() < a_lines.length() {
+          g_lines.length()
+        } else {
+          a_lines.length()
+        }
+        for i in 0..<min_l {
+          if g_lines[i] != a_lines[i] {
+            return "diag: golden " + norm(g_lines[i])
+          }
+        }
+        if g_lines.length() != a_lines.length() {
+          let extra = if a_lines.length() > g_lines.length() {
+            a_lines[min_l]
+          } else {
+            g_lines[min_l]
+          }
+          let who = if a_lines.length() > g_lines.length() {
+            "ours extra"
+          } else {
+            "golden extra"
+          }
+          return "diag: \{who} " + norm(extra)
+        }
+        return "diag: status \{g_status} vs \{a_status}"
+      }
+    }
+    _ => ()
+  }
+  let min_len = if gl.length() < al.length() {
+    gl.length()
+  } else {
+    al.length()
+  }
+  for idx in 0..<min_len {
+    if gl[idx] == al[idx] {
+      continue
+    }
+    let gx = match parse_json_array(gl[idx]) {
+      Some(v) if !v.is_empty() => v
+      _ => return "unparsable line"
+    }
+    let ay = match parse_json_array(al[idx]) {
+      Some(v) if !v.is_empty() => v
+      _ => return "unparsable line"
+    }
+    let g_kind = json_as_string(gx[0])
+    let a_kind = json_as_string(ay[0])
+    if g_kind != a_kind {
+      return "record: golden \{g_kind} vs ours \{a_kind}"
+    }
+    let names = fields_for(g_kind)
+    let m = if gx.length() < ay.length() { gx.length() } else { ay.length() }
+    for i in 0..<m {
+      if gx[i] != ay[i] {
+        let field = if i < names.length() { names[i] } else { i.to_string() }
+        if g_kind == "content" && field == "content" {
+          return "content: " + match_content_head(json_as_string(gx[i]))
+        }
+        return "\{g_kind}: \{field}"
+      }
+    }
+    return "\{g_kind}: length"
+  }
+  "length differs"
+}
+
+///|
+fn pad_left(s : String, width : Int32) -> String {
+  if s.length() >= width {
+    return s
+  }
+  let buf = StringBuilder()
+  for _ in 0..<(width - s.length()) {
+    buf.write_char(' ')
+  }
+  buf.write_string(s)
+  buf.to_string()
+}
+
+///|
+async fn walk_files(root : String, rel : String, out : Array[String]) -> Unit {
+  let dir = if rel.is_empty() { root } else { join_path(root, rel) }
+  if !@fs.exists(dir) {
+    return
+  }
+  let entries = @fs.readdir(dir, include_hidden=false, sort=true)
+  let files : Array[String] = []
+  let dirs : Array[String] = []
+  for name in entries {
+    let full = join_path(dir, name)
+    let k = @fs.kind(full, follow_symlink=true) catch {
+      _ => @fs.FileKind::Unknown
+    }
+    match k {
+      @fs.FileKind::Directory => dirs.push(name)
+      _ => files.push(name)
+    }
+  }
+  files.sort_by(lex_compare)
+  dirs.sort_by(lex_compare)
+  for f in files {
+    out.push(if rel.is_empty() { f } else { "\{rel}/\{f}" })
+  }
+  for d in dirs {
+    walk_files(root, if rel.is_empty() { d } else { "\{rel}/\{d}" }, out)
+  }
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  let mut n = 40
+  let mut examples = 1
+  let mut text_free = false
+  let mut listing = false
+  let pos : Array[String] = []
+  let mut i = 1
+  while i < argv.length() {
+    match argv[i] {
+      "--examples" => {
+        i += 1
+        examples = @string.parse_int(argv[i])
+      }
+      "--text-free" => text_free = true
+      "--list" => listing = true
+      a => pos.push(a)
+    }
+    i += 1
+  }
+  if !pos.is_empty() {
+    n = @string.parse_int(pos[0])
+  }
+
+  let rels : Array[String] = []
+  walk_files(GOLD_ROOT, "", rels)
+  let cat_order : Array[String] = []
+  let cats : Map[String, Int32] = Map([])
+  let ex : Map[String, Array[String]] = Map([])
+
+  for rel in rels {
+    let (g_order, g) = split_sections(join_path(GOLD_ROOT, rel))
+    let (_, a) = split_sections(join_path(ACT_ROOT, rel))
+    for name in g_order {
+      let gl = g.get(name).unwrap()
+      let al = match a.get(name) {
+        Some(v) => v
+        None => continue
+      }
+      if al == gl {
+        continue
+      }
+      if text_free {
+        let mut has_text = false
+        for l in gl {
+          if l.has_prefix("[\"text\"") {
+            has_text = true
+            break
+          }
+        }
+        if gl.length() < 2 || gl[1].find("\"ok\"") is None || has_text {
+          continue
+        }
+      }
+      let key = classify(gl, al)
+      if listing {
+        println("\{name} | \{key}")
+      }
+      if !cats.contains(key) {
+        cat_order.push(key)
+        ex[key] = []
+      }
+      cats[key] = cats.get(key).unwrap_or(0) + 1
+      let arr = ex.get(key).unwrap()
+      if arr.length() < examples {
+        arr.push(name)
+      }
+    }
+  }
+
+  let items : Array[(String, Int32, Int32)] = []
+  for idx, k in cat_order {
+    items.push((k, cats.get(k).unwrap_or(0), idx))
+  }
+  items.sort_by(fn(a, b) { if a.1 != b.1 { b.1 - a.1 } else { a.2 - b.2 } })
+  let lim = if items.length() < n { items.length() } else { n }
+  for j in 0..<lim {
+    let (k, c, _) = items[j]
+    let joined = ex.get(k).unwrap().join(", ")
+    println("\{pad_left(c.to_string(), 5)} \{k}   [\{joined}]")
+  }
+}

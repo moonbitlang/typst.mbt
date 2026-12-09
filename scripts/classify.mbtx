@@ -1,0 +1,355 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+}
+---
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+async fn split_sections(
+  path : String,
+) -> (Array[String], Map[String, Array[String]]) {
+  let order : Array[String] = []
+  let out : Map[String, Array[String]] = Map([])
+  if !@fs.exists(path) {
+    return (order, out)
+  }
+  let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+  let mut name : String? = None
+  let mut buf : Array[String] = []
+  for raw in text.split("\n") {
+    let line = raw.to_owned()
+    if line.has_prefix("=== ") {
+      match name {
+        Some(n) => {
+          if !out.contains(n) {
+            order.push(n)
+          }
+          out[n] = buf
+        }
+        None => ()
+      }
+      name = Some(line[4:].to_owned())
+      buf = []
+    } else {
+      buf.push(line)
+    }
+  }
+  match name {
+    Some(n) => {
+      if !out.contains(n) {
+        order.push(n)
+      }
+      out[n] = buf
+    }
+    None => ()
+  }
+  (order, out)
+}
+
+///|
+fn is_lower_or_space(ch : Char) -> Bool {
+  (ch >= 'a' && ch <= 'z') || ch == ' '
+}
+
+///|
+fn find_known_error_msg(line : String) -> String? {
+  // Search quoted strings for the 4 known patterns
+  let mut pos = 0
+  while pos < line.length() {
+    let q1 = match line[pos:].find("\"") {
+      Some(rel) => pos + rel
+      None => return None
+    }
+    let q2 = match line[q1 + 1:].find("\"") {
+      Some(rel) => q1 + 1 + rel
+      None => return None
+    }
+    let body = line[q1 + 1:q2].to_owned()
+    if body.has_prefix("unknown variable `") && body.has_suffix("`") {
+      let inner = body[18:body.length() - 1]
+      if inner.find("`") is None {
+        return Some(body)
+      }
+    }
+    if body.has_prefix("type ") {
+      match body.find(" has no method `") {
+        Some(idx) if body.has_suffix("`") => {
+          let ty_part = body[5:idx]
+          let meth_part = body[idx + 16:body.length() - 1]
+          let mut ok = !ty_part.is_empty() && meth_part.find("`") is None
+          for ch in ty_part {
+            if !is_lower_or_space(ch) {
+              ok = false
+              break
+            }
+          }
+          if ok {
+            return Some(body)
+          }
+        }
+        _ => ()
+      }
+    }
+    if body.find("not ported") is Some(_) ||
+      body.find("not yet ported") is Some(_) {
+      return Some(body)
+    }
+    if body.has_prefix("cannot access fields on type ") {
+      let ty_part = body[29:]
+      let mut ok = !ty_part.is_empty()
+      for ch in ty_part {
+        if !is_lower_or_space(ch) {
+          ok = false
+          break
+        }
+      }
+      if ok {
+        return Some(body)
+      }
+    }
+    pos = q2 + 1
+  }
+  None
+}
+
+///|
+fn first_quoted(line : String) -> String? {
+  let q1 = match line.find("\"") {
+    Some(i) => i
+    None => return None
+  }
+  let q2 = match line[q1 + 1:].find("\"") {
+    Some(rel) => q1 + 1 + rel
+    None => return None
+  }
+  Some(line[q1 + 1:q2].to_owned())
+}
+
+///|
+fn replace_digits_with_n(s : String) -> String {
+  let buf = StringBuilder()
+  let mut in_num = false
+  for ch in s {
+    if ch >= '0' && ch <= '9' {
+      if !in_num {
+        in_num = true
+        buf.write_char('N')
+      }
+    } else {
+      in_num = false
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn replace_ranges_with_nn(s : String) -> String {
+  let buf = StringBuilder()
+  let mut i = 0
+  let n = s.length()
+  while i < n {
+    let cu = s.code_unit_at(i).to_int()
+    if cu >= 48 && cu <= 57 {
+      let mut j = i
+      while j < n &&
+            s.code_unit_at(j).to_int() >= 48 &&
+            s.code_unit_at(j).to_int() <= 57 {
+        j += 1
+      }
+      if j + 2 < n &&
+        s.code_unit_at(j).to_int() == 46 &&
+        s.code_unit_at(j + 1).to_int() == 46 &&
+        s.code_unit_at(j + 2).to_int() >= 48 &&
+        s.code_unit_at(j + 2).to_int() <= 57 {
+        let mut k = j + 2
+        while k < n &&
+              s.code_unit_at(k).to_int() >= 48 &&
+              s.code_unit_at(k).to_int() <= 57 {
+          k += 1
+        }
+        buf.write_string("N..N")
+        i = k
+        continue
+      }
+    }
+    let ch = s.get_char(i).unwrap()
+    buf.write_char(ch)
+    i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+  }
+  buf.to_string()
+}
+
+///|
+fn take_chars(s : String, max_len : Int32) -> String {
+  if s.length() <= max_len {
+    s
+  } else {
+    s[:max_len].to_owned()
+  }
+}
+
+///|
+fn pad_left(s : String, width : Int32) -> String {
+  if s.length() >= width {
+    return s
+  }
+  let buf = StringBuilder()
+  for _ in 0..<(width - s.length()) {
+    buf.write_char(' ')
+  }
+  buf.write_string(s)
+  buf.to_string()
+}
+
+///|
+async fn walk_files(root : String, rel : String, out : Array[String]) -> Unit {
+  let dir = if rel.is_empty() { root } else { join_path(root, rel) }
+  if !@fs.exists(dir) {
+    return
+  }
+  let entries = @fs.readdir(dir, include_hidden=false, sort=true)
+  let files : Array[String] = []
+  let dirs : Array[String] = []
+  for name in entries {
+    let full = join_path(dir, name)
+    let k = @fs.kind(full, follow_symlink=true) catch {
+      _ => @fs.FileKind::Unknown
+    }
+    match k {
+      @fs.FileKind::Directory => dirs.push(name)
+      _ => files.push(name)
+    }
+  }
+  files.sort_by(lex_compare)
+  dirs.sort_by(lex_compare)
+  for f in files {
+    out.push(if rel.is_empty() { f } else { "\{rel}/\{f}" })
+  }
+  for d in dirs {
+    walk_files(root, if rel.is_empty() { d } else { "\{rel}/\{d}" }, out)
+  }
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  let stage = if argv.length() > 1 { argv[1] } else { "eval" }
+  let limit = if argv.length() > 2 { @string.parse_int(argv[2]) } else { 60 }
+  let gold_root = "tests/golden/\{stage}"
+  let act_root = "_build/actual/\{stage}"
+  let rels : Array[String] = []
+  walk_files(gold_root, "", rels)
+
+  let cat_order : Array[String] = []
+  let cats : Map[String, Int32] = Map([])
+  let examples : Map[String, String] = Map([])
+
+  for rel in rels {
+    let (g_order, g) = split_sections(join_path(gold_root, rel))
+    let (_, a) = split_sections(join_path(act_root, rel))
+    for name in g_order {
+      let gl = g.get(name).unwrap()
+      let al = match a.get(name) {
+        Some(v) => v
+        None => continue
+      }
+      if al == gl {
+        continue
+      }
+      let mut key : String? = None
+      for line in al {
+        match find_known_error_msg(line) {
+          Some(m) => {
+            key = Some(m)
+            break
+          }
+          None => ()
+        }
+      }
+      if key is None &&
+        !gl.is_empty() &&
+        gl[0].has_prefix("ok") &&
+        !al.is_empty() &&
+        al[0] == "err" {
+        let second = if al.length() > 1 { al[1] } else { "" }
+        match first_quoted(second) {
+          Some(m) =>
+            key = Some(
+              "unexpected err: " + take_chars(replace_digits_with_n(m), 90),
+            )
+          None => ()
+        }
+      }
+      if key is None {
+        let min_len = if gl.length() < al.length() {
+          gl.length()
+        } else {
+          al.length()
+        }
+        let mut found_diff = false
+        for i in 0..<min_len {
+          if gl[i] != al[i] {
+            key = Some(
+              "golden: " + replace_ranges_with_nn(take_chars(gl[i], 90)),
+            )
+            found_diff = true
+            break
+          }
+        }
+        if !found_diff {
+          key = Some("length differs")
+        }
+      }
+      let k = key.unwrap()
+      if !cats.contains(k) {
+        cat_order.push(k)
+        examples[k] = name
+      }
+      cats[k] = cats.get(k).unwrap_or(0) + 1
+    }
+  }
+
+  let items : Array[(String, Int32, Int32)] = []
+  for idx, k in cat_order {
+    items.push((k, cats.get(k).unwrap_or(0), idx))
+  }
+  items.sort_by(fn(a, b) { if a.1 != b.1 { b.1 - a.1 } else { a.2 - b.2 } })
+  let n_out = if items.length() < limit { items.length() } else { limit }
+  for i in 0..<n_out {
+    let (k, n, _) = items[i]
+    let ex = examples.get(k).unwrap()
+    println("\{pad_left(n.to_string(), 5)} \{k}   [\{ex}]")
+  }
+}

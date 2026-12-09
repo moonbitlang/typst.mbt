@@ -1,0 +1,411 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+}
+---
+
+///|
+fn strip_trailing_cr(s : String) -> String {
+  if s.has_suffix("\r") {
+    s[:s.length() - 1].to_owned()
+  } else {
+    s
+  }
+}
+
+///|
+async fn read_tsv(path : String) -> Array[Map[String, String]] {
+  let rows : Array[Map[String, String]] = []
+  let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+  let header : Array[String] = []
+  let mut first = true
+  for raw in text.split("\n") {
+    let line = strip_trailing_cr(raw.to_owned())
+    if first {
+      first = false
+      for h in line.split("\t") {
+        header.push(h.to_owned())
+      }
+      continue
+    }
+    if line.is_empty() {
+      continue
+    }
+    let fields : Array[String] = []
+    for f in line.split("\t") {
+      fields.push(f.to_owned())
+    }
+    while fields.length() < header.length() {
+      fields.push("")
+    }
+    let row : Map[String, String] = Map([])
+    for i in 0..<header.length() {
+      row[header[i]] = fields[i]
+    }
+    rows.push(row)
+  }
+  rows
+}
+
+///|
+fn unescape_detail(s : String) -> String {
+  s
+  .replace_all(old="\\n", new="\n")
+  .replace_all(old="\\t", new="\t")
+  .replace_all(old="\\\\", new="\\")
+}
+
+///|
+fn replace_digits_with_n(s : String) -> String {
+  let buf = StringBuilder()
+  let mut in_num = false
+  for ch in s {
+    if ch >= '0' && ch <= '9' {
+      if !in_num {
+        in_num = true
+        buf.write_char('N')
+      }
+    } else {
+      in_num = false
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn take_chars(s : String, n : Int32) -> String {
+  if s.length() <= n {
+    s
+  } else {
+    s[:n].to_owned()
+  }
+}
+
+///|
+fn signature(detail : String) -> String {
+  let decoded = unescape_detail(detail)
+  let lines : Array[String] = []
+  for raw in decoded.split("\n") {
+    lines.push(raw.trim().to_owned())
+  }
+  let mut edsl = ""
+  let mut typst = ""
+  for l in lines {
+    if edsl.is_empty() && l.has_prefix("edsl:") {
+      edsl = l
+    }
+    if typst.is_empty() && l.has_prefix("typst:") {
+      typst = l
+    }
+  }
+  let text = if !edsl.is_empty() || !typst.is_empty() {
+    let e_part = if edsl.length() >= 5 {
+      take_chars(edsl[5:].trim().to_owned(), 90)
+    } else {
+      ""
+    }
+    let t_part = if typst.length() >= 6 {
+      take_chars(typst[6:].trim().to_owned(), 90)
+    } else {
+      ""
+    }
+    "\{e_part} | \{t_part}"
+  } else if !lines.is_empty() {
+    take_chars(lines[0], 120)
+  } else {
+    ""
+  }
+  replace_digits_with_n(text)
+}
+
+///|
+fn directory_of(path : String) -> String {
+  let parts : Array[String] = []
+  for p in path.split("/") {
+    parts.push(p.to_owned())
+  }
+  if parts.length() >= 2 && parts[0] == "docs" {
+    "\{parts[0]}/\{parts[1]}"
+  } else if !parts.is_empty() {
+    parts[0]
+  } else {
+    ""
+  }
+}
+
+///|
+fn rsplit2_colon(s : String) -> (String, String, String)? {
+  let last = match s.rev_find(":") {
+    Some(i) => i
+    None => return None
+  }
+  let prev = match s[:last].rev_find(":") {
+    Some(i) => i
+    None => return None
+  }
+  Some(
+    (s[:prev].to_owned(), s[prev + 1:last].to_owned(), s[last + 1:].to_owned()),
+  )
+}
+
+///|
+fn pad_left(s : String, width : Int32) -> String {
+  if s.length() >= width {
+    return s
+  }
+  let buf = StringBuilder()
+  for _ in 0..<(width - s.length()) {
+    buf.write_char(' ')
+  }
+  buf.write_string(s)
+  buf.to_string()
+}
+
+///|
+fn add_count(m : Map[String, Int32], key : String, delta : Int32) -> Unit {
+  m[key] = m.get(key).unwrap_or(0) + delta
+}
+
+///|
+fn round_pct(num : Int32, den : Int32) -> Int32 {
+  let d = if den > 1 { den } else { 1 }
+  (100.0 * num.to_double() / d.to_double() + 0.5).to_int()
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  let mut top = 25
+  let mut only_dir : String? = None
+  let mut only_check : String? = None
+  let mut i = 1
+  while i < argv.length() {
+    match argv[i] {
+      "--failures" => {
+        i += 1
+        top = @string.parse_int(argv[i])
+      }
+      "--dir" => {
+        i += 1
+        only_dir = Some(argv[i])
+      }
+      "--check" => {
+        i += 1
+        only_check = Some(argv[i])
+      }
+      _ => ()
+    }
+    i += 1
+  }
+
+  let manifest = read_tsv("tests/edsl_gen/manifest.tsv")
+  let results : Map[String, Map[String, String]] = Map([])
+  if @fs.exists("tests/edsl_gen/results.tsv") {
+    for r in read_tsv("tests/edsl_gen/results.tsv") {
+      results[r.get("number").unwrap_or("")] = r
+    }
+  }
+
+  let dir_order : Array[String] = []
+  let dirs : Map[String, Map[String, Int32]] = Map([])
+  let construct_order : Array[String] = []
+  let constructs : Map[String, Int32] = Map([])
+  let construct_bytes : Map[String, Int32] = Map([])
+  let construct_labels : Map[String, (String, String)] = Map([])
+
+  for row in manifest {
+    let d = directory_of(row.get("file").unwrap_or(""))
+    match only_dir {
+      Some(od) if d != od => continue
+      _ => ()
+    }
+    let s = match dirs.get(d) {
+      Some(m) => m
+      None => {
+        let m : Map[String, Int32] = Map([])
+        dir_order.push(d)
+        dirs[d] = m
+        m
+      }
+    }
+    add_count(s, "tests", 1)
+    let raw_tier = row.get("tier").unwrap_or("")
+    let tier = if raw_tier == "T3" &&
+      row.get("math_only").unwrap_or("") == "true" {
+      "T3m"
+    } else {
+      raw_tier
+    }
+    add_count(s, tier, 1)
+    add_count(
+      s,
+      "source",
+      @string.parse_int(row.get("source_bytes").unwrap_or("0")),
+    )
+    add_count(
+      s,
+      "fallback",
+      @string.parse_int(row.get("fallback_bytes").unwrap_or("0")),
+    )
+    if row.get("compile").unwrap_or("") == "ok" {
+      add_count(s, "compiled", 1)
+    }
+    if row.get("paged").unwrap_or("") == "true" {
+      add_count(s, "paged", 1)
+    }
+    let fb_str = row.get("fallbacks").unwrap_or("")
+    for raw_f in fb_str.split(";") {
+      let f = raw_f.to_owned()
+      if f.is_empty() {
+        continue
+      }
+      match rsplit2_colon(f) {
+        Some((construct, kind, size_s)) => {
+          let key = "\{construct}\u0000\{kind}"
+          if !constructs.contains(key) {
+            construct_order.push(key)
+            construct_labels[key] = (construct, kind)
+          }
+          add_count(constructs, key, 1)
+          add_count(construct_bytes, key, @string.parse_int(size_s))
+        }
+        None => ()
+      }
+    }
+    match results.get(row.get("number").unwrap_or("")) {
+      Some(r) => {
+        add_count(s, "ran", 1)
+        if r.get("failed").unwrap_or("").is_empty() {
+          add_count(s, "equal", 1)
+          add_count(s, "equal_" + tier, 1)
+        }
+      }
+      None => ()
+    }
+  }
+
+  let cols = [
+    "tests", "paged", "T1", "T2", "T3m", "T3", "T4", "compiled", "ran", "equal",
+  ]
+  println("| directory | " + cols.join(" | ") + " | fallback bytes |")
+  let sep = StringBuilder()
+  sep.write_string("|---|")
+  for _ in 0..<(cols.length() + 1) {
+    sep.write_string("---:|")
+  }
+  println(sep.to_string())
+
+  let total : Map[String, Int32] = Map([])
+  for d in dir_order {
+    let s = dirs.get(d).unwrap()
+    for k, v in s {
+      add_count(total, k, v)
+    }
+    let ratio = round_pct(
+      s.get("fallback").unwrap_or(0),
+      s.get("source").unwrap_or(0),
+    )
+    let vals : Array[String] = []
+    for c in cols {
+      vals.push(s.get(c).unwrap_or(0).to_string())
+    }
+    println("| \{d} | " + vals.join(" | ") + " | \{ratio}% |")
+  }
+  let total_ratio = round_pct(
+    total.get("fallback").unwrap_or(0),
+    total.get("source").unwrap_or(0),
+  )
+  let total_vals : Array[String] = []
+  for c in cols {
+    total_vals.push(total.get(c).unwrap_or(0).to_string())
+  }
+  println("| **total** | " + total_vals.join(" | ") + " | \{total_ratio}% |")
+  println("")
+
+  let tier_parts : Array[String] = []
+  for t in ["T1", "T2", "T3m", "T3", "T4"] {
+    let tn = total.get(t).unwrap_or(0)
+    if tn > 0 {
+      let en = total.get("equal_" + t).unwrap_or(0)
+      tier_parts.push("\{t} \{en}/\{tn}")
+    }
+  }
+  println("equal by tier: " + tier_parts.join(", "))
+  println("")
+  println("fallback constructs (fragments, bytes):")
+  let c_items : Array[(String, Int32, Int32)] = []
+  for idx, key in construct_order {
+    c_items.push((key, constructs.get(key).unwrap_or(0), idx))
+  }
+  c_items.sort_by(fn(a, b) { if a.1 != b.1 { b.1 - a.1 } else { a.2 - b.2 } })
+  let c_lim = if c_items.length() < 40 { c_items.length() } else { 40 }
+  for j in 0..<c_lim {
+    let (key, n, _) = c_items[j]
+    let (construct, kind) = construct_labels.get(key).unwrap()
+    let b = construct_bytes.get(key).unwrap_or(0)
+    println(
+      "  \{pad_left(n.to_string(), 6)} \{pad_left(b.to_string(), 9)}  \{construct} (\{kind})",
+    )
+  }
+  println("")
+
+  let group_order : Array[String] = []
+  let groups : Map[String, Array[String]] = Map([])
+  let group_labels : Map[String, (String, String)] = Map([])
+  let mut total_failures = 0
+  for row in manifest {
+    let d = directory_of(row.get("file").unwrap_or(""))
+    match only_dir {
+      Some(od) if d != od => continue
+      _ => ()
+    }
+    let r = match results.get(row.get("number").unwrap_or("")) {
+      Some(r) => r
+      None => continue
+    }
+    let failed_str = r.get("failed").unwrap_or("")
+    if failed_str.is_empty() {
+      continue
+    }
+    let first = match failed_str.find(" ") {
+      Some(sp) => failed_str[:sp].to_owned()
+      None => failed_str
+    }
+    match only_check {
+      Some(oc) if first != oc => continue
+      _ => ()
+    }
+    let sig = signature(r.get("detail").unwrap_or(""))
+    let key = "\{first}\u0000\{sig}"
+    let label = "\{row.get("file").unwrap_or("")} :: \{row.get("name").unwrap_or("")}"
+    match groups.get(key) {
+      Some(arr) => arr.push(label)
+      None => {
+        group_order.push(key)
+        group_labels[key] = (first, sig)
+        groups[key] = [label]
+      }
+    }
+    total_failures += 1
+  }
+  println(
+    "failures by first failed check and first difference (\{total_failures}):",
+  )
+  let g_items : Array[(String, Int32, Int32)] = []
+  for idx, key in group_order {
+    g_items.push((key, groups.get(key).unwrap().length(), idx))
+  }
+  g_items.sort_by(fn(a, b) { if a.1 != b.1 { b.1 - a.1 } else { a.2 - b.2 } })
+  let g_lim = if g_items.length() < top { g_items.length() } else { top }
+  for j in 0..<g_lim {
+    let (key, n, _) = g_items[j]
+    let (check, sig) = group_labels.get(key).unwrap()
+    let names = groups.get(key).unwrap()
+    println("  \{pad_left(n.to_string(), 5)}  \{check}: \{sig}")
+    println("         e.g. \{names[0]}")
+  }
+}
