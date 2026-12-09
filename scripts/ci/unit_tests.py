@@ -37,7 +37,9 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 MODULE = "moonbitlang/typst"
 HOST = f"{platform.system().lower()}-{platform.machine().lower()}"
 FAIL_RE = re.compile(r'^\[[^\]]*\] test (\S+?):\d+ \("(.*?)"\) failed')
-TOTALS_RE = re.compile(r"^Total tests: (\d+), passed: (\d+), failed: (\d+)\.")
+TOTALS_RE = re.compile(
+    r"^Total tests: (\d+), passed: (\d+), failed: (\d+)(?:, [^.]*)?\."
+)
 SKIP_DIRS = {"_build", "target", "node_modules"}
 # Packages whose tests run long (debug build): seconds on the machine the
 # build estimate was calibrated on. Only for balancing the shards.
