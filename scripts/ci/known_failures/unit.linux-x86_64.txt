@@ -1,7 +1,7 @@
 # Unit tests that fail on x86_64 Linux. Their expectations were produced by
 # the Rust crates on aarch64 macOS; each entry was checked against the same
 # crates run on x86_64 Linux (CI, October 2026). One `<file> ("<test name>")`
-# per line; scripts/ci/unit_tests.py fails on any failure that is not
+# per line; scripts/ci/unit_tests.mbtx fails on any failure that is not
 # listed, and on listed tests that pass.
 #
 # 1. Upstream gives another result on x86_64 Linux, and the port gives that

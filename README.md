@@ -123,7 +123,7 @@ moon run tests/runner --target native -- ast [filter] [-v]
 ```
 
 The stages (`scripts/ci/stages.tsv` lists them with their case counts, and
-`scripts/ci/stages.py` runs them all): `syntax`, `ast`, `reparse`, `eval`,
+`moonx scripts/ci/stages.mbtx` runs them all): `syntax`, `ast`, `reparse`, `eval`,
 `realize`, `html`, `bundle`, `paged` (laid-out frames), `svg`, `svg-replay`,
 `pdf-semantic`, `pdf-semantic-replay`, `pdftags`, `render`, `font`, `shape`,
 `shape-hb`, `break`, `usvg`, `usvg-images`, `resvg`, `wasm-validate`,

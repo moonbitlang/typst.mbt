@@ -72,7 +72,7 @@ for stage in "${stages[@]}"; do
   if [ "$stage" = shape-hb ]; then
     # rustybuzz's own shaping tests (needs .repos/rustybuzz, see upstream.sh).
     rm -rf tests/golden/shape-hb
-    python3 scripts/shape_hb_tests.py .repos/rustybuzz tests/golden/shape-hb
+    moonx scripts/shape_hb_tests.mbtx .repos/rustybuzz tests/golden/shape-hb
     continue
   fi
   if [ "$stage" = usvg ]; then

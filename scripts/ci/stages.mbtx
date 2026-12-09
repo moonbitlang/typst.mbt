@@ -1,0 +1,1042 @@
+---
+import {
+  "moonbitlang/core/diff",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+}
+---
+
+///|
+const MAX_DIFF_LINES : Int32 = 400
+
+///|
+const MAX_DIFF_CASES : Int32 = 200
+
+///|
+fn golden_dir_name(stage : String) -> String {
+  match stage {
+    "svg-replay" => "svg"
+    "pdf-semantic-replay" => "pdf-semantic"
+    _ => stage
+  }
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if b.has_prefix("/") {
+    b
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+fn strip_trailing_cr(s : String) -> String {
+  if s.has_suffix("\r") {
+    s[:s.length() - 1].to_owned()
+  } else {
+    s
+  }
+}
+
+///|
+fn to_ascii_lower(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    if ch >= 'A' && ch <= 'Z' {
+      buf.write_char((ch.to_int() + 32).unsafe_to_char())
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn format_tenths(secs : Double) -> String {
+  let tenths = (secs * 10.0 + 0.5).to_int()
+  let whole = tenths / 10
+  let frac = tenths % 10
+  "\{whole}.\{frac}"
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+async fn detect_platform() -> (String, String) {
+  let (_, sys_out) = @process.collect_stdout("uname", ["-s"])
+  let (_, mach_out) = @process.collect_stdout("uname", ["-m"])
+  let sys = to_ascii_lower(sys_out.text().trim().to_owned())
+  let mach = to_ascii_lower(mach_out.text().trim().to_owned())
+  (sys, mach)
+}
+
+///|
+async fn detect_cpu_count(system : String) -> Int32 {
+  if system == "darwin" {
+    let (code, out) = @process.collect_stdout("sysctl", ["-n", "hw.ncpu"]) catch {
+      _ => return 2
+    }
+    if code == 0 {
+      return @string.parse_int(out.text().trim()) catch { _ => 2 }
+    }
+  } else {
+    let (code, out) = @process.collect_stdout("nproc", []) catch {
+      _ => return 2
+    }
+    if code == 0 {
+      return @string.parse_int(out.text().trim()) catch { _ => 2 }
+    }
+  }
+  2
+}
+
+///|
+struct StageExpect {
+  label : String
+  total : Int32
+  skipped : Int32
+  identical : Int32?
+}
+
+///|
+fn split_ws(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let mut i = 0
+  let n = s.length()
+  while i < n {
+    while i < n {
+      let c = s.code_unit_at(i).to_int()
+      if c == 32 || c == 9 || c == 10 || c == 13 {
+        i += 1
+      } else {
+        break
+      }
+    }
+    if i >= n {
+      break
+    }
+    let start = i
+    while i < n {
+      let c = s.code_unit_at(i).to_int()
+      if c == 32 || c == 9 || c == 10 || c == 13 {
+        break
+      }
+      i += 1
+    }
+    out.push(s[start:i].to_owned())
+  }
+  out
+}
+
+///|
+async fn read_table(
+  root : String,
+  system : String,
+) -> (Array[String], Map[String, Array[StageExpect]]) {
+  let order : Array[String] = []
+  let table : Map[String, Array[StageExpect]] = Map([])
+  let text = @utf8.decode_lossy(
+    @fs.read_file(join_path(root, "scripts/ci/stages.tsv")).binary(),
+  )
+  for raw in text.split("\n") {
+    let line = strip_trailing_cr(raw.to_owned())
+    if line.is_empty() || line.has_prefix("#") {
+      continue
+    }
+    let cols : Array[String] = []
+    for part in line.split("\t") {
+      cols.push(part.to_owned())
+    }
+    if cols.length() < 5 {
+      continue
+    }
+    let stage = cols[0]
+    let label = cols[1]
+    let total = @string.parse_int(cols[2])
+    let skips = split_ws(cols[3])
+    let mut skipped = @string.parse_int(skips[0])
+    for i in 1..<skips.length() {
+      let alt = skips[i]
+      match alt.find("=") {
+        Some(eq_idx) =>
+          if alt[:eq_idx].to_owned() == system {
+            skipped = @string.parse_int(alt[eq_idx + 1:])
+          }
+        None => ()
+      }
+    }
+    let identical : Int32? = if cols[4] == "-" {
+      None
+    } else {
+      Some(@string.parse_int(cols[4]))
+    }
+    let exp : StageExpect = { label, total, skipped, identical, }
+    match table.get(stage) {
+      Some(arr) => arr.push(exp)
+      None => {
+        order.push(stage)
+        table[stage] = [exp]
+      }
+    }
+  }
+  (order, table)
+}
+
+///|
+async fn load_known_failures(
+  root : String,
+  host : String,
+  stage : String,
+) -> Map[String, Unit] {
+  let known : Map[String, Unit] = Map([])
+  let names = ["\{stage}.txt", "\{stage}.\{host}.txt"]
+  for name in names {
+    let path = join_path(root, "scripts/ci/known_failures/\{name}")
+    if @fs.exists(path) {
+      let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+      for raw in text.split("\n") {
+        let line = strip_trailing_cr(raw.to_owned())
+        if !line.trim().is_empty() && !line.has_prefix("#") {
+          known[line] = ()
+        }
+      }
+    }
+  }
+  known
+}
+
+///|
+fn is_ascii_alpha(cu : Int32) -> Bool {
+  (cu >= 65 && cu <= 90) || (cu >= 97 && cu <= 122)
+}
+
+///|
+fn is_label_char(cu : Int32) -> Bool {
+  is_ascii_alpha(cu) || cu == 32 || cu == 45
+}
+
+///|
+fn parse_uint_prefix(s : StringView) -> (Int32, Int32)? {
+  let mut i = 0
+  while i < s.length() {
+    let cu = s.code_unit_at(i).to_int()
+    if cu >= 48 && cu <= 57 {
+      i += 1
+    } else {
+      break
+    }
+  }
+  if i == 0 {
+    return None
+  }
+  let n = @string.parse_int(s[:i]) catch { _ => return None }
+  Some((n, i))
+}
+
+///|
+fn parse_label_prefix(line : String) -> (String, StringView)? {
+  if line.is_empty() || !is_ascii_alpha(line.code_unit_at(0).to_int()) {
+    return None
+  }
+  let mut i = 1
+  while i < line.length() && is_label_char(line.code_unit_at(i).to_int()) {
+    i += 1
+  }
+  if i + 2 > line.length() || !line[i:].has_prefix(": ") {
+    return None
+  }
+  Some((line[:i].to_owned(), line[i + 2:]))
+}
+
+///|
+struct SummaryMatch {
+  label : String
+  passed : Int32
+  failed : Int32
+  skipped : Int32
+}
+
+///|
+/// Match: `^(?P<label>[A-Za-z][A-Za-z -]*): (?P<passed>\d+) passed, (?P<failed>\d+) failed(?:, (?P<skipped>\d+) skipped)?`
+fn parse_summary_line(line : String) -> SummaryMatch? {
+  let (label, r0) = match parse_label_prefix(line) {
+    Some(v) => v
+    None => return None
+  }
+  let (passed, n1) = match parse_uint_prefix(r0) {
+    Some(v) => v
+    None => return None
+  }
+  let r1 = r0[n1:]
+  if !r1.has_prefix(" passed, ") {
+    return None
+  }
+  let r2 = r1[9:]
+  let (failed, n2) = match parse_uint_prefix(r2) {
+    Some(v) => v
+    None => return None
+  }
+  let r3 = r2[n2:]
+  if !r3.has_prefix(" failed") {
+    return None
+  }
+  let r4 = r3[7:]
+  let mut skipped = 0
+  if r4.has_prefix(", ") {
+    let r5 = r4[2:]
+    match parse_uint_prefix(r5) {
+      Some((sk, n3)) => if r5[n3:].has_prefix(" skipped") { skipped = sk }
+      None => ()
+    }
+  }
+  Some({ label, passed, failed, skipped, })
+}
+
+///|
+/// Match: `^(?P<label>[A-Za-z][A-Za-z -]*): (?P<n>\d+) byte-identical before canonicalization`
+fn parse_identical_line(line : String) -> (String, Int32)? {
+  let (label, r0) = match parse_label_prefix(line) {
+    Some(v) => v
+    None => return None
+  }
+  let (n, n1) = match parse_uint_prefix(r0) {
+    Some(v) => v
+    None => return None
+  }
+  if r0[n1:].has_prefix(" byte-identical before canonicalization") {
+    Some((label, n))
+  } else {
+    None
+  }
+}
+
+///|
+struct StageRow {
+  label : String
+  passed : Int32
+  failed : Int32
+  skipped : Int32
+  total : Int32
+}
+
+///|
+struct StageResult {
+  stage : String
+  rows : Array[StageRow]
+  problems : Array[String]
+  mut fails : Array[String]
+  mut known : Int32
+  mut fixed : Array[String]
+  mut seconds : Double
+  notes : Array[String]
+}
+
+///|
+fn StageResult::ok(self : StageResult) -> Bool {
+  self.problems.is_empty()
+}
+
+///|
+async fn run_stage(
+  root : String,
+  runner : String,
+  host : String,
+  stage : String,
+  expect : Array[StageExpect],
+  out_dir : String,
+) -> StageResult {
+  let res : StageResult = {
+    stage,
+    rows: [],
+    problems: [],
+    fails: [],
+    known: 0,
+    fixed: [],
+    seconds: 0.0,
+    notes: [],
+  }
+  let log = join_path(out_dir, "\{stage}.log")
+  let start = @async.now()
+  let out = @process.redirect_to_file(
+    log,
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+    shared=true,
+  )
+  let code = @process.run(
+    runner,
+    [stage, "--verbose"],
+    stdout=out,
+    stderr=out,
+    cwd=root,
+  )
+  out.close()
+  res.seconds = (@async.now() - start).to_double() / 1000.0
+  let text = @utf8.decode_lossy(@fs.read_file(log).binary())
+  if code != 0 {
+    res.problems.push("the runner exited with \{code}")
+  }
+  let seen : Map[String, Array[SummaryMatch]] = Map([])
+  let seen_order : Array[String] = []
+  let identical : Map[String, Int32] = Map([])
+  let fail_lines : Array[String] = []
+  let labels : Map[String, Unit] = Map([])
+  for e in expect {
+    labels[e.label] = ()
+  }
+  for raw in text.split("\n") {
+    let line = strip_trailing_cr(raw.to_owned())
+    if line.has_prefix("FAIL ") {
+      fail_lines.push(line)
+      continue
+    }
+    match parse_summary_line(line) {
+      Some(m) => {
+        match seen.get(m.label) {
+          Some(arr) => arr.push(m)
+          None => {
+            seen_order.push(m.label)
+            seen[m.label] = [m]
+          }
+        }
+        continue
+      }
+      None => ()
+    }
+    let ident = parse_identical_line(line)
+    match ident {
+      Some((lbl, n)) if labels.contains(lbl) => identical[lbl] = n
+      _ => ()
+    }
+    if line.has_prefix("\{stage}: ") {
+      res.notes.push(line[stage.length() + 2:].to_owned())
+    } else {
+      match ident {
+        Some((lbl, _)) if labels.contains(lbl) =>
+          res.notes.push(line[stage.length() + 1:].to_owned())
+        _ => ()
+      }
+    }
+  }
+  for label in seen_order {
+    if !labels.contains(label) {
+      res.problems.push("unexpected summary line `\{label}: ...`")
+    }
+  }
+  for e in expect {
+    match e.identical {
+      Some(least) => {
+        let got = identical.get(e.label).unwrap_or(-1)
+        if got < least {
+          let got_str = match identical.get(e.label) {
+            Some(v) => v.to_string()
+            None => "no"
+          }
+          res.problems.push(
+            "\{e.label}: \{got_str} byte-identical before canonicalization, expected at least \{least}",
+          )
+        }
+      }
+      None => ()
+    }
+    let found = seen.get(e.label).unwrap_or([])
+    if found.length() != 1 {
+      res.problems.push(
+        "expected one `\{e.label}: N passed, M failed` line, got \{found.length()}",
+      )
+      continue
+    }
+    let m = found[0]
+    res.rows.push({
+      label: e.label,
+      passed: m.passed,
+      failed: m.failed,
+      skipped: m.skipped,
+      total: e.total,
+    })
+    let got_total = m.passed + m.failed + m.skipped
+    if got_total != e.total {
+      res.problems.push(
+        "\{e.label}: \{got_total} cases, expected \{e.total} (missing inputs or goldens? if the suite changed, update scripts/ci/stages.tsv)",
+      )
+    }
+    if m.skipped != e.skipped {
+      res.problems.push(
+        "\{e.label}: \{m.skipped} cases skipped, expected \{e.skipped} (missing inputs?)",
+      )
+    }
+  }
+  let known = load_known_failures(root, host, stage)
+  let fail_set : Map[String, Unit] = Map([])
+  let unexpected : Array[String] = []
+  for line in fail_lines {
+    fail_set[line] = ()
+    if !known.contains(line) {
+      unexpected.push(line)
+    }
+  }
+  res.fails = unexpected
+  res.known = fail_lines.length() - unexpected.length()
+  let fixed : Array[String] = []
+  for k in known.keys() {
+    if !fail_set.contains(k) {
+      fixed.push(k)
+    }
+  }
+  fixed.sort_by(lex_compare)
+  res.fixed = fixed
+  let mut failed_total = 0
+  for row in res.rows {
+    failed_total += row.failed
+  }
+  if !res.fixed.is_empty() {
+    let preview : Array[String] = []
+    let limit = if res.fixed.length() < 5 { res.fixed.length() } else { 5 }
+    for i in 0..<limit {
+      let x = res.fixed[i]
+      let trimmed = if x.length() >= 5 { x[5:].to_owned() } else { x }
+      preview.push(trimmed)
+    }
+    let ellipsis = if res.fixed.length() > 5 { ", ..." } else { "" }
+    let joined = preview.join(", ")
+    res.problems.push(
+      "\{res.fixed.length()} known failures pass now: remove them from scripts/ci/known_failures/ (\{joined}\{ellipsis})",
+    )
+  }
+  if !res.fails.is_empty() {
+    res.problems.push("\{res.fails.length()} failing cases")
+  } else if failed_total != res.known {
+    res.problems.push(
+      "\{failed_total} failed cases, but \{res.known} known `FAIL` lines",
+    )
+  }
+  res
+}
+
+///|
+async fn read_sections(path : String) -> Map[String, Array[String]] {
+  let out : Map[String, Array[String]] = Map([])
+  if !@fs.exists(path) {
+    return out
+  }
+  let data = @fs.read_file(path) catch { _ => return out }
+  let text = @utf8.decode_lossy(data.binary())
+  let mut name : String? = None
+  let mut buf : Array[String] = []
+  for raw in text.split("\n") {
+    let line = strip_trailing_cr(raw.to_owned())
+    if line.has_prefix("=== ") {
+      match name {
+        Some(n) => out[n] = buf
+        None => ()
+      }
+      name = Some(line[4:].to_owned())
+      buf = []
+    } else {
+      buf.push(line)
+    }
+  }
+  match name {
+    Some(n) => out[n] = buf
+    None => ()
+  }
+  out
+}
+
+///|
+async fn read_whole_lines(path : String) -> Array[String]? {
+  if !@fs.exists(path) {
+    return None
+  }
+  let data = @fs.read_file(path) catch { _ => return None }
+  let text = @utf8.decode_lossy(data.binary())
+  let out : Array[String] = []
+  for raw in text.split("\n") {
+    out.push(strip_trailing_cr(raw.to_owned()))
+  }
+  Some(out)
+}
+
+///|
+fn sanitize_filename(name : String) -> String {
+  let buf = StringBuilder()
+  let mut in_bad = false
+  for ch in name {
+    let ok = (ch >= 'A' && ch <= 'Z') ||
+      (ch >= 'a' && ch <= 'z') ||
+      (ch >= '0' && ch <= '9') ||
+      ch == '.' ||
+      ch == '_' ||
+      ch == '-'
+    if ok {
+      in_bad = false
+      buf.write_char(ch)
+    } else if !in_bad {
+      in_bad = true
+      buf.write_char('_')
+    }
+  }
+  let s = buf.to_string()
+  if s.length() > 120 {
+    s[:120].to_owned()
+  } else {
+    s
+  }
+}
+
+///|
+fn render_unified_diff(
+  want : Array[String],
+  got : Array[String],
+  from_label : String,
+  to_label : String,
+) -> Array[String] {
+  let d = @diff.Diff::Diff(old=want[:], new=got[:])
+  let hunks = d.group(context=3)
+  if hunks.is_empty() {
+    return []
+  }
+  let out : Array[String] = ["--- \{from_label}", "+++ \{to_label}"]
+  for h in hunks {
+    let rendered = h.render(show=fn(s) { s })
+    for raw in rendered.split("\n") {
+      let line = raw.to_owned()
+      if !line.is_empty() {
+        out.push(line)
+      }
+    }
+  }
+  out
+}
+
+///|
+fn parse_fail_case(line : String) -> (String, String, Bool)? {
+  if !line.has_prefix("FAIL ") {
+    return None
+  }
+  let rest = line[5:]
+  match rest.find(" :: ") {
+    Some(sep) => {
+      let rel = rest[:sep].to_owned()
+      let has_space = rel.find(" ") is Some(_) || rel.find("\t") is Some(_)
+      if !rel.is_empty() && !has_space {
+        let name = rest[sep + 4:].to_owned()
+        return Some((rel, name, false))
+      }
+    }
+    None => ()
+  }
+  if rest.has_prefix("font ") {
+    let after = rest[5:]
+    let mut end = 0
+    while end < after.length() {
+      let c = after.code_unit_at(end).to_int()
+      if c == 32 || c == 9 || c == 10 || c == 13 {
+        break
+      }
+      end += 1
+    }
+    if end > 0 {
+      let font_name = after[:end].to_owned()
+      return Some((font_name, font_name, true))
+    }
+  }
+  None
+}
+
+///|
+async fn write_diffs(
+  root : String,
+  runner : String,
+  res : StageResult,
+  out_dir : String,
+) -> Int32 {
+  let stage = res.stage
+  ignore(@process.collect_output_merged(runner, [stage, "--dump"], cwd=root))
+  let golden = join_path(root, "tests/golden/\{golden_dir_name(stage)}")
+  let actual = join_path(root, "_build/actual/\{stage}")
+  let mut written = 0
+  let limit = if res.fails.length() < MAX_DIFF_CASES {
+    res.fails.length()
+  } else {
+    MAX_DIFF_CASES
+  }
+  for i in 0..<limit {
+    let line = res.fails[i]
+    let (base, name, is_font) = match parse_fail_case(line) {
+      Some((rel, name, false)) => {
+        let b = if rel.has_suffix(".typ") {
+          rel[:rel.length() - 4].to_owned()
+        } else if rel.has_suffix(".txt") {
+          rel[:rel.length() - 4].to_owned()
+        } else {
+          rel
+        }
+        (b, name, false)
+      }
+      Some((font_name, name, true)) => (font_name, name, true)
+      None => continue
+    }
+    let (want_opt, got_opt) = if is_font {
+      (
+        read_whole_lines(join_path(golden, "\{base}.txt")),
+        read_whole_lines(join_path(actual, "\{base}.txt")),
+      )
+    } else {
+      let w_secs = read_sections(join_path(golden, "\{base}.txt"))
+      let g_secs = read_sections(join_path(actual, "\{base}.txt"))
+      (w_secs.get(name), g_secs.get(name))
+    }
+    let got = match got_opt {
+      Some(g) => g
+      None => continue
+    }
+    let want = want_opt.unwrap_or(["<missing golden>"])
+    let mut diff_lines = render_unified_diff(
+      want,
+      got,
+      "golden/\{base} :: \{name}",
+      "actual/\{base} :: \{name}",
+    )
+    if diff_lines.length() > MAX_DIFF_LINES {
+      let more = diff_lines.length() - MAX_DIFF_LINES
+      let truncated : Array[String] = []
+      for j in 0..<MAX_DIFF_LINES {
+        truncated.push(diff_lines[j])
+      }
+      truncated.push("... (\{more} more lines)")
+      diff_lines = truncated
+    }
+    let safe = sanitize_filename(name)
+    let path = join_path(out_dir, "diffs/\{stage}/\{base}/\{safe}.diff")
+    @fs.mkdir(dirname(path), recursive=true, allow_exist=true)
+    @fs.write_file(
+      path,
+      diff_lines.join("\n") + "\n",
+      create_mode=@fs.CreateMode::CreateOrTruncate,
+    )
+    written += 1
+  }
+  written
+}
+
+///|
+async fn check_goldens(root : String) -> String? {
+  let script = join_path(root, "scripts/ci/goldens_verify.sh")
+  let (code, out) = @process.collect_output_merged(script, [], cwd=root)
+  if code == 0 {
+    return None
+  }
+  let trimmed = @utf8.decode_lossy(out.binary()).trim().to_owned()
+  if trimmed.is_empty() {
+    return Some("goldens_verify.sh failed")
+  }
+  let mut last = trimmed
+  for raw in trimmed.split("\n") {
+    last = strip_trailing_cr(raw.to_owned())
+  }
+  Some(last)
+}
+
+///|
+struct CliArgs {
+  mut runner : String
+  mut out : String
+  mut summary : String?
+  mut title : String
+  mut jobs : Int32
+  mut check_key : Bool
+  stages : Array[String]
+}
+
+///|
+fn parse_args(default_jobs : Int32) -> CliArgs {
+  let env_summary = match @env.get_env_vars().get("GITHUB_STEP_SUMMARY") {
+    Some(s) if !s.is_empty() => Some(s)
+    _ => None
+  }
+  let cfg : CliArgs = {
+    runner: "_build/native/release/build/tests/runner/runner.exe",
+    out: "_build/ci/stages",
+    summary: env_summary,
+    title: "Differential stages",
+    jobs: default_jobs,
+    check_key: false,
+    stages: [],
+  }
+  let argv = @env.args()
+  let mut i = 1
+  while i < argv.length() {
+    let arg = argv[i]
+    match arg {
+      "--runner" => {
+        i += 1
+        if i >= argv.length() {
+          println("stages: --runner requires a value")
+          @env.exit(2)
+        }
+        cfg.runner = argv[i]
+      }
+      "--out" => {
+        i += 1
+        if i >= argv.length() {
+          println("stages: --out requires a value")
+          @env.exit(2)
+        }
+        cfg.out = argv[i]
+      }
+      "--summary" => {
+        i += 1
+        if i >= argv.length() {
+          println("stages: --summary requires a value")
+          @env.exit(2)
+        }
+        cfg.summary = Some(argv[i])
+      }
+      "--title" => {
+        i += 1
+        if i >= argv.length() {
+          println("stages: --title requires a value")
+          @env.exit(2)
+        }
+        cfg.title = argv[i]
+      }
+      "--jobs" => {
+        i += 1
+        if i >= argv.length() {
+          println("stages: --jobs requires a value")
+          @env.exit(2)
+        }
+        cfg.jobs = @string.parse_int(argv[i]) catch {
+          _ => {
+            println("stages: invalid --jobs value: \{argv[i]}")
+            @env.exit(2)
+          }
+        }
+      }
+      "--check-key" => cfg.check_key = true
+      "-h" | "--help" => {
+        println(
+          "Usage: moonx scripts/ci/stages.mbtx [--runner PATH] [--out DIR] [--summary PATH] [--title TEXT] [--jobs N] [--check-key] [stage ...]",
+        )
+        @env.exit(0)
+      }
+      _ =>
+        if arg.has_prefix("-") {
+          println("stages: unknown option: \{arg}")
+          @env.exit(2)
+        } else {
+          cfg.stages.push(arg)
+        }
+    }
+    i += 1
+  }
+  cfg
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let (system, machine) = detect_platform()
+  let host = "\{system}-\{machine}"
+  let default_jobs = detect_cpu_count(system)
+  let args = parse_args(default_jobs)
+  let (order, table) = read_table(root, system)
+  let stages = if args.stages.is_empty() { order } else { args.stages }
+  for stage in stages {
+    if !table.contains(stage) {
+      println(
+        "stages.mbtx: no expectations for the stage `\{stage}` in stages.tsv",
+      )
+      @env.exit(1)
+    }
+  }
+  let runner = join_path(root, args.runner)
+  if !@fs.exists(runner) {
+    println(
+      "stages.mbtx: \{args.runner} does not exist; build the runner first",
+    )
+    @env.exit(1)
+  }
+  let out_dir = join_path(root, args.out)
+  @fs.mkdir(out_dir, recursive=true, allow_exist=true)
+
+  let key_problem = if args.check_key { check_goldens(root) } else { None }
+  let max_c = if args.jobs > 1 { args.jobs } else { 1 }
+  let tasks : Array[async () -> StageResult] = []
+  for stage in stages {
+    let expect = table.get(stage).unwrap()
+    tasks.push(async fn() {
+      run_stage(root, runner, host, stage, expect, out_dir)
+    })
+  }
+  let results = @async.all(tasks[:], max_concurrent=max_c)
+
+  let md : Array[String] = ["### \{args.title}", ""]
+  match key_problem {
+    Some(kp) => {
+      md.push("**\{kp}**")
+      md.push("")
+    }
+    None => ()
+  }
+  md.push("| Stage | Passed | Failed | Skipped | Cases | Time | Result |")
+  md.push("|---|---:|---:|---:|---:|---:|---|")
+  let details : Array[String] = []
+  let notes : Array[String] = []
+  for res in results {
+    let mut verdict = if res.ok() { "ok" } else { "**FAILED**" }
+    if res.known > 0 {
+      verdict = "\{verdict} (\{res.known} known failures)"
+    }
+    let secs_str = format_tenths(res.seconds)
+    if res.rows.is_empty() {
+      md.push("| \{res.stage} | ? | ? | ? | ? | \{secs_str} s | \{verdict} |")
+    } else {
+      for i, row in res.rows {
+        let tail = if i == 0 { "\{secs_str} s | \{verdict} |" } else { "| |" }
+        md.push(
+          "| \{row.label} | \{row.passed} | \{row.failed} | \{row.skipped} | \{row.total} | \{tail}",
+        )
+      }
+    }
+    let row_parts : Array[String] = []
+    for row in res.rows {
+      let sk = if row.skipped > 0 { ", \{row.skipped} skipped" } else { "" }
+      row_parts.push(
+        "\{row.label}: \{row.passed} passed, \{row.failed} failed\{sk}",
+      )
+    }
+    let line = "\{res.stage}: " + row_parts.join(", ")
+    let tag = if res.ok() { "ok  " } else { "FAIL" }
+    println("\{tag} \{line} (\{secs_str} s)")
+    for note in res.notes {
+      println("       \{note}")
+      notes.push("- `\{res.stage}`: \{note}")
+    }
+    if res.ok() {
+      continue
+    }
+    let diffs = if !res.fails.is_empty() {
+      write_diffs(root, runner, res, out_dir)
+    } else {
+      0
+    }
+    for problem in res.problems {
+      println("::error title=stage \{res.stage}::\{problem}")
+      details.push("- `\{res.stage}`: \{problem}")
+    }
+    let lim = if res.fails.length() < 20 { res.fails.length() } else { 20 }
+    for i in 0..<lim {
+      println("       \{res.fails[i]}")
+      details.push("  - `\{res.fails[i]}`")
+    }
+    if res.fails.length() > 20 {
+      details.push("  - ... and \{res.fails.length() - 20} more")
+    }
+    if diffs > 0 {
+      details.push(
+        "  - \{diffs} diffs in the artifact (`diffs/\{res.stage}/`); first differences in `\{res.stage}.log`",
+      )
+    }
+  }
+  if !details.is_empty() {
+    md.push("")
+    for d in details {
+      md.push(d)
+    }
+  }
+  if !notes.is_empty() {
+    md.push("")
+    md.push("<details><summary>Notes</summary>")
+    md.push("")
+    for n in notes {
+      md.push(n)
+    }
+    md.push("")
+    md.push("</details>")
+  }
+  md.push("")
+  let text = md.join("\n")
+  @fs.write_file(
+    join_path(out_dir, "summary.md"),
+    text,
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  match args.summary {
+    Some(sp) =>
+      @fs.write_file(
+        sp,
+        text,
+        append=true,
+        create_mode=@fs.CreateMode::OpenOrCreate,
+      )
+    None => ()
+  }
+  match key_problem {
+    Some(kp) => println("::error title=goldens::\{kp}")
+    None => ()
+  }
+  let bad : Array[String] = []
+  for res in results {
+    if !res.ok() {
+      bad.push(res.stage)
+    }
+  }
+  if !bad.is_empty() || key_problem is Some(_) {
+    let what = if bad.is_empty() { "goldens" } else { bad.join(" ") }
+    println("stages.mbtx: FAILED: \{what}")
+    @env.exit(1)
+  }
+  println("stages.mbtx: \{results.length()} stages ok")
+}

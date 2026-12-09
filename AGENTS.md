@@ -51,7 +51,7 @@
   moon run tests/runner --target native -- <stage> [filter]
   ```
   Use `--release` before `--` for long sweeps. The runner can exit zero
-  even with failures: read its summary, or use `scripts/ci/stages.py <stage>`
+  even with failures: read its summary, or use `moonx scripts/ci/stages.mbtx <stage>`
   with a release runner. [scripts/ci/stages.tsv](scripts/ci/stages.tsv) lists
   stages and expected counts; update counts when the corpus changes. Do not
   change fixtures or widen known failures to hide a port regression. Use

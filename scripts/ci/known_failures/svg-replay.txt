@@ -1,6 +1,6 @@
 # Cases of the `svg-replay` stage that failed when CI was set up (the replay
 # exports upstream's frames decoded from the `paged` goldens, which is not
-# at parity). One `FAIL` line of the runner per line: scripts/ci/stages.py
+# at parity). One `FAIL` line of the runner per line: scripts/ci/stages.mbtx
 # fails on any failure that is not listed, and names listed cases that pass.
 FAIL pdf/validation.typ :: pdf-validation-tofu-in-svg
 FAIL visualize/image.typ :: image-decode-svg
