@@ -503,7 +503,7 @@ an engine (`TrackedWorld::new(world, volatile_files~)`); making one opens
 no scope and takes no token, and there is no way back to the raw world.
 MoonBit's privacy is per package, so for `library` itself "only
 `tracked_world.mbt` reads the raw field" is a convention, which
-`scripts/tracked_world_check.py` holds together with two more: a raw
+`scripts/tracked_world_check.mbtx` holds together with two more: a raw
 `&World` is named in engine code only where a compilation is entered
 (`typst/lib.mbt`), and `World::library` and `World::main` are called only
 there. Outside of a scope the five methods pass through, and nothing is
@@ -540,7 +540,7 @@ Not tracked, because they run outside of every memoized call, as upstream:
 the source of the main file and, in `hint_invalid_main_file`, that of its
 `.typ` sibling, which were asked of the raw world. Since step 3 they are
 read through the tracked world, still outside of every memoized call, and
-`scripts/tracked_world_check.py` allows no tracked read of a raw world
+`scripts/tracked_world_check.mbtx` allows no tracked read of a raw world
 where a compilation is entered.) `@library.analyze` is not among them: it runs
 inside the compilation (`typst/lib.mbt`), and the engines that
 `History::compute` builds (`library/convergence.mbt`) replay
@@ -746,7 +746,7 @@ What is paid where:
   so a compilation of `bench/long.typ` allocates 45 objects in
   `tracked_world.mbt` in all (of 7.7 million, 88 more than the base), one
   of the touying document 159 (of 8.3 million, 440 more;
-  `scripts/alloc_sites.py`).
+  `scripts/alloc_sites.mbtx`).
 - Per hit: for an entry without reads a test; otherwise the stamp, and the
   pushes of the merge, which the position check mostly drops.
 - Per scope and file: a fingerprint of a source or of bytes that are new.
@@ -1820,7 +1820,7 @@ All five are built.
 1. **Scopes and recording.** Built (`library/tracked_world.mbt`,
    `library/memo_check.mbt`). Scopes (5.2) at every entry point, replacing
    `compilation_epoch` and `note_evaluation`; `TrackedWorld` in the engine
-   and in what carries a world (5.2), with `scripts/tracked_world_check.py`
+   and in what carries a world (5.2), with `scripts/tracked_world_check.mbtx`
    for what the types do not hold; the fingerprints of answers (a source
    by its text or by its number, a book and a font by the object); the log, the answers of a scope, the reads in
    every entry of `memoize`, `memoized_closure` and
@@ -2031,7 +2031,7 @@ source it was. Its source is read through the tracked world, like that
 of its `.typ` sibling in `hint_invalid_main_file`; both are outside of
 every memoized call, as upstream's are, so nothing records them. What is
 left of the raw world where a compilation is entered is `main()` and
-`library()`, and `scripts/tracked_world_check.py` reports every other
+`library()`, and `scripts/tracked_world_check.mbtx` reports every other
 use of it there.
 
 **The mutation checks of step 3.** Each put in by hand, one at a time,
@@ -2044,7 +2044,7 @@ its stores end with their compilation).
 | --- | --- |
 | a source is its id and text to the module store (key and comparison), not its span numbers (number 8 of the table in 9.1) | `eval/import_wbtest.mbt`, "the same text with other span numbers is another source (A, B, A)": the kept error of the first parse is reported, with a span that is not in the tree. Kept store: 55 sequences, wherever a file has an earlier text again (the main file is an entry) |
 | every source is fingerprinted by its text, also the result of an edit (the answer of the world's `source`; the module store still compares the source) | that test, and `library/tracked_world_wbtest.mbt`, "an entry is rejected if one answer differs". Kept store: 2 sequences (`project/chain`, `import-cyclic-in-other-file`: a module that is taken although a file it imported has other span numbers) |
-| the main file's source is read of the raw world | `scripts/tracked_world_check.py` and nothing else, by construction: the read is outside of every memoized call, as upstream's is, the entry of the main file is found by the source it is handed, and what imports the main file reads it through the tracked world itself. Kept store: 0 |
+| the main file's source is read of the raw world | `scripts/tracked_world_check.mbtx` and nothing else, by construction: the read is outside of every memoized call, as upstream's is, the entry of the main file is found by the source it is handed, and what imports the main file reads it through the tracked world itself. Kept store: 0 |
 | a kept error is handed out as the object it is (number 18 there) | `eval/import_wbtest.mbt`, two tests; `typst/oracle_wbtest.mbt`, the two "a file that fails, imported .." cases, in one compilation. Kept store: 1 sequence (`import-cyclic-in-other-file`) |
 | the library is not compared (number 12 there) | `library/tracked_world_wbtest.mbt`, "the library is compared (`sys.inputs`)" (step 1's); `eval/import_wbtest.mbt`, "the library is part of what an entry is for" |
 | an entry is taken for any source with its fingerprint (review) | `eval/import_wbtest.mbt`, "an entry is only taken for the source it was computed for" |
@@ -4439,7 +4439,7 @@ the two that fail on this machine without the change: one stale golden
 of `pdf-semantic`, short inputs of `wasm-validate`). The recording check:
 `paged` 51 339 entries, `edsl` 122 740, `recompile` 131 678, `packages`
 1 360 939; no entry differs, 18 pinned steps under it.
-`scripts/tracked_world_check.py`: nothing. `scripts/watch_check.py`: 14
+`scripts/tracked_world_check.mbtx`: nothing. `scripts/watch_check.py`: 14
 scenarios pass on native. The EDSL conversion sweep: 4549 cases pass,
 none fails. The soak: 128 documents, seeds 9300 to 9311, 21.9 minutes
 with 8 jobs: 1536 runs, 7440 sequences, 84 712 steps, 250 752

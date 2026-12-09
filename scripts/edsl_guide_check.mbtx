@@ -3,8 +3,22 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
+
+///|
+// Check that the samples of docs/edsl-guide.md are the compiled ones.
+//
+//     moonx scripts/edsl_guide_check.mbtx
+//
+// Compares fenced blocks in `docs/edsl-guide.md` against `doc/examples/guide`:
+//   ```moonbit  consecutive lines of guide.mbt
+//   ```text     consecutive `#|` inspect lines in guide_test.mbt (numbers
+//               normalized to `N`)
+//   ```pkg      consecutive lines of moon.pkg
+// Fences must be three backticks at column 0; indented/longer/`~~~` fences
+// are errors. Exits 1 if any block is not found.
 
 ///|
 const GUIDE : String = "docs/edsl-guide.md"
@@ -49,6 +63,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "edsl_guide_check: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 

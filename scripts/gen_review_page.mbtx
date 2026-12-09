@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -43,6 +44,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_review_page: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -75,7 +80,9 @@ async fn main {
   for item in files {
     let (name, text) = item
     if text.find("</script") is Some(_) || text.find("</style") is Some(_) {
-      println("\{name} must not contain a closing script or style tag")
+      @stdio.stderr.write(
+        "\{name} must not contain a closing script or style tag\n",
+      )
       @env.exit(1)
     }
   }

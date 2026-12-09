@@ -303,7 +303,7 @@ internal `DynValue`s), `Decoration`/`DecoLine` (`TextElem::deco`),
 visible through signed zeros.
 
 **Result:** `paged` 315/2299. Of the failures, ~1290 need inline layout,
-~270 math, ~340 grid/table; `python3 scripts/classify_paged.py
+~270 math, ~340 grid/table; `moonx scripts/classify_paged.mbtx
 [--text-free] [--list]` buckets them (run the stage with `--dump` first).
 ## Status: work unit H (grid/table layout)
 

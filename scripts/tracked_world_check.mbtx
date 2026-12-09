@@ -8,6 +8,36 @@ import {
 ---
 
 ///|
+// Engine code reads the world through the tracked world only.
+//
+//     moonx scripts/tracked_world_check.mbtx
+//
+// `library/tracked_world.mbt` records what memoized calls read of the world
+// (`docs/incremental-design.md`, section 5.2). That is only complete if no
+// engine code holds a raw `&World`. The type of `Engine.world` keeps other
+// packages from it; this script holds the rest:
+//
+// - a raw world (`&World`, `&@library.World`) is named only where a
+//   compilation is entered (`typst/lib.mbt`) and in the two files that
+//   implement the tracked world;
+// - where a compilation is entered, the raw world is asked for its library
+//   and for the id of its main file and for nothing else: the source of the
+//   main file is read through the tracked world like every other. In
+//   `typst/lib.mbt` a raw world is called `world` (a tracked one `tracked`),
+//   and this script knows every use of that name: as a parameter, handed on
+//   to `compile_impl` or `compile_with`, tracked (`TrackedWorld::new`), or
+//   asked `main()` or `library()`. Anything else is reported, another name
+//   for the world (`let raw = world`) included;
+// - the raw world of a tracked world (its private field `raw`) is read in
+//   `tracked_world.mbt` only;
+// - `World::library` and `World::main`, which are not tracked, are called
+//   only where a compilation is entered.
+//
+// Hosts (`doc`, `cli`, `kit`, `tests/runner`) keep their own world for what
+// is not compilation (diagnostics, dependencies); tests are not checked.
+// Exits with 1 and the offending lines if a rule is broken.
+
+///|
 fn lex_compare(a : String, b : String) -> Int32 {
   let len_a = a.length()
   let len_b = b.length()
@@ -59,6 +89,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "tracked_world_check: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 

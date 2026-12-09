@@ -15,7 +15,7 @@
 | P4 fonts, shaping, layout, export | **done** | `paged` 2299/2299, `svg` 2299/2299 (byte-identical), `pdf-semantic` 2299/2299, `pdftags` 133/133, `render` 2299/2299 (exact pixmaps), `bundle` 39/39, `font` 86/86, `shape` 4598/4598, `shape-hb` 2250/2250, `break` 12734/12734, `resvg` 1723/1723 (2026-10-03). Known gaps outside the suite: PDF image filters DCT/JPX/JBIG2/CCITT inside embedded PDFs; see docs/p4-plan.md |
 
 Run `scripts/upstream.sh && scripts/goldens.sh && moon run tests/runner --target native -- syntax`
-(and `-- ast`, `-- reparse`, `-- eval`). `python3 scripts/classify.py eval 60` buckets the
+(and `-- ast`, `-- reparse`, `-- eval`). `moonx scripts/classify.mbtx eval 60` buckets the
 remaining `eval` failures.
 
 Upstream reference: `.repos/typst` @ `e58a63af0` (2026-09-30). Pin this; port

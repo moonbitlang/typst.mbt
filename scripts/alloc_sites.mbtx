@@ -4,9 +4,51 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
+
+///|
+// Count allocations and reference-count operations per MoonBit source line
+// in a native program.
+//
+// The generated C of a native build has `#line` directives, so every call of
+// an allocation primitive (`moonbit_malloc`, `moonbit_make_*`) can be charged
+// to the `.mbt` line it was generated for. This script rewrites such a C file
+// so that every call site counts itself, and the program writes the counts
+// when it exits. Calls of `to_owned` (copies of views) are counted the same
+// way, by their callers' lines, and so are the reference-count operations
+// that the compiler emits: `moonbit_incref`, `moonbit_decref` (with their
+// `_cycle_free` and `_value_enum` forms) and the two halves of a release
+// that the compiler wrote out inline where it knows the type (a count
+// lowered in place, or `moonbit_free`).
+//
+//     moon build cli --target native --release
+//     moonx scripts/alloc_sites.mbtx instrument \
+//         _build/native/release/build/cli/cli.c _build/cli-alloc.c \
+//         [--calls <regex>] [--in-function <regex>]
+//     # Compile _build/cli-alloc.c with the command that `moon build cli
+//     # --target native --release --dry-run` prints for cli.c, adding
+//     # `-include _build/cli-alloc.c.h -w` and another output name.
+//     ALLOC_COUNTS=counts.txt _build/cli-alloc.exe compile doc.typ out.svg
+//     moonx scripts/alloc_sites.mbtx report counts.txt [other.txt] [-n 40] [-k kinds]
+//     moonx scripts/alloc_sites.mbtx types counts.txt [other.txt] [-n 40]
+//
+// A line of the counts file is `<count> <kind> <file>:<line>[ <type> <bytes>]`;
+// the line is that of the statement, which for a multi-line expression is
+// where it starts. The kinds:
+//   alloc     an allocation (fixed-size objects name their type and size)
+//   to_owned  a copy of a view
+//   incref    a reference taken
+//   decref    a reference given up
+//   drop      a `decref` that was the last reference (a subset of `decref`)
+//   free      an object released by inline compiler code (not in `decref`)
+//   call      with `--calls <regex>`: a matching callee charged to caller's line
+//
+// `--in-function <regex>` names the enclosing function for allocation sites
+// whose `<file>:<line>` matches (`report -k kinds`; `rc` is short for
+// `incref,decref,drop,free`).
 
 ///|
 fn is_ident_char(cu : Int32) -> Bool {
@@ -289,30 +331,38 @@ fn parse_line_directive(line : String) -> (String, Int32)? {
 
 ///|
 fn match_func_def(line : String) -> String? {
+  // Matches `^[A-Za-z_][^;=]*?(_M0[A-Za-z0-9_$]+)\([^;]*$`
   if line.is_empty() {
     return None
   }
   let c0 = line.code_unit_at(0).to_int()
   let ok0 = (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 == 95
-  if !ok0 || line.find(";") is Some(_) || line.find("=") is Some(_) {
+  if !ok0 || line.find(";") is Some(_) {
     return None
   }
-  match line.find("_M0") {
-    None => None
-    Some(start) => {
-      let mut i = start + 3
-      while i < line.length() && is_ident_char(line.code_unit_at(i).to_int()) {
-        i += 1
-      }
-      if i > start + 3 &&
-        i < line.length() &&
-        line.code_unit_at(i).to_int() == 40 {
-        Some(line[start:i].to_owned())
-      } else {
-        None
+  let mut search_from = 0
+  while search_from < line.length() {
+    match line[search_from:].find("_M0") {
+      None => return None
+      Some(rel) => {
+        let start = search_from + rel
+        if line[:start].find("=") is Some(_) {
+          return None
+        }
+        let mut i = start + 3
+        while i < line.length() && is_ident_char(line.code_unit_at(i).to_int()) {
+          i += 1
+        }
+        if i > start + 3 &&
+          i < line.length() &&
+          line.code_unit_at(i).to_int() == 40 {
+          return Some(line[start:i].to_owned())
+        }
+        search_from = start + 3
       }
     }
   }
+  None
 }
 
 ///|
@@ -1074,8 +1124,8 @@ async fn main {
     }
     report_types(paths, top)
   } else {
-    println(
-      "Usage:\n  moonx scripts/alloc_sites.mbtx instrument <src.c> <dst.c> [--calls <regex>] [--in-function <regex>]\n  moonx scripts/alloc_sites.mbtx report <counts.txt> [other.txt] [-n 40] [-k kinds]\n  moonx scripts/alloc_sites.mbtx types <counts.txt> [other.txt] [-n 40]",
+    @stdio.stderr.write(
+      "Usage:\n  moonx scripts/alloc_sites.mbtx instrument <src.c> <dst.c> [--calls <regex>] [--in-function <regex>]\n  # Compile <dst.c> with `-include <dst.c>.h -w`, then run with ALLOC_COUNTS=counts.txt\n  moonx scripts/alloc_sites.mbtx report <counts.txt> [other.txt] [-n 40] [-k kinds]\n  moonx scripts/alloc_sites.mbtx types <counts.txt> [other.txt] [-n 40]\n",
     )
     @env.exit(1)
   }
