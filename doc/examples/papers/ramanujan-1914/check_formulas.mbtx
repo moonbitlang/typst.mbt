@@ -1180,7 +1180,8 @@ async fn main {
       }
       match eval_err {
         Some(why) => {
-          println("ERROR [\{kind}] \{trunc_str(st, 100)}  (\{why})")
+          skip_cnt += 1
+          println("ERROR [\{kind}] \{trunc_str(st, 90)}  (\{why})")
           continue
         }
         None => ()
