@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -58,6 +59,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "edsl_docs_examples: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -243,7 +248,7 @@ async fn walk_sorted_files(
   let files : Array[String] = []
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=true) catch {
+    let k = @fs.kind(full, follow_symlink=false) catch {
       _ => @fs.FileKind::Unknown
     }
     match k {
@@ -283,6 +288,18 @@ async fn main {
     let (kind, src_root, ext) = spec
     let rel_files : Array[String] = []
     walk_sorted_files(src_root, "", ext, rel_files)
+    // Match Python's sorted(os.walk(root)) directory order (e.g. a-c before a/b)
+    // with sorted filenames within each directory.
+    rel_files.sort_by(fn(a, b) {
+      let da = dirname(a)
+      let db = dirname(b)
+      let dc = lex_compare(da, db)
+      if dc != 0 {
+        dc
+      } else {
+        lex_compare(a, b)
+      }
+    })
     for rel in rel_files {
       let path = join_path(src_root, rel)
       let content = @utf8.decode_lossy(@fs.read_file(path).binary())

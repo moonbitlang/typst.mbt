@@ -367,7 +367,7 @@ coordinates, plan direction/script/language/features, buffer script and
 flags, text; output glyph ids, clusters, glyph flags, advances, offsets).
 **Stage `shape-hb`**: rustybuzz's own test suite (2250 HarfBuzz shaping
 tests incl. AOTS, text-rendering-tests, in-house, macOS system fonts),
-extracted by `scripts/goldens.sh shape-hb` (`scripts/shape_hb_tests.py`).
+extracted by `scripts/goldens.sh shape-hb` (`scripts/shape_hb_tests.mbtx`).
 
 **Result:** `shape` 4598/4598 (all scripts: Latn, Math, Hani, Hira, Kana,
 Hang, Arab, Hebr, Deva, Cyrl, Grek, Thai, Ethi, Zzzz; all 49 fonts used),

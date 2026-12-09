@@ -7,6 +7,7 @@ import {
   "moonbitlang/async@0.22.11",
   "moonbitlang/async@0.22.11/fs",
   "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -117,6 +118,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "unit_tests: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -174,7 +179,7 @@ async fn walk_packages(
   let files : Array[String] = []
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=true) catch {
+    let k = @fs.kind(full, follow_symlink=false) catch {
       _ => @fs.FileKind::Unknown
     }
     match k {
@@ -631,11 +636,11 @@ async fn run_tests(root : String, args : CliArgs) -> Unit {
   @fs.write_file(log, "", create_mode=@fs.CreateMode::CreateOrTruncate)
   let moon_args : Array[String] = ["--target", "native"]
   match args.jobs {
-    Some(j) => {
+    Some(j) if j > 0 => {
       moon_args.push("-j")
       moon_args.push(j.to_string())
     }
-    None => ()
+    _ => ()
   }
   let mut selected : Array[String]? = None
   let mut label = "all packages"
@@ -668,6 +673,9 @@ async fn run_tests(root : String, args : CliArgs) -> Unit {
   let log_lines : Array[String] = []
   for raw in log_text.split("\n") {
     log_lines.push(strip_trailing_cr(raw.to_owned()))
+  }
+  if !log_lines.is_empty() && log_lines[log_lines.length() - 1].is_empty() {
+    ignore(log_lines.pop())
   }
   let failed_tests : Array[String] = []
   let failures : Array[String] = []
@@ -886,7 +894,7 @@ async fn find_totals_files(dir : String, out : Array[String]) -> Unit {
   entries.sort_by(lex_compare)
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=true) catch {
+    let k = @fs.kind(full, follow_symlink=false) catch {
       _ => @fs.FileKind::Unknown
     }
     match k {

@@ -7,6 +7,7 @@ import {
   "moonbitlang/async@0.22.11",
   "moonbitlang/async@0.22.11/fs",
   "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -109,6 +110,8 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write("stages: could not locate repository root (moon.mod)\n")
+  @env.exit(1)
   "."
 }
 
@@ -715,9 +718,7 @@ async fn write_diffs(
     let line = res.fails[i]
     let (base, name, is_font) = match parse_fail_case(line) {
       Some((rel, name, false)) => {
-        let b = if rel.has_suffix(".typ") {
-          rel[:rel.length() - 4].to_owned()
-        } else if rel.has_suffix(".txt") {
+        let b = if rel.length() >= 4 {
           rel[:rel.length() - 4].to_owned()
         } else {
           rel
@@ -741,7 +742,10 @@ async fn write_diffs(
       Some(g) => g
       None => continue
     }
-    let want = want_opt.unwrap_or(["<missing golden>"])
+    let want = match want_opt {
+      Some(w) if !w.is_empty() => w
+      _ => ["<missing golden>"]
+    }
     let mut diff_lines = render_unified_diff(
       want,
       got,
