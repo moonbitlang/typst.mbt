@@ -10,7 +10,7 @@
 //
 // A case is numbered by its position in the enumeration of the suite
 // (files in order, tests in order), the same in both commands. The
-// examples of upstream's documentation (`scripts/edsl_docs_examples.py`
+// examples of upstream's documentation (`scripts/edsl_docs_examples.mbtx`
 // extracts them to `tests/edsl_gen/docs`, in the suite's format) follow
 // the suite as the directories `docs/typ` and `docs/rs`.
 

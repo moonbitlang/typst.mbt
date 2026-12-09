@@ -372,7 +372,7 @@ reference's).
 
 ```sh
 moon run tests/runner --target native --release -- recompile [filter] [-v]
-python3 scripts/ci/stages.py recompile      # the verdict CI uses
+moonx scripts/ci/stages.mbtx recompile      # the verdict CI uses
 ```
 
 `--check-reads` also runs the recording check of the tracked world on

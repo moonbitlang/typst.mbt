@@ -41,9 +41,20 @@ jobs:
           moon update
       - name: Check
         run: moon check --deny-warn --target ${{ matrix.target }}
+      - name: Check scripts
+        if: matrix.target == 'wasm'
+        run: |
+          for f in scripts/*.mbtx scripts/ci/*.mbtx; do
+            [ -f "$f" ] || continue
+            moon check --deny-warn "$f"
+          done
       - name: Format
         run: |
           moon fmt
+          for f in scripts/*.mbtx scripts/ci/*.mbtx; do
+            [ -f "$f" ] || continue
+            moon fmt "$f"
+          done
           git diff --exit-code
 
   # The goldens of the differential stages: regenerated with the Rust oracle
@@ -91,7 +102,7 @@ jobs:
 
   # Every test executable is a whole program: the packages are split into
   # shards that build and run their tests in parallel jobs
-  # (scripts/ci/unit_tests.py).
+  # (scripts/ci/unit_tests.mbtx).
   unit:
     name: unit tests (${{ matrix.os }}, ${{ matrix.shard }}/4)
     runs-on: ${{ matrix.os }}
@@ -108,7 +119,7 @@ jobs:
       - name: Unit tests
         # One build job at a time on macOS: a test executable of the upper
         # packages needs more than 3 GB to build, the runner has 7 GB.
-        run: scripts/ci/unit_tests.py --shard ${{ matrix.shard }}/4 ${{ runner.os == 'macOS' && '--jobs 1' || '' }}
+        run: moonx scripts/ci/unit_tests.mbtx --shard ${{ matrix.shard }}/4 ${{ runner.os == 'macOS' && '--jobs 1' || '' }}
       - name: Upload the totals
         if: always()
         uses: actions/upload-artifact@v4
@@ -133,12 +144,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-moon
       - uses: actions/download-artifact@v4
         with:
           pattern: unit-totals-*
           path: totals
       - name: Totals
-        run: scripts/ci/unit_tests.py --sum totals --shards 4
+        run: moonx scripts/ci/unit_tests.mbtx --sum totals --shards 4
 
   stages:
     name: stages (${{ matrix.os }})
@@ -170,7 +182,7 @@ jobs:
           grep -E "^ +[0-9.]+ real|maximum resident set size|Elapsed \(wall clock\)|Maximum resident set size" build-runner.log
           df -h .
       - name: Stages
-        run: scripts/ci/stages.py --check-key
+        run: moonx scripts/ci/stages.mbtx --check-key
       - name: Upload the logs and diffs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -209,7 +221,7 @@ jobs:
         run: tar -xzf goldens.tar.gz
       - name: Convert
         run: |
-          python3 scripts/edsl_docs_examples.py
+          moonx scripts/edsl_docs_examples.mbtx
           JOBS=4 scripts/edsl_convert.sh
       - name: Compare
         run: scripts/ci/edsl_sweep.sh

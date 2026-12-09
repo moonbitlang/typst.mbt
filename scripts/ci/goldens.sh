@@ -4,8 +4,9 @@
 #
 #   scripts/ci/goldens.sh
 #
-# Needs Rust (the toolchain of oracle/rust-toolchain.toml), moon (the `usvg`
-# and `resvg` stages format the oracle tests they regenerate) and python3.
+# Needs Rust (the toolchain of oracle/rust-toolchain.toml) and moon (the `usvg`
+# and `resvg` stages format the oracle tests they regenerate, and `shape-hb`
+# runs `scripts/shape_hb_tests.mbtx` via `moonx`).
 # Fetches the rest: the upstream sources (scripts/upstream.sh), the pinned
 # Typst packages of the `packages` stage (scripts/packages.sh), the Unicode
 # bidi conformance files of the `break` stage and the pinned wasm-tools of

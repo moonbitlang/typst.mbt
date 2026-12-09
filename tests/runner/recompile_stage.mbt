@@ -223,7 +223,7 @@ fn run_recompile_stage(
   })
   groups.push(("recompile upstream", pinned_documents))
   // The documents with packages have a summary line of their own: without
-  // the packages it has no cases (which `scripts/ci/stages.py` rejects, as
+  // the packages it has no cases (which `scripts/ci/stages.mbtx` rejects, as
   // for the `packages` stage).
   if @fs.path_exists(packages_dir) {
     groups.push(("recompile packages", package_documents(missing, all)))

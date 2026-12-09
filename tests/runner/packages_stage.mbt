@@ -265,7 +265,7 @@ fn run_packages_stage(filter : String?, verbose : Bool, times : Bool) -> Unit {
   let mut raw_svg = 0
   let failures = []
   // Without the packages nothing is compared: the summary has no cases then
-  // (which `scripts/ci/stages.py` rejects).
+  // (which `scripts/ci/stages.mbtx` rejects).
   let cases = if @fs.path_exists(packages_dir) {
     packages_cases()
   } else {

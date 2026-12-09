@@ -1,0 +1,1060 @@
+---
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+}
+---
+
+///|
+const MODULE : String = "moonbitlang/typst"
+
+///|
+const BUILD_SECONDS_PER_MB : Double = 0.5
+
+///|
+fn slow_cost(pkg : String) -> Double {
+  match pkg {
+    "hayro/render" => 300.0
+    "doc/examples/review" => 145.0
+    "hayro/svg" => 106.0
+    _ => 0.0
+  }
+}
+
+///|
+fn is_skip_dir(name : String) -> Bool {
+  name.has_prefix(".") ||
+  name == "_build" ||
+  name == "target" ||
+  name == "node_modules"
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+fn strip_trailing_cr(s : String) -> String {
+  if s.has_suffix("\r") {
+    s[:s.length() - 1].to_owned()
+  } else {
+    s
+  }
+}
+
+///|
+fn truncate_chars(s : String, max_len : Int32) -> String {
+  if s.length() <= max_len {
+    s
+  } else {
+    s[:max_len].to_owned()
+  }
+}
+
+///|
+fn to_ascii_lower(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    if ch >= 'A' && ch <= 'Z' {
+      buf.write_char((ch.to_int() + 32).unsafe_to_char())
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+async fn detect_host() -> String {
+  let (_, sys_out) = @process.collect_stdout("uname", ["-s"])
+  let (_, mach_out) = @process.collect_stdout("uname", ["-m"])
+  let sys = to_ascii_lower(sys_out.text().trim().to_owned())
+  let mach = to_ascii_lower(mach_out.text().trim().to_owned())
+  "\{sys}-\{mach}"
+}
+
+///|
+struct PkgInfo {
+  size : Int64
+  deps : Array[String]
+  kinds : Int32
+}
+
+///|
+fn extract_module_deps(text : String) -> Array[String] {
+  let prefix = "\"\{MODULE}/"
+  let deps : Map[String, Unit] = Map([])
+  let mut pos = 0
+  while pos < text.length() {
+    match text[pos:].find(prefix) {
+      None => break
+      Some(rel_idx) => {
+        let start = pos + rel_idx + prefix.length()
+        match text[start:].find("\"") {
+          None => break
+          Some(end_rel) => {
+            let dep = text[start:start + end_rel].to_owned()
+            deps[dep] = ()
+            pos = start + end_rel + 1
+          }
+        }
+      }
+    }
+  }
+  let out = deps.keys().collect()
+  out.sort_by(lex_compare)
+  out
+}
+
+///|
+async fn walk_packages(
+  root : String,
+  rel : String,
+  out : Map[String, PkgInfo],
+) -> Unit {
+  let dir = if rel.is_empty() { root } else { join_path(root, rel) }
+  let entries = @fs.readdir(dir, include_hidden=true, sort=true)
+  let subdirs : Array[String] = []
+  let files : Array[String] = []
+  for name in entries {
+    let full = join_path(dir, name)
+    let k = @fs.kind(full, follow_symlink=true) catch {
+      _ => @fs.FileKind::Unknown
+    }
+    match k {
+      @fs.FileKind::Directory => if !is_skip_dir(name) { subdirs.push(name) }
+      _ => files.push(name)
+    }
+  }
+  subdirs.sort_by(lex_compare)
+  let mut has_moon_pkg = false
+  let mut has_moon_pkg_json = false
+  for name in files {
+    if name == "moon.pkg" {
+      has_moon_pkg = true
+    } else if name == "moon.pkg.json" {
+      has_moon_pkg_json = true
+    }
+  }
+  if (has_moon_pkg || has_moon_pkg_json) && !rel.is_empty() {
+    let mut size = 0L
+    let mut blackbox = false
+    let mut whitebox = false
+    for name in files {
+      if !name.has_suffix(".mbt") {
+        continue
+      }
+      if name.has_suffix("_wbtest.mbt") {
+        whitebox = true
+      } else if name.has_suffix("_test.mbt") {
+        blackbox = true
+      } else {
+        size += @fs.file_size(join_path(dir, name))
+      }
+    }
+    let kinds = 1 +
+      (if blackbox { 1 } else { 0 }) +
+      (if whitebox { 1 } else { 0 })
+    let manifest = if has_moon_pkg { "moon.pkg" } else { "moon.pkg.json" }
+    let manifest_text = @utf8.decode_lossy(
+      @fs.read_file(join_path(dir, manifest)).binary(),
+    )
+    let deps = extract_module_deps(manifest_text)
+    out[rel] = { size, deps, kinds, }
+  }
+  for sub in subdirs {
+    let child_rel = if rel.is_empty() { sub } else { "\{rel}/\{sub}" }
+    walk_packages(root, child_rel, out)
+  }
+}
+
+///|
+fn compute_weights(pkgs : Map[String, PkgInfo]) -> Map[String, Double] {
+  let closures : Map[String, Map[String, Unit]] = Map([])
+  fn get_closure(name : String, stack : Array[String]) -> Map[String, Unit] {
+    match closures.get(name) {
+      Some(c) => return c
+      None => ()
+    }
+    let seen : Map[String, Unit] = Map([])
+    seen[name] = ()
+    match pkgs.get(name) {
+      Some(info) =>
+        for dep in info.deps {
+          if pkgs.contains(dep) && !stack.contains(dep) {
+            let next_stack = stack.copy()
+            next_stack.push(name)
+            for k in get_closure(dep, next_stack).keys() {
+              seen[k] = ()
+            }
+          }
+        }
+      None => ()
+    }
+    closures[name] = seen
+    seen
+  }
+
+  let out : Map[String, Double] = Map([])
+  for name, info in pkgs {
+    let mut program = 0L
+    for p in get_closure(name, []).keys() {
+      match pkgs.get(p) {
+        Some(pi) => program += pi.size
+        None => ()
+      }
+    }
+    out[name] = program.to_double() /
+      1_000_000.0 *
+      BUILD_SECONDS_PER_MB *
+      info.kinds.to_double() +
+      slow_cost(name)
+  }
+  out
+}
+
+///|
+struct ShardBin {
+  mut cost : Double
+  names : Array[String]
+}
+
+///|
+async fn compute_shard(
+  root : String,
+  index : Int32,
+  count : Int32,
+) -> (Array[String], Double, Double) {
+  let pkgs : Map[String, PkgInfo] = Map([])
+  walk_packages(root, "", pkgs)
+  let cost = compute_weights(pkgs)
+  let bins : Array[ShardBin] = []
+  for _ in 0..<count {
+    bins.push({ cost: 0.0, names: [], })
+  }
+  let all_names = pkgs.keys().collect()
+  all_names.sort_by(fn(a, b) {
+    let ca = cost.get(a).unwrap_or(0.0)
+    let cb = cost.get(b).unwrap_or(0.0)
+    if ca > cb {
+      -1
+    } else if ca < cb {
+      1
+    } else {
+      lex_compare(a, b)
+    }
+  })
+  for name in all_names {
+    let mut best_idx = 0
+    for i in 1..<bins.length() {
+      if bins[i].cost < bins[best_idx].cost {
+        best_idx = i
+      }
+    }
+    bins[best_idx].cost += cost.get(name).unwrap_or(0.0)
+    bins[best_idx].names.push(name)
+  }
+  let mut total = 0.0
+  for _, c in cost {
+    total += c
+  }
+  let chosen = bins[index - 1]
+  chosen.names.sort_by(lex_compare)
+  (chosen.names, chosen.cost, total)
+}
+
+///|
+async fn load_known_failures(root : String, host : String) -> Map[String, Unit] {
+  let out : Map[String, Unit] = Map([])
+  let path = join_path(root, "scripts/ci/known_failures/unit.\{host}.txt")
+  if !@fs.exists(path) {
+    return out
+  }
+  let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+  for raw_line in text.split("\n") {
+    let line = strip_trailing_cr(raw_line.to_owned())
+    if !line.trim().is_empty() && !line.has_prefix("#") {
+      out[line] = ()
+    }
+  }
+  out
+}
+
+///|
+fn is_ascii_digit(c : Char) -> Bool {
+  c >= '0' && c <= '9'
+}
+
+///|
+fn parse_uint_prefix(s : StringView) -> (Int32, Int32)? {
+  let mut i = 0
+  while i < s.length() {
+    let cu = s.code_unit_at(i)
+    if cu >= '0'.to_int().to_uint16() && cu <= '9'.to_int().to_uint16() {
+      i += 1
+    } else {
+      break
+    }
+  }
+  if i == 0 {
+    return None
+  }
+  let n = @string.parse_int(s[:i]) catch { _ => return None }
+  Some((n, i))
+}
+
+///|
+/// Match: `^\[[^\]]*\] test (\S+?):\d+ \("(.*?)"\) failed`
+fn parse_fail_line(line : String) -> (String, String)? {
+  if !line.has_prefix("[") {
+    return None
+  }
+  let close_bracket = match line[1:].find("]") {
+    Some(i) => i + 1
+    None => return None
+  }
+  let after_bracket = line[close_bracket + 1:]
+  if !after_bracket.has_prefix(" test ") {
+    return None
+  }
+  let rest = after_bracket[6:]
+  let mut space_idx = -1
+  for i in 0..<rest.length() {
+    let cu = rest.code_unit_at(i).to_int()
+    if cu == 32 || cu == 9 || cu == 10 || cu == 13 {
+      space_idx = i
+      break
+    }
+  }
+  if space_idx <= 0 {
+    return None
+  }
+  let loc = rest[:space_idx].to_owned()
+  let colon_idx = match loc.rev_find(":") {
+    Some(i) => i
+    None => return None
+  }
+  if colon_idx <= 0 || colon_idx + 1 >= loc.length() {
+    return None
+  }
+  let line_num_part = loc[colon_idx + 1:]
+  for ch in line_num_part {
+    if !is_ascii_digit(ch) {
+      return None
+    }
+  }
+  let file_path = loc[:colon_idx].to_owned()
+  let after_loc = rest[space_idx:]
+  if !after_loc.has_prefix(" (\"") {
+    return None
+  }
+  let name_start = after_loc[3:]
+  match name_start.find("\") failed") {
+    None => None
+    Some(end_idx) => Some((file_path, name_start[:end_idx].to_owned()))
+  }
+}
+
+///|
+/// Match: `^Total tests: (\d+), passed: (\d+), failed: (\d+)(?:, [^.]*)?\.`
+fn parse_totals_line(line : String) -> (Int32, Int32, Int32)? {
+  let p1 = "Total tests: "
+  if !line.has_prefix(p1) {
+    return None
+  }
+  let r1 = line[p1.length():]
+  let (total, n1) = match parse_uint_prefix(r1) {
+    Some(v) => v
+    None => return None
+  }
+  let r2 = r1[n1:]
+  let p2 = ", passed: "
+  if !r2.has_prefix(p2) {
+    return None
+  }
+  let r3 = r2[p2.length():]
+  let (passed, n2) = match parse_uint_prefix(r3) {
+    Some(v) => v
+    None => return None
+  }
+  let r4 = r3[n2:]
+  let p3 = ", failed: "
+  if !r4.has_prefix(p3) {
+    return None
+  }
+  let r5 = r4[p3.length():]
+  let (failed, n3) = match parse_uint_prefix(r5) {
+    Some(v) => v
+    None => return None
+  }
+  let tail = r5[n3:]
+  if tail.has_prefix(".") {
+    return Some((total, passed, failed))
+  }
+  if tail.has_prefix(", ") {
+    match tail[2:].find(".") {
+      Some(_) => return Some((total, passed, failed))
+      None => return None
+    }
+  }
+  None
+}
+
+///|
+async fn run_moon_test(
+  root : String,
+  moon_args : Array[String],
+  log_path : String,
+) -> (Int32, Double) {
+  let start = @async.now()
+  let out = @process.redirect_to_file(
+    log_path,
+    append=true,
+    create_mode=@fs.CreateMode::OpenOrCreate,
+    shared=true,
+  )
+  let args : Array[String] = ["test"]
+  for a in moon_args {
+    args.push(a)
+  }
+  let code = @process.run("moon", args, stdout=out, stderr=out, cwd=root)
+  out.close()
+  let elapsed = (@async.now() - start).to_double() / 1000.0
+  (code, elapsed)
+}
+
+///|
+fn round_to_int(x : Double) -> Int32 {
+  (x + 0.5).to_int()
+}
+
+///|
+struct CliArgs {
+  mut shard : String?
+  mut jobs : Int32?
+  mut list : Bool
+  mut sum_dir : String?
+  mut shards : Int32
+  mut min_tests : Int32
+}
+
+///|
+fn parse_args() -> CliArgs {
+  let cfg : CliArgs = {
+    shard: None,
+    jobs: None,
+    list: false,
+    sum_dir: None,
+    shards: 1,
+    min_tests: 5600,
+  }
+  let argv = @env.args()
+  let mut i = 1
+  while i < argv.length() {
+    let arg = argv[i]
+    match arg {
+      "--shard" => {
+        i += 1
+        if i >= argv.length() {
+          println("unit_tests: --shard requires a value")
+          @env.exit(2)
+        }
+        cfg.shard = Some(argv[i])
+      }
+      "--jobs" => {
+        i += 1
+        if i >= argv.length() {
+          println("unit_tests: --jobs requires a value")
+          @env.exit(2)
+        }
+        cfg.jobs = Some(
+          @string.parse_int(argv[i]) catch {
+            _ => {
+              println("unit_tests: invalid --jobs value: \{argv[i]}")
+              @env.exit(2)
+            }
+          },
+        )
+      }
+      "--list" => cfg.list = true
+      "--sum" => {
+        i += 1
+        if i >= argv.length() {
+          println("unit_tests: --sum requires a directory")
+          @env.exit(2)
+        }
+        cfg.sum_dir = Some(argv[i])
+      }
+      "--shards" => {
+        i += 1
+        if i >= argv.length() {
+          println("unit_tests: --shards requires a value")
+          @env.exit(2)
+        }
+        cfg.shards = @string.parse_int(argv[i]) catch {
+          _ => {
+            println("unit_tests: invalid --shards value: \{argv[i]}")
+            @env.exit(2)
+          }
+        }
+      }
+      "--min-tests" => {
+        i += 1
+        if i >= argv.length() {
+          println("unit_tests: --min-tests requires a value")
+          @env.exit(2)
+        }
+        cfg.min_tests = @string.parse_int(argv[i]) catch {
+          _ => {
+            println("unit_tests: invalid --min-tests value: \{argv[i]}")
+            @env.exit(2)
+          }
+        }
+      }
+      "-h" | "--help" => {
+        println(
+          "Usage: moonx scripts/ci/unit_tests.mbtx [--shard I/N] [--jobs J] [--list] [--sum DIR --shards N --min-tests M]",
+        )
+        @env.exit(0)
+      }
+      _ => {
+        println("unit_tests: unknown argument: \{arg}")
+        @env.exit(2)
+      }
+    }
+    i += 1
+  }
+  cfg
+}
+
+///|
+fn parse_shard_spec(spec : String) -> (Int32, Int32) {
+  match spec.find("/") {
+    None => {
+      println("unit_tests: invalid --shard spec: \{spec}")
+      @env.exit(2)
+    }
+    Some(idx) => {
+      let a = @string.parse_int(spec[:idx]) catch {
+        _ => {
+          println("unit_tests: invalid --shard spec: \{spec}")
+          @env.exit(2)
+        }
+      }
+      let b = @string.parse_int(spec[idx + 1:]) catch {
+        _ => {
+          println("unit_tests: invalid --shard spec: \{spec}")
+          @env.exit(2)
+        }
+      }
+      (a, b)
+    }
+  }
+}
+
+///|
+async fn append_step_summary(text : String) -> Unit {
+  match @env.get_env_vars().get("GITHUB_STEP_SUMMARY") {
+    Some(path) if !path.is_empty() =>
+      @fs.write_file(
+        path,
+        text,
+        append=true,
+        create_mode=@fs.CreateMode::OpenOrCreate,
+      )
+    _ => ()
+  }
+}
+
+///|
+async fn run_tests(root : String, args : CliArgs) -> Unit {
+  let host = detect_host()
+  let out_dir = join_path(root, "_build/ci/unit")
+  @fs.mkdir(out_dir, recursive=true, allow_exist=true)
+  let log = join_path(out_dir, "test.log")
+  @fs.write_file(log, "", create_mode=@fs.CreateMode::CreateOrTruncate)
+  let moon_args : Array[String] = ["--target", "native"]
+  match args.jobs {
+    Some(j) => {
+      moon_args.push("-j")
+      moon_args.push(j.to_string())
+    }
+    None => ()
+  }
+  let mut selected : Array[String]? = None
+  let mut label = "all packages"
+  match args.shard {
+    Some(spec) => {
+      let (index, count) = parse_shard_spec(spec)
+      let (sel, cost, total) = compute_shard(root, index, count)
+      selected = Some(sel)
+      label = "shard \{index}/\{count}"
+      println(
+        "\{label}: \{sel.length()} packages, estimated \{round_to_int(cost)} of \{round_to_int(total)} cost units",
+      )
+      println(sel.join(" "))
+      for name in sel {
+        moon_args.push("-p")
+        moon_args.push("\{MODULE}/\{name}")
+      }
+    }
+    None => ()
+  }
+
+  let build_args = moon_args.copy()
+  build_args.push("--build-only")
+  let (build_code, build_seconds) = run_moon_test(root, build_args, log)
+  println("build: exit \{build_code} after \{round_to_int(build_seconds)} s")
+  let (code, run_seconds) = run_moon_test(root, moon_args, log)
+  println("run: exit \{code} after \{round_to_int(run_seconds)} s")
+
+  let log_text = @utf8.decode_lossy(@fs.read_file(log).binary())
+  let log_lines : Array[String] = []
+  for raw in log_text.split("\n") {
+    log_lines.push(strip_trailing_cr(raw.to_owned()))
+  }
+  let failed_tests : Array[String] = []
+  let failures : Array[String] = []
+  let mut totals : (Int32, Int32, Int32)? = None
+  let mut show = 0
+  for line in log_lines {
+    match parse_fail_line(line) {
+      Some((file_path, test_name)) => {
+        failed_tests.push("\{file_path} (\"\{test_name}\")")
+        failures.push(truncate_chars(line, 2000))
+        show = 12
+        continue
+      }
+      None => ()
+    }
+    match parse_totals_line(line) {
+      Some(t) => {
+        totals = Some(t)
+        show = 0
+      }
+      None =>
+        if show > 0 {
+          failures.push("    " + truncate_chars(line, 400))
+          show -= 1
+        }
+    }
+  }
+  let failures_content = if failures.is_empty() {
+    ""
+  } else {
+    failures.join("\n") + "\n"
+  }
+  @fs.write_file(
+    join_path(out_dir, "failures.txt"),
+    failures_content,
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+
+  let mut known = load_known_failures(root, host)
+  match selected {
+    Some(sel) => {
+      let dirs : Map[String, Unit] = Map([])
+      for d in sel {
+        dirs[d] = ()
+      }
+      let filtered : Map[String, Unit] = Map([])
+      for k in known.keys() {
+        let first = match k.find(" ") {
+          Some(i) => k[:i].to_owned()
+          None => k
+        }
+        if dirs.contains(dirname(first)) {
+          filtered[k] = ()
+        }
+      }
+      known = filtered
+    }
+    None => ()
+  }
+  let failed_set : Map[String, Unit] = Map([])
+  let unexpected : Array[String] = []
+  for t in failed_tests {
+    failed_set[t] = ()
+    if !known.contains(t) {
+      unexpected.push(t)
+    }
+  }
+  let fixed : Array[String] = []
+  for k in known.keys() {
+    if !failed_set.contains(k) {
+      fixed.push(k)
+    }
+  }
+  fixed.sort_by(lex_compare)
+
+  let problems : Array[String] = []
+  match totals {
+    None =>
+      problems.push("moon test did not report its totals (a build error?)")
+    Some((tot, _, failed)) => {
+      if failed != failed_tests.length() {
+        problems.push(
+          "\{failed} tests failed, but \{failed_tests.length()} failures were recognized in the output",
+        )
+      }
+      if tot == 0 {
+        problems.push("no test ran")
+      }
+    }
+  }
+  if code != 0 && failed_tests.is_empty() {
+    problems.push("moon test exited with \{code}")
+  }
+  if code == 0 && !failed_tests.is_empty() {
+    problems.push("moon test exited with 0 although tests failed")
+  }
+  if !unexpected.is_empty() {
+    problems.push("\{unexpected.length()} failing tests")
+  }
+  if !fixed.is_empty() {
+    let preview : Array[String] = []
+    let limit = if fixed.length() < 5 { fixed.length() } else { 5 }
+    for i in 0..<limit {
+      preview.push(fixed[i])
+    }
+    let joined = preview.join("; ")
+    problems.push(
+      "\{fixed.length()} known failures pass now: remove them from scripts/ci/known_failures/unit.\{host}.txt (\{joined})",
+    )
+  }
+
+  let (total_n, passed_n, failed_n) = match totals {
+    Some(t) => t
+    None => (0, 0, 0)
+  }
+  let known_count = failed_tests.length() - unexpected.length()
+  let ok = problems.is_empty()
+  let result_obj : Map[String, Json] = Map([])
+  result_obj["host"] = Json::string(host)
+  result_obj["shard"] = Json::string(args.shard.unwrap_or("1/1"))
+  result_obj["total"] = Json::number(total_n.to_double())
+  result_obj["passed"] = Json::number(passed_n.to_double())
+  result_obj["failed"] = Json::number(failed_n.to_double())
+  result_obj["known_failures"] = Json::number(known_count.to_double())
+  result_obj["build_seconds"] = Json::number(
+    round_to_int(build_seconds).to_double(),
+  )
+  result_obj["run_seconds"] = Json::number(
+    round_to_int(run_seconds).to_double(),
+  )
+  result_obj["ok"] = Json::boolean(ok)
+  @fs.write_file(
+    join_path(out_dir, "totals.json"),
+    Json::object(result_obj).stringify(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+
+  let mut totals_text = match totals {
+    Some(_) => "\{total_n} tests, \{passed_n} passed, \{failed_n} failed"
+    None => "no totals"
+  }
+  if known_count > 0 {
+    totals_text = "\{totals_text} (\{known_count} known for \{host})"
+  }
+  let timing = "build \{round_to_int(build_seconds)} s, run \{round_to_int(run_seconds)} s"
+  println("\{label} on \{host}: \{totals_text}; \{timing}")
+
+  let md : Array[String] = ["### Unit tests, \{label} on \{host}", ""]
+  if !problems.is_empty() {
+    md.push("**FAILED**: \{totals_text}; \{timing}")
+    md.push("")
+    for p in problems {
+      md.push("- \{p}")
+    }
+    let shown : Array[String] = []
+    for f in failures {
+      if !f.has_prefix("    ") {
+        shown.push(f)
+      }
+    }
+    let detail : Array[String] = []
+    if !unexpected.is_empty() {
+      let lim = if failures.length() < 80 { failures.length() } else { 80 }
+      for i in 0..<lim {
+        detail.push(failures[i])
+      }
+    }
+    if failed_tests.is_empty() {
+      let start = if log_lines.length() > 40 {
+        log_lines.length() - 40
+      } else {
+        0
+      }
+      for i in start..<log_lines.length() {
+        detail.push(truncate_chars(log_lines[i], 300))
+      }
+    }
+    if !detail.is_empty() {
+      md.push("")
+      md.push("```")
+      for d in detail {
+        md.push(d)
+      }
+      md.push("```")
+    }
+    for p in problems {
+      println("::error title=unit tests (\{label})::\{p}")
+    }
+    if !detail.is_empty() {
+      let lim = if detail.length() < 80 { detail.length() } else { 80 }
+      for i in 0..<lim {
+        println(truncate_chars(detail[i], 600))
+      }
+    } else {
+      let lim = if shown.length() < 40 { shown.length() } else { 40 }
+      for i in 0..<lim {
+        println(truncate_chars(shown[i], 600))
+      }
+    }
+  } else {
+    md.push("ok: \{totals_text}; \{timing}")
+  }
+  md.push("")
+  append_step_summary(md.join("\n"))
+  if !ok {
+    @env.exit(1)
+  }
+}
+
+///|
+async fn find_totals_files(dir : String, out : Array[String]) -> Unit {
+  if !@fs.exists(dir) {
+    return
+  }
+  let entries = @fs.readdir(dir, include_hidden=false, sort=true)
+  entries.sort_by(lex_compare)
+  for name in entries {
+    let full = join_path(dir, name)
+    let k = @fs.kind(full, follow_symlink=true) catch {
+      _ => @fs.FileKind::Unknown
+    }
+    match k {
+      @fs.FileKind::Directory => find_totals_files(full, out)
+      _ => if name == "totals.json" { out.push(full) }
+    }
+  }
+}
+
+///|
+struct TotalsRow {
+  host : String
+  shard : String
+  total : Int32
+  passed : Int32
+  failed : Int32
+  known_failures : Int32
+  ok : Bool
+}
+
+///|
+fn json_str(obj : Map[String, Json], key : String) -> String {
+  match obj.get(key) {
+    Some(String(s)) => s
+    _ => ""
+  }
+}
+
+///|
+fn json_int(obj : Map[String, Json], key : String) -> Int32 {
+  match obj.get(key) {
+    Some(Number(n, ..)) => n.to_int()
+    _ => 0
+  }
+}
+
+///|
+fn json_bool(obj : Map[String, Json], key : String) -> Bool {
+  match obj.get(key) {
+    Some(True) => true
+    _ => false
+  }
+}
+
+///|
+async fn sum_totals(args : CliArgs) -> Unit {
+  let sum_dir = args.sum_dir.unwrap_or(".")
+  let paths : Array[String] = []
+  find_totals_files(sum_dir, paths)
+  paths.sort_by(lex_compare)
+  let hosts : Map[String, Array[TotalsRow]] = Map([])
+  for path in paths {
+    let parsed = @json.parse(@fs.read_file(path).text())
+    match parsed {
+      Object(obj) => {
+        let row : TotalsRow = {
+          host: json_str(obj, "host"),
+          shard: json_str(obj, "shard"),
+          total: json_int(obj, "total"),
+          passed: json_int(obj, "passed"),
+          failed: json_int(obj, "failed"),
+          known_failures: json_int(obj, "known_failures"),
+          ok: json_bool(obj, "ok"),
+        }
+        match hosts.get(row.host) {
+          Some(arr) => arr.push(row)
+          None => hosts[row.host] = [row]
+        }
+      }
+      _ => ()
+    }
+  }
+
+  let md : Array[String] = [
+    "### Unit tests", "", "| Platform | Shards | Tests | Passed | Failed | Known failures | Result |",
+    "|---|---:|---:|---:|---:|---:|---|",
+  ]
+  let bad : Array[String] = []
+  if hosts.is_empty() {
+    bad.push("no totals found")
+  }
+  let expected_shards : Array[String] = []
+  for i in 1..<=args.shards {
+    expected_shards.push("\{i}/\{args.shards}")
+  }
+  let host_names = hosts.keys().collect()
+  host_names.sort_by(lex_compare)
+  for host in host_names {
+    let rs = hosts.get(host).unwrap()
+    let shards : Array[String] = []
+    let mut tests = 0
+    let mut passed = 0
+    let mut failed = 0
+    let mut known_f = 0
+    let mut all_ok = true
+    for r in rs {
+      shards.push(r.shard)
+      tests += r.total
+      passed += r.passed
+      failed += r.failed
+      known_f += r.known_failures
+      if !r.ok {
+        all_ok = false
+      }
+    }
+    shards.sort_by(lex_compare)
+    let problems : Array[String] = []
+    if shards != expected_shards {
+      problems.push("shards \{shards.join(", ")} of \{args.shards}")
+    }
+    if tests < args.min_tests {
+      problems.push("\{tests} tests ran, expected at least \{args.min_tests}")
+    }
+    if !all_ok {
+      problems.push("a shard failed")
+    }
+    let result_cell = if problems.is_empty() {
+      "ok"
+    } else {
+      "**FAILED**: " + problems.join("; ")
+    }
+    md.push(
+      "| \{host} | \{rs.length()}/\{args.shards} | \{tests} | \{passed} | \{failed} | \{known_f} | \{result_cell} |",
+    )
+    let suffix = if problems.is_empty() {
+      ""
+    } else {
+      ": " + problems.join("; ")
+    }
+    println("\{host}: \{tests} tests in \{rs.length()} shards\{suffix}")
+    for p in problems {
+      bad.push("\{host}: \{p}")
+    }
+  }
+  md.push("")
+  append_step_summary(md.join("\n"))
+  for b in bad {
+    println("::error title=unit tests::\{b}")
+  }
+  if !bad.is_empty() {
+    @env.exit(1)
+  }
+}
+
+///|
+async fn main {
+  let args = parse_args()
+  let root = find_root()
+  if args.sum_dir is Some(_) {
+    sum_totals(args)
+  } else if args.list {
+    let (index, count) = parse_shard_spec(args.shard.unwrap_or("1/1"))
+    let indices : Array[Int32] = []
+    if args.shard is Some(_) {
+      indices.push(index)
+    } else {
+      for i in 1..<=count {
+        indices.push(i)
+      }
+    }
+    for i in indices {
+      let (names, cost, _) = compute_shard(root, i, count)
+      let joined = names.join(" ")
+      println(
+        "shard \{i}/\{count}: \{round_to_int(cost)} cost units, \{names.length()} packages: \{joined}",
+      )
+    }
+  } else {
+    run_tests(root, args)
+  }
+}

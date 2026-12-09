@@ -12,7 +12,7 @@ cd "$(dirname "$0")/../.."
   git ls-files -z -- oracle tests/wasm \
     tests/packages/manifest.tsv tests/packages/docs scripts/packages.sh \
     scripts/goldens.sh scripts/upstream.sh scripts/wasm_spec_extract.sh \
-    scripts/shape_hb_tests.py scripts/ci/goldens.sh scripts/ci/goldens_key.sh \
+    scripts/shape_hb_tests.mbtx scripts/ci/goldens.sh scripts/ci/goldens_key.sh \
     scripts/ci/goldens_verify.sh \
     | LC_ALL=C sort -z | xargs -0 shasum -a 256
 } | shasum -a 256 | cut -c1-20

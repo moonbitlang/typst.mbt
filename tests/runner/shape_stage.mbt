@@ -7,7 +7,7 @@
 // advances and offsets exactly.
 //
 // `shape-hb` runs rustybuzz's own test suite (HarfBuzz's shaping tests,
-// extracted by `scripts/shape_hb_tests.py`; fonts from .repos/rustybuzz).
+// extracted by `scripts/shape_hb_tests.mbtx`; fonts from .repos/rustybuzz).
 
 ///|
 let rustybuzz_dir = ".repos/rustybuzz"

@@ -1,4 +1,4 @@
-# The differential stages run by scripts/ci/stages.py, in this order.
+# The differential stages run by scripts/ci/stages.mbtx, in this order.
 #
 # stage <TAB> summary label <TAB> cases <TAB> skipped <TAB> byte-identical
 #

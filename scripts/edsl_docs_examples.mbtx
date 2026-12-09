@@ -1,0 +1,351 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+}
+---
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+fn is_ws(cu : Int32) -> Bool {
+  cu == 32 || cu == 9 || cu == 10 || cu == 13 || cu == 11 || cu == 12
+}
+
+///|
+fn lstrip_ws(s : String) -> String {
+  let mut i = 0
+  while i < s.length() && is_ws(s.code_unit_at(i).to_int()) {
+    i += 1
+  }
+  s[i:].to_owned()
+}
+
+///|
+fn trim_ws(s : String) -> String {
+  let mut start = 0
+  while start < s.length() && is_ws(s.code_unit_at(start).to_int()) {
+    start += 1
+  }
+  let mut end = s.length()
+  while end > start && is_ws(s.code_unit_at(end - 1).to_int()) {
+    end -= 1
+  }
+  s[start:end].to_owned()
+}
+
+///|
+fn leading_spaces(s : String) -> Int32 {
+  let mut i = 0
+  while i < s.length() && s.code_unit_at(i).to_int() == 32 {
+    i += 1
+  }
+  i
+}
+
+///|
+/// Match `^(\s*)(`{3,})(example|preview)\s*$`, returning the backtick fence string.
+fn match_fence_open(line : String) -> String? {
+  let mut i = 0
+  let n = line.length()
+  while i < n && is_ws(line.code_unit_at(i).to_int()) {
+    i += 1
+  }
+  let tick_start = i
+  while i < n && line.code_unit_at(i).to_int() == 96 {
+    i += 1
+  }
+  let tick_len = i - tick_start
+  if tick_len < 3 {
+    return None
+  }
+  let rest = line[i:]
+  let after = if rest.has_prefix("example") {
+    rest[7:]
+  } else if rest.has_prefix("preview") {
+    rest[7:]
+  } else {
+    return None
+  }
+  for j in 0..<after.length() {
+    if !is_ws(after.code_unit_at(j).to_int()) {
+      return None
+    }
+  }
+  Some(line[tick_start:tick_start + tick_len].to_owned())
+}
+
+///|
+fn extract_blocks(lines : Array[String]) -> Array[(Int32, Array[String])] {
+  let out : Array[(Int32, Array[String])] = []
+  let mut i = 0
+  let n = lines.length()
+  while i < n {
+    let fence = match match_fence_open(lines[i]) {
+      Some(f) => f
+      None => {
+        i += 1
+        continue
+      }
+    }
+    let body : Array[String] = []
+    let mut j = i + 1
+    while j < n && trim_ws(lines[j]) != fence {
+      body.push(lines[j])
+      j += 1
+    }
+    let closing = if j < n { lines[j] } else { "" }
+    let mut min_indent = -1
+    for l in body {
+      if !trim_ws(l).is_empty() {
+        let ind = leading_spaces(l)
+        if min_indent < 0 || ind < min_indent {
+          min_indent = ind
+        }
+      }
+    }
+    if !trim_ws(closing).is_empty() {
+      let ind = leading_spaces(closing)
+      if min_indent < 0 || ind < min_indent {
+        min_indent = ind
+      }
+    }
+    let indent = if min_indent < 0 { 0 } else { min_indent }
+    let dedented : Array[String] = []
+    for l in body {
+      if indent >= l.length() {
+        dedented.push("")
+      } else {
+        dedented.push(l[indent:].to_owned())
+      }
+    }
+    out.push((i + 1, dedented))
+    i = j + 1
+  }
+  out
+}
+
+///|
+fn build_source(body : Array[String]) -> String? {
+  let out : Array[String] = []
+  for raw in body {
+    if raw.has_prefix("<<< ") {
+      continue
+    }
+    let line = if raw.has_prefix(">>>") { raw[3:].to_owned() } else { raw }
+    if line.has_prefix("---") {
+      return None
+    }
+    out.push(line)
+  }
+  Some(
+    "#set page(width: 240pt, height: auto, margin: 15pt)\n" +
+    out.join("\n") +
+    "\n",
+  )
+}
+
+///|
+fn make_stem(s : String) -> String {
+  let buf = StringBuilder()
+  let mut in_sep = false
+  for ch in s {
+    let is_alnum = (ch >= 'A' && ch <= 'Z') ||
+      (ch >= 'a' && ch <= 'z') ||
+      (ch >= '0' && ch <= '9')
+    if is_alnum {
+      in_sep = false
+      buf.write_char(ch)
+    } else if !in_sep {
+      in_sep = true
+      buf.write_char('-')
+    }
+  }
+  let raw = buf.to_string()
+  let mut start = 0
+  while start < raw.length() && raw.code_unit_at(start).to_int() == 45 {
+    start += 1
+  }
+  let mut end = raw.length()
+  while end > start && raw.code_unit_at(end - 1).to_int() == 45 {
+    end -= 1
+  }
+  raw[start:end].to_owned()
+}
+
+///|
+async fn walk_sorted_files(
+  root : String,
+  rel : String,
+  ext : String,
+  out : Array[String],
+) -> Unit {
+  let dir = if rel.is_empty() { root } else { join_path(root, rel) }
+  if !@fs.exists(dir) {
+    return
+  }
+  let entries = @fs.readdir(dir, include_hidden=true, sort=true)
+  let dirs : Array[String] = []
+  let files : Array[String] = []
+  for name in entries {
+    let full = join_path(dir, name)
+    let k = @fs.kind(full, follow_symlink=true) catch {
+      _ => @fs.FileKind::Unknown
+    }
+    match k {
+      @fs.FileKind::Directory => dirs.push(name)
+      _ => files.push(name)
+    }
+  }
+  dirs.sort_by(lex_compare)
+  files.sort_by(lex_compare)
+  for name in files {
+    if name.has_suffix(ext) {
+      let child_rel = if rel.is_empty() { name } else { "\{rel}/\{name}" }
+      out.push(child_rel)
+    }
+  }
+  for sub in dirs {
+    let child_rel = if rel.is_empty() { sub } else { "\{rel}/\{sub}" }
+    walk_sorted_files(root, child_rel, ext, out)
+  }
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let docs = join_path(root, ".repos/typst/docs")
+  let crates = join_path(root, ".repos/typst/crates")
+  let out_root = join_path(root, "tests/edsl_gen/docs")
+  if @fs.exists(out_root) {
+    @fs.rmdir(out_root, recursive=true, allow_missing=true)
+  }
+  let mut total = 0
+  let specs : Array[(String, String, String)] = [
+    ("typ", docs, ".typ"),
+    ("rs", crates, ".rs"),
+  ]
+  for spec in specs {
+    let (kind, src_root, ext) = spec
+    let rel_files : Array[String] = []
+    walk_sorted_files(src_root, "", ext, rel_files)
+    for rel in rel_files {
+      let path = join_path(src_root, rel)
+      let content = @utf8.decode_lossy(@fs.read_file(path).binary())
+      let mut lines : Array[String] = []
+      for raw in content.split("\n") {
+        lines.push(raw.to_owned())
+      }
+      if kind == "rs" {
+        let doc : Array[String] = []
+        for l in lines {
+          let s = lstrip_ws(l)
+          if s.has_prefix("///") {
+            let after = s[3:]
+            if after.has_prefix(" ") {
+              doc.push(after[1:].to_owned())
+            } else {
+              doc.push(after.to_owned())
+            }
+          } else {
+            doc.push("\u0000")
+          }
+        }
+        lines = doc
+      }
+      let cases : Array[(Int32, String)] = []
+      for blk in extract_blocks(lines) {
+        let (line_no, body) = blk
+        let mut has_nul = false
+        for l in body {
+          if l.find("\u0000") is Some(_) {
+            has_nul = true
+            break
+          }
+        }
+        if has_nul {
+          continue
+        }
+        match build_source(body) {
+          Some(text) => cases.push((line_no, text))
+          None => ()
+        }
+      }
+      if cases.is_empty() {
+        continue
+      }
+      let stem = make_stem(rel[:rel.length() - ext.length()].to_owned())
+      let out_path = join_path(out_root, "\{kind}/\{stem}.typ")
+      @fs.mkdir(dirname(out_path), recursive=true, allow_exist=true)
+      let buf = StringBuilder()
+      buf.write_string(
+        "// Examples of \{rel} (generated by scripts/edsl_docs_examples.mbtx).\n\n",
+      )
+      for c in cases {
+        let (line_no, text) = c
+        buf.write_string("--- \{stem}-l\{line_no} paged ---\n\{text}\n")
+      }
+      @fs.write_file(
+        out_path,
+        buf.to_string(),
+        create_mode=@fs.CreateMode::CreateOrTruncate,
+      )
+      total += cases.length()
+    }
+  }
+  println("\{total} examples in \{out_root}")
+}
