@@ -5,6 +5,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -67,6 +68,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_hayro_tables: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 

@@ -353,7 +353,7 @@ features) like upstream's memoized `create_shape_plan`.
 **Tables** are generated, never transcribed: `oracle/src/bin/
 gen_shape_unicode.rs` writes `unicode/shaping_tables_gen.mbt`
 (General_Category, Script as rustybuzz maps it, ccc, bidi mirroring, from
-the exact crates rustybuzz uses); `scripts/gen_shape_tables.py` converts
+the exact crates rustybuzz uses); `scripts/gen_shape_tables.mbtx` converts
 rustybuzz's own generated data/code (normalization, emoji, Arabic joining,
 Indic/USE categories, Ragel machines, tag table, AAT feature mappings) into
 `shape/*_gen.mbt`.
@@ -706,7 +706,7 @@ pixmaps with `hayro::render` (Typst settings, scales 1 and 0.37, plus 1.7
 for the synthetic PDFs): all
 pages (up to 4 per file) of the hayro corpus (`custom`, `load`, `other`),
 the dev-assets PDF images and 5 synthetic PDFs
-(`scripts/gen_hayro_render_pdfs.py`: blend modes in and outside groups,
+(`scripts/gen_hayro_render_pdfs.mbtx`: blend modes in and outside groups,
 luminosity/alpha soft masks with transfer functions and backdrops, images
 up/down-scaled and skewed with same- and other-size soft masks, stencils,
 all gradient extend combinations for axial/concentric/focal/strip radial

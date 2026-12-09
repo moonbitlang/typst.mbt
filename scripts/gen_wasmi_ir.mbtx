@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -59,6 +60,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_wasmi_ir: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -533,10 +538,6 @@ async fn main {
   }
 
   let path = join_path(root, "wasmi/ir/op_gen.mbt")
-  @fs.write_file(
-    path,
-    out.join("\n"),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(path, out.join("\n"), create_mode=CreateOrTruncate)
   println("wrote \{path}: \{ops.length()} ops")
 }

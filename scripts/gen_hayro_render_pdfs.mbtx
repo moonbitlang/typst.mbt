@@ -2,6 +2,7 @@
 import {
   "moonbitlang/async@0.22.11",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/core/compress/zlib",
   "moonbitlang/core/env",
 }
@@ -36,6 +37,10 @@ async fn find_root() -> String {
     }
     dir = dir[:slash].to_owned()
   }
+  @stdio.stderr.write(
+    "gen_hayro_render_pdfs: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -162,7 +167,7 @@ async fn Pdf::write(
       "trailer\n<< /Size \{self.objects.length() + 1} /Root \{catalog} >>\nstartxref\n\{xref}\n%%EOF\n",
     )[:],
   )
-  @fs.write_file(path, out.to_bytes())
+  @fs.write_file(path, out.to_bytes(), create_mode=CreateOrTruncate)
 }
 
 ///|
@@ -462,13 +467,13 @@ async fn gradients(out_dir : String) -> Unit {
       "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [40 40 5 40 40 35] /Function \{f3} /Extend \{ext} >>",
     )
     let f = pdf.add(
-      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [30 35 0 45 40 35] /Function \{f3} /Extend \{ext} >>",
+      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [30 35 0 45 40 35] /Function \{f2} /Extend \{ext} >>",
     )
     let s = pdf.add(
       "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [20 40 12 60 40 12] /Function \{f3} /Extend \{ext} >>",
     )
     let r = pdf.add(
-      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [40 40 30 50 45 5] /Function \{f3} /Extend \{ext} >>",
+      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [40 40 30 50 45 5] /Function \{f2} /Extend \{ext} >>",
     )
     shadings.push(("A\{i}", a))
     shadings.push(("C\{i}", c))
@@ -545,7 +550,7 @@ async fn strokes(out_dir : String) -> Unit {
 async fn main {
   let root = find_root()
   let out_dir = root + "/hayro/render/testdata/pdfs"
-  @fs.mkdir(out_dir, permission=0o755, recursive=true)
+  @fs.mkdir(out_dir, permission=0o755, recursive=true, allow_exist=true)
   blend_modes(out_dir)
   masks_and_groups(out_dir)
   images(out_dir)

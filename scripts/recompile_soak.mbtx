@@ -2,6 +2,7 @@
 import {
   "moonbitlang/async@0.22.11",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/async@0.22.11/process",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
@@ -38,6 +39,10 @@ async fn find_root() -> String {
     }
     dir = dir[:slash].to_owned()
   }
+  @stdio.stderr.write(
+    "recompile_soak: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -346,7 +351,11 @@ async fn run_task(cfg : Config, document : String, seed : Int32) -> TaskResult {
       }
     }
   } else {
-    @fs.write_file(cfg.out_dir + "/" + tag + ".log", out)
+    @fs.write_file(
+      cfg.out_dir + "/" + tag + ".log",
+      out,
+      create_mode=CreateOrTruncate,
+    )
   }
   { kind, messages, stats: [stats[0], stats[1], stats[2], cold_count], }
 }
@@ -355,6 +364,32 @@ async fn run_task(cfg : Config, document : String, seed : Int32) -> TaskResult {
 fn fmt1(x : Double) -> String {
   let tenths = (x * 10.0 + 0.5).to_int()
   "\{tenths / 10}.\{tenths % 10}"
+}
+
+///|
+async fn die_soak(msg : String, code~ : Int32 = 1) -> Unit {
+  @stdio.stderr.write("recompile_soak: \{msg}\n")
+  @env.exit(code)
+}
+
+///|
+async fn parse_int_arg(flag : String, s : String) -> Int32 {
+  @string.parse_int(s) catch {
+    _ => {
+      die_soak("invalid integer for \{flag}: \{s}", code=2)
+      0
+    }
+  }
+}
+
+///|
+async fn parse_double_arg(flag : String, s : String) -> Double {
+  @string.parse_double(s) catch {
+    _ => {
+      die_soak("invalid number for \{flag}: \{s}", code=2)
+      0.0
+    }
+  }
 }
 
 ///|
@@ -374,41 +409,54 @@ async fn main {
   let mut runner = root + "/_build/native/release/build/tests/runner/runner.exe"
   let mut i = 1
   while i < args.length() {
-    let a = args[i]
-    if a == "--minutes" && i + 1 < args.length() {
-      i += 1
-      minutes = @string.parse_double(args[i]) catch { _ => 60.0 }
-    } else if a == "--jobs" && i + 1 < args.length() {
-      i += 1
-      jobs = @string.parse_int(args[i]) catch { _ => 4 }
-    } else if a == "--seed" && i + 1 < args.length() {
-      i += 1
-      seed_start = @string.parse_int(args[i]) catch { _ => 1000 }
-    } else if a == "--sequences" && i + 1 < args.length() {
-      i += 1
-      sequences = @string.parse_int(args[i]) catch { _ => 4 }
-    } else if a == "--steps" && i + 1 < args.length() {
-      i += 1
-      steps = @string.parse_int(args[i]) catch { _ => 12 }
-    } else if a == "--cold" && i + 1 < args.length() {
-      i += 1
-      cold = @string.parse_int(args[i]) catch { _ => 3 }
-    } else if a == "--timeout" && i + 1 < args.length() {
-      i += 1
-      timeout = @string.parse_double(args[i]) catch { _ => 30.0 }
+    let raw = args[i]
+    let (a, eq_val) : (String, String?) = match raw.find("=") {
+      Some(idx) if raw.has_prefix("--") =>
+        (raw[:idx].to_owned(), Some(raw[idx + 1:].to_owned()))
+      _ => (raw, None)
+    }
+    async fn take_val() -> String {
+      match eq_val {
+        Some(v) => v
+        None => {
+          if i + 1 >= args.length() {
+            die_soak("\{a} requires a value", code=2)
+          }
+          i += 1
+          args[i]
+        }
+      }
+    }
+
+    if a == "-h" || a == "--help" {
+      println(
+        "Usage: moonx scripts/recompile_soak.mbtx [--minutes N] [--jobs N] [--seed N] [--sequences N] [--steps N] [--cold N] [--timeout N] [--all] [--only NAME]... [--match SUBSTR] [--runner PATH]",
+      )
+      @env.exit(0)
+    } else if a == "--minutes" {
+      minutes = parse_double_arg(a, take_val())
+    } else if a == "--jobs" {
+      jobs = parse_int_arg(a, take_val())
+    } else if a == "--seed" {
+      seed_start = parse_int_arg(a, take_val())
+    } else if a == "--sequences" {
+      sequences = parse_int_arg(a, take_val())
+    } else if a == "--steps" {
+      steps = parse_int_arg(a, take_val())
+    } else if a == "--cold" {
+      cold = parse_int_arg(a, take_val())
+    } else if a == "--timeout" {
+      timeout = parse_double_arg(a, take_val())
     } else if a == "--all" {
       all = true
-    } else if a == "--only" && i + 1 < args.length() {
-      i += 1
-      only.push(args[i])
-    } else if a == "--match" && i + 1 < args.length() {
-      i += 1
-      match_text = args[i]
-    } else if a == "--runner" && i + 1 < args.length() {
-      i += 1
-      runner = args[i]
+    } else if a == "--only" {
+      only.push(take_val())
+    } else if a == "--match" {
+      match_text = take_val()
+    } else if a == "--runner" {
+      runner = take_val()
     } else {
-      abort("unknown argument: " + a)
+      die_soak("unknown argument: " + raw, code=2)
     }
     i += 1
   }
@@ -420,7 +468,7 @@ async fn main {
     runner = cwd + "/" + runner
   }
   if !@fs.exists(runner) {
-    abort(
+    die_soak(
       "\{runner} is missing: moon build --target native --release tests/runner",
     )
   }
@@ -428,13 +476,9 @@ async fn main {
   if all {
     name_args.push("--all")
   }
-  let (ncode, nout) = @process.collect_output_merged(
-    runner,
-    name_args,
-    cwd=root[:],
-  )
+  let (ncode, nout) = @process.collect_stdout(runner, name_args, cwd=root[:])
   if ncode != 0 {
-    abort("runner --names failed with exit code \{ncode}")
+    die_soak("runner --names failed with exit code \{ncode}")
   }
   let documents : Array[String] = []
   for line_v in nout.text().split("\n") {
@@ -451,10 +495,10 @@ async fn main {
     documents.push(n)
   }
   if documents.is_empty() {
-    abort("no documents")
+    die_soak("no documents")
   }
   let out_dir = root + "/_build/recompile/soak"
-  @fs.mkdir(out_dir, permission=0o755, recursive=true)
+  @fs.mkdir(out_dir, permission=0o755, recursive=true, allow_exist=true)
   let cfg : Config = {
     sequences,
     steps,
@@ -516,6 +560,6 @@ async fn main {
     "soak: \{failures.length()} failures, \{aborts.length()} aborts that a new process repeats",
   )
   if !failures.is_empty() {
-    abort("soak failed with \{failures.length()} failures")
+    @env.exit(1)
   }
 }
