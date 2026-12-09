@@ -2,7 +2,7 @@
 // generated).
 //
 // `Derived<S, D>` fields store only their source value `S` (see
-// `scripts/typemap.py`); the derived data (`Bibliography`, `CslStyle`) is
+// `scripts/typemap.json`); the derived data (`Bibliography`, `CslStyle`) is
 // recomputed from the source when needed. This is cheap because the decoded
 // data is cached by the loaded bytes (upstream memoizes `Bibliography::decode`
 // and `CslStyle::from_data` with comemo).

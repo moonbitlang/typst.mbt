@@ -4,7 +4,7 @@
 // `theme` fields.
 //
 // `Derived<S, D>` fields store only their source value `S` (see
-// `scripts/typemap.py`); the derived syntaxes and theme are in the companion
+// `scripts/typemap.json`); the derived syntaxes and theme are in the companion
 // fields `syntaxes-derived` and `theme-derived`, each with the source it
 // was loaded from (`raw_derived_pair`), where the parsers of the fields put
 // them, in the element or in the styles like the fields themselves.

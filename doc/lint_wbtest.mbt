@@ -1,6 +1,6 @@
 // The block list of lint L1 (`is_block_call` in `lint.mbt`) against the
 // engine, for every constructor of the generator's element table
-// (`generated_elements`, from `scripts/docgen.py`): a constructor is on
+// (`generated_elements`, from `scripts/docgen.mbtx`): a constructor is on
 // the list if and only if the engine does not typeset it inside a
 // paragraph. A new element fails this test until it is classified here.
 

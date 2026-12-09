@@ -1,6 +1,6 @@
 // Parts of `typst-library/src/math/equation.rs` (the element itself is
 // generated): the `Synthesize`, `ShowSet` and `LocalName` impls (wired into
-// the element's hooks by `scripts/elemgen.py`).
+// the element's hooks by `scripts/elemgen.mbtx`).
 
 ///|
 /// Upstream `Synthesize for Packed<EquationElem>`.

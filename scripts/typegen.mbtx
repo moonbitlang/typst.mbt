@@ -1,0 +1,218 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+---
+
+///|
+/// Generate the native type descriptors from gen/manifest.json.
+///
+/// Upstream's `#[ty]` macro (typst-macros/src/ty.rs) builds a `NativeTypeData`
+/// per type: the short name, the long name (the lowercased title), the title
+/// and the docs. This generates the same data plus a `Type::<name>()` accessor
+/// per type and `Type::all_native()` (`library/types_gen.mbt`).
+///
+/// Run `moon fmt` afterwards.
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("typegen: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("typegen: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let n = if a.length() < b.length() { a.length() } else { b.length() }
+  for i in 0..<n {
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  a.length() - b.length()
+}
+
+///|
+fn accessor_name(name : String) -> String {
+  match name {
+    "dictionary" => "dict"
+    "arguments" => "args"
+    "function" => "func"
+    "type" => "type_"
+    "module" => "module_"
+    _ => name.replace_all(old="-", new="_")
+  }
+}
+
+///|
+fn mbt_str(s : String) -> String {
+  let j = Json::string(s).stringify()
+  j.replace_all(old="\\{", new="\\\\{")
+}
+
+///|
+fn ascii_lower(s : String) -> String {
+  let buf = StringBuilder()
+  for i in 0..<s.length() {
+    let c = s[i].to_int()
+    if c >= 'A'.to_int() && c <= 'Z'.to_int() {
+      buf.write_char((c + 32).unsafe_to_char())
+    } else {
+      buf.write_char(c.unsafe_to_char())
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn mbt_since(since : String?) -> String? {
+  match since {
+    None => None
+    Some("forever") => Some("since=Forever")
+    Some("unreleased") => Some("since=Unreleased")
+    Some(ver) => {
+      let parts = ver.split(".").map(fn(s) { s.to_owned() }).collect()
+      let major = @string.parse_int(parts[0]) catch { _ => 0 }
+      let minor = @string.parse_int(parts[1]) catch { _ => 0 }
+      let patch = @string.parse_int(parts[2]) catch { _ => 0 }
+      Some("since=Version(\{major}, \{minor}, \{patch})")
+    }
+  }
+}
+
+///|
+fn j_str(obj : Map[String, Json], key : String) -> String {
+  match obj.get(key) {
+    Some(String(s)) => s
+    _ => ""
+  }
+}
+
+///|
+fn j_opt_str(obj : Map[String, Json], key : String) -> String? {
+  match obj.get(key) {
+    Some(String(s)) => Some(s)
+    _ => None
+  }
+}
+
+///|
+fn j_str_array(obj : Map[String, Json], key : String) -> Array[String] {
+  let out : Array[String] = []
+  match obj.get(key) {
+    Some(Array(xs)) =>
+      for x in xs {
+        match x {
+          String(s) => out.push(s)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let text = @fs.read_file(root + "/gen/manifest.json").text()
+  let parsed = @json.parse(text) catch {
+    e => {
+      die("typegen: failed to parse manifest.json: \{e}")
+      Json::null()
+    }
+  }
+  let types : Array[Map[String, Json]] = []
+  match parsed {
+    Object(m) =>
+      match m.get("types") {
+        Some(Array(arr)) =>
+          for item in arr {
+            match item {
+              Object(t) => types.push(t)
+              _ => ()
+            }
+          }
+        _ => ()
+      }
+    _ => ()
+  }
+  types.sort_by(fn(a, b) {
+    lex_compare(
+      accessor_name(j_str(a, "name")),
+      accessor_name(j_str(b, "name")),
+    )
+  })
+  let out : Array[String] = [
+    "// Generated from gen/manifest.json (#[ty] definitions). Do not edit.\n",
+  ]
+  for t in types {
+    let name = j_str(t, "name")
+    let title = j_str(t, "title")
+    let doc = j_str(t, "doc")
+    let ident = j_str(t, "ident")
+    let acc = accessor_name(name)
+    let var_name = acc + "_type_data"
+    let since_line = match mbt_since(j_opt_str(t, "since")) {
+      Some(s) => "  \{s},\n"
+      None => ""
+    }
+    let kws = j_str_array(t, "keywords").map(mbt_str).join(", ")
+    let name_s = mbt_str(name)
+    let long_s = mbt_str(ascii_lower(title))
+    let title_s = mbt_str(title)
+    let doc_s = mbt_str(doc)
+    out.push(
+      "///|\nlet \{var_name} : NativeTypeData = NativeTypeData::new(\n  name=\{name_s},\n  long_name=\{long_s},\n  title=\{title_s},\n\{since_line}  docs=\{doc_s},\n  keywords=[\{kws}],\n)\n",
+    )
+    out.push(
+      "///|\n/// The `\{name}` type (upstream `\{ident}`).\npub fn Type::\{acc}() -> Type {\n  Type(\{var_name})\n}\n",
+    )
+  }
+  let all_lines = StringBuilder()
+  all_lines.write_string(
+    "///|\n/// All native types defined in the library, by short name.\npub fn Type::all_native() -> Array[Type] {\n  [\n",
+  )
+  for t in types {
+    let acc = accessor_name(j_str(t, "name"))
+    all_lines.write_string("    Type::\{acc}(),\n")
+  }
+  all_lines.write_string("  ]\n}\n")
+  out.push(all_lines.to_string())
+  @fs.write_file(root + "/library/types_gen.mbt", out.join("\n"))
+  println("\{types.length()} types")
+}

@@ -1,0 +1,2024 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Generates `doc/elements_gen.mbt`, `doc/convert/api_gen.mbt`, and
+/// `doc/elements_coverage.txt`: the typed constructors, set rules, selectors
+/// and views of the `doc` package (docs/edsl-design.md, section 7).
+///
+/// Usage: moonx scripts/docgen.mbtx
+
+///|
+async fn die(msg : String) -> Unit {
+  @stdio.stderr.write(msg + "\n")
+  abort(msg)
+}
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => {
+      die("docgen: cannot determine current directory")
+      ""
+    }
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  die("docgen: could not locate repository root (moon.mod)")
+  ""
+}
+
+///|
+fn is_upper(c : Int32) -> Bool {
+  c >= 'A'.to_int() && c <= 'Z'.to_int()
+}
+
+///|
+fn is_lower(c : Int32) -> Bool {
+  c >= 'a'.to_int() && c <= 'z'.to_int()
+}
+
+///|
+fn is_lower_or_digit(c : Int32) -> Bool {
+  is_lower(c) || (c >= '0'.to_int() && c <= '9'.to_int())
+}
+
+///|
+fn snake(ident : String) -> String {
+  let buf = StringBuilder()
+  let n = ident.length()
+  for i in 0..<n {
+    let c = ident[i].to_int()
+    if is_upper(c) {
+      if i > 0 {
+        let prev = ident[i - 1].to_int()
+        let next_lower = i + 1 < n && is_lower(ident[i + 1].to_int())
+        if is_lower_or_digit(prev) || (is_upper(prev) && next_lower) {
+          buf.write_char('_')
+        }
+      }
+      buf.write_char((c + 32).unsafe_to_char())
+    } else {
+      buf.write_char(c.unsafe_to_char())
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn elem_var(ident : String, file : String) -> String {
+  let mut s = snake(ident)
+  if !s.has_suffix("_elem") {
+    s = s + "_elem"
+  }
+  if ident == "UnderlineElem" ||
+    ident == "OverlineElem" ||
+    ident == "AttachElem" {
+    if file.contains("/math/") {
+      s = "math_" + s
+    } else if file.contains("typst-pdf") {
+      s = "pdf_" + s
+    }
+  }
+  s
+}
+
+///|
+fn rstrip_underscores(s : String) -> String {
+  let mut end = s.length()
+  while end > 0 && s[end - 1].to_int() == '_'.to_int() {
+    end -= 1
+  }
+  s[:end].to_owned()
+}
+
+///|
+fn func_key(f : Map[String, Json]) -> String {
+  let ident = rstrip_underscores(j_str(f, "ident"))
+  match j_opt_str(f, "parent") {
+    Some(p) if !p.is_empty() => snake(p) + "_" + ident
+    _ => {
+      let file = j_str(f, "file")
+      let pref = match file {
+        "typst-library/src/foundations/calc.rs" => Some("calc")
+        "typst-library/src/math/lr.rs" => Some("math")
+        "typst-library/src/math/root.rs" => Some("math")
+        "typst-library/src/math/style.rs" => Some("math")
+        _ => None
+      }
+      match pref {
+        Some(pr) => pr + "_" + ident
+        None => ident
+      }
+    }
+  }
+}
+
+///|
+fn deprecated_extend(
+  ty : String,
+  trait_name : String,
+  methods : Array[String],
+) -> String {
+  let parts = trait_name.split(".").map(fn(s) { s.to_owned() }).collect()
+  let short = parts[parts.length() - 1]
+  let msg = "call as `\{short}::m(x)`, or un-deprecate this `extend` to make it a method"
+  let mlist = methods.join(", ")
+  "///|\n#deprecated(\"\{msg}\")\n#doc(hidden)\npub extend \{ty} with \{trait_name}::{\{mlist}}\n"
+}
+
+///|
+let keywords_set : Map[String, Bool] = {
+  let m : Map[String, Bool] = Map([])
+  for
+    w in [
+      "as", "else", "extern", "fn", "if", "let", "const", "match", "mut", "type",
+      "typealias", "struct", "enum", "trait", "derive", "while", "break", "continue",
+      "import", "return", "throw", "raise", "try", "catch", "pub", "priv", "readonly",
+      "true", "false", "test", "loop", "for", "in", "impl", "with", "guard", "async",
+      "is", "init", "main", "suberror", "and", "letrec", "enumview", "noraise", "defer",
+      "module", "move", "ref", "static", "super", "unsafe", "use", "where", "await",
+      "dyn", "abstract", "do", "final", "macro", "override", "typeof", "virtual",
+      "yield", "local", "method", "alias", "assert", "package", "recur", "isnot",
+      "define", "downcast", "inherit", "member", "namespace", "upcast", "using",
+      "void", "lazy", "include", "mixin", "protected", "sealed", "constructor", "atomic",
+      "volatile", "anyframe", "anytype", "asm", "comptime", "errdefer", "export",
+      "opaque", "orelse", "resume", "threadlocal", "unreachable", "dynclass", "dynobj",
+      "dynrec", "var", "finally", "noasync", "end", "extend",
+    ] {
+    m[w] = true
+  }
+  m
+}
+
+///|
+enum Conv {
+  CBool
+  CInt
+  CFloat
+  CStr
+  CLabel
+  CContent
+  CToValue
+  CSource
+  CId
+  CPair
+}
+
+///|
+fn apply_conv(c : Conv, e : String) -> String {
+  match c {
+    CBool => "Value::bool(\{e})"
+    CInt => "Value::int(\{e})"
+    CFloat => "Value::float(\{e})"
+    CStr => "Value::str(\{e})"
+    CLabel => "Value::label(\{e})"
+    CContent => "Value::content(\{e})"
+    CToValue => "ToValue::to_value(\{e})"
+    CSource => "ToValue::to_value(\{e}.into_source())"
+    CId => e
+    CPair =>
+      "Value::array([ToValue::to_value(\{e}.0), ToValue::to_value(\{e}.1)])"
+  }
+}
+
+///|
+let leaves_map : Map[String, (String, Conv)] = Map([
+  ("bool", ("Bool", CBool)),
+  ("usize", ("Int64", CInt)),
+  ("u64", ("Int64", CInt)),
+  ("i64", ("Int64", CInt)),
+  ("NonZeroUsize", ("Int64", CInt)),
+  ("NonZeroU32", ("Int64", CInt)),
+  ("f64", ("Double", CFloat)),
+  ("EcoString", ("String", CStr)),
+  ("Str", ("String", CStr)),
+  ("Lang", ("String", CStr)),
+  ("Region", ("String", CStr)),
+  ("RawContent", ("String", CStr)),
+  ("Paper", ("String", CStr)),
+  ("Label", ("String", CLabel)),
+  ("Content", ("&IntoContent", CContent)),
+  ("FootnoteBody", ("&IntoContent", CContent)),
+  ("BlockBody", ("&IntoContent", CContent)),
+  ("Packed<FigureCaption>", ("&IntoContent", CContent)),
+  ("Attribution", ("&IntoContent", CContent)),
+  ("ListMarker", ("&IntoContent", CContent)),
+  ("Length", ("Length", CToValue)),
+  ("Rel<Length>", ("Length", CToValue)),
+  ("Ratio", ("Length", CToValue)),
+  ("TextSize", ("Length", CToValue)),
+  ("Spacing", ("Spacing", CToValue)),
+  ("Sizing", ("Sizing", CToValue)),
+  ("Angle", ("Angle", CToValue)),
+  ("Paint", ("Paint", CToValue)),
+  ("Color", ("Paint", CToValue)),
+  ("Stroke", ("Stroke", CToValue)),
+  ("Arc<Stroke>", ("Stroke", CToValue)),
+  ("Alignment", ("Alignment", CToValue)),
+  ("HAlignment", ("Alignment", CToValue)),
+  ("VAlignment", ("Alignment", CToValue)),
+  ("OuterHAlignment", ("Alignment", CToValue)),
+  ("OuterVAlignment", ("Alignment", CToValue)),
+  ("SpecificAlignment<HAlignment, OuterVAlignment>", ("Alignment", CToValue)),
+  ("SpecificAlignment<OuterHAlignment, VAlignment>", ("Alignment", CToValue)),
+  ("Numbering", ("Numbering", CToValue)),
+  ("Supplement", ("Supplement", CToValue)),
+  ("LinkTarget", ("LinkTarget", CToValue)),
+  ("Derived<DataSource, Loaded>", ("&IntoSource", CSource)),
+  ("TrackSizings", ("Array[Sizing]", CToValue)),
+  ("FontList", ("Array[String]", CToValue)),
+  ("OneOrMultiple<EcoString>", ("Array[String]", CToValue)),
+  ("FontWeight", ("FontWeight", CToValue)),
+  ("Dir", ("Dir", CToValue)),
+  ("TextDir", ("Dir", CToValue)),
+  ("Value", ("Value", CId)),
+  ("FontStyle", ("String", CStr)),
+  ("ImageFit", ("String", CStr)),
+  ("ImageFormat", ("String", CStr)),
+  ("ImageScaling", ("String", CStr)),
+  ("NumberType", ("String", CStr)),
+  ("NumberWidth", ("String", CStr)),
+  ("PlacementScope", ("String", CStr)),
+  ("Parity", ("String", CStr)),
+  ("RefForm", ("String", CStr)),
+  ("Linebreaks", ("String", CStr)),
+  ("FillRule", ("String", CStr)),
+  ("CloseMode", ("String", CStr)),
+  ("CitationForm", ("String", CStr)),
+  ("RelativeTo", ("String", CStr)),
+  ("Derived<CslSource, CslStyle>", ("String", CStr)),
+  ("Derived<OneOrMultiple<DataSource>, Bibliography>", ("&IntoSource", CSource)),
+  ("OutlineIndent", ("Length", CToValue)),
+  ("ScaleAmount", ("Length", CToValue)),
+  ("BaselinePos", ("Length", CToValue)),
+  ("TopEdge", ("TopEdge", CToValue)),
+  ("BottomEdge", ("BottomEdge", CToValue)),
+  ("Caseable", ("&IntoContent", CContent)),
+])
+
+///|
+let content_lists : Map[String, Bool] = {
+  let m : Map[String, Bool] = Map([])
+  for
+    t in [
+      "Vec<Content>", "Vec<GridChild>", "Vec<TableChild>", "Vec<GridItem>", "Vec<TableItem>",
+      "Vec<Packed<ListItem>>", "Vec<Packed<EnumItem>>", "Vec<Packed<TermItem>>",
+      "Vec<StackChild>", "Vec<CurveComponent>",
+    ] {
+    m[t] = true
+  }
+  m
+}
+
+///|
+fn split_generic(ty : String) -> (String, String)? {
+  if !ty.has_suffix(">") {
+    return None
+  }
+  let mut lt = -1
+  for i in 0..<ty.length() {
+    if ty[i].to_int() == '<'.to_int() {
+      lt = i
+      break
+    }
+  }
+  if lt <= 0 {
+    return None
+  }
+  let head = ty[:lt].to_owned()
+  for i in 0..<head.length() {
+    let c = head[i].to_int()
+    let ok = (c >= 'a'.to_int() && c <= 'z'.to_int()) ||
+      (c >= 'A'.to_int() && c <= 'Z'.to_int()) ||
+      (c >= '0'.to_int() && c <= '9'.to_int()) ||
+      c == '_'.to_int()
+    if !ok {
+      return None
+    }
+  }
+  Some((head, ty[lt + 1:ty.length() - 1].to_owned()))
+}
+
+///|
+fn states_of(ty_in : String) -> Array[String] {
+  let states : Array[String] = []
+  let mut ty = ty_in
+  while true {
+    match split_generic(ty) {
+      Some((outer, inner)) if outer == "Option" ||
+        outer == "Smart" ||
+        outer == "Arc" ||
+        outer == "Packed" ||
+        outer == "Spanned" => {
+        if outer == "Smart" && !states.contains("auto") {
+          states.push("auto")
+        }
+        if outer == "Option" && !states.contains("none") {
+          states.push("none")
+        }
+        ty = inner
+      }
+      _ => break
+    }
+  }
+  states
+}
+
+///|
+fn is_scalar(mty : String) -> Bool {
+  match mty {
+    "Bool"
+    | "Int64"
+    | "Double"
+    | "String"
+    | "Array[String]"
+    | "Array[Sizing]" => true
+    _ => false
+  }
+}
+
+///|
+fn state_spelling(mty : String, state : String) -> String {
+  if mty == "&IntoContent" {
+    return if state == "auto" { "`AutoValue()`" } else { "`NoneValue()`" }
+  }
+  if is_scalar(mty) || mty.has_prefix("(") {
+    return "`extra` with `Value::\{state}()`"
+  }
+  if mty == "Length" ||
+    mty == "Spacing" ||
+    mty == "Sizing" ||
+    mty == "Paint" ||
+    mty == "Alignment" ||
+    mty == "Dir" {
+    return if state == "auto" { "`Auto`" } else { "`None`" }
+  }
+  if mty == "Value" {
+    return "`Value::\{state}()`"
+  }
+  let base = mty.split("[").collect()[0].to_owned()
+  "`\{base}::\{state}()`"
+}
+
+///|
+fn is_value_type(mty : String) -> Bool {
+  !mty.contains("&")
+}
+
+///|
+fn map_type(ty : String) -> (String, Conv)? {
+  match leaves_map.get(ty) {
+    Some(r) => return Some(r)
+    None => ()
+  }
+  let (outer, inner) = match split_generic(ty) {
+    Some(p) => p
+    None => return None
+  }
+  if outer == "Arc" ||
+    outer == "Packed" ||
+    outer == "Spanned" ||
+    outer == "Option" ||
+    outer == "Smart" {
+    return map_type(inner)
+  }
+  if outer == "Sides" || outer == "Margin" || outer == "Corners" {
+    match map_type(inner) {
+      Some((mty, _)) if is_value_type(mty) => {
+        let facade = if outer == "Corners" { "Corners" } else { "Sides" }
+        return Some(("\{facade}[\{mty}]", CToValue))
+      }
+      _ => return None
+    }
+  }
+  if outer == "Celled" {
+    match map_type(inner) {
+      Some((mty, _)) if is_value_type(mty) =>
+        return Some(("Cells[\{mty}]", CToValue))
+      _ => return None
+    }
+  }
+  if outer == "Axes" {
+    match map_type(inner) {
+      Some((mty, _)) if is_value_type(mty) =>
+        return Some(("(\{mty}, \{mty})", CPair))
+      _ => return None
+    }
+  }
+  None
+}
+
+///|
+struct ElemSpec {
+  name : String
+  ident : String
+  path : String
+  file : String
+  ctor : Bool
+  view : Bool
+  set : Bool
+  ext : Array[String]
+  skip : Array[String]
+  pos : Array[String]
+  optional : Array[String]
+  review : String?
+}
+
+///|
+fn elem_spec(
+  name : String,
+  ident : String,
+  path : String,
+  file~ : String = "",
+  ctor~ : Bool = true,
+  set~ : Bool = true,
+  ext~ : Array[String] = [],
+  skip~ : Array[String] = [],
+  pos~ : Array[String] = [],
+  optional~ : Array[String] = [],
+  review~ : String? = None,
+  view~ : Bool? = None,
+) -> ElemSpec {
+  {
+    name,
+    ident,
+    path,
+    file,
+    ctor,
+    view: match view {
+      Some(v) => v
+      None => ctor
+    },
+    set,
+    ext,
+    skip,
+    pos,
+    optional,
+    review,
+  }
+}
+
+///|
+struct FuncSpec {
+  name : String
+  path : String
+  ident : String
+  parent : String?
+  owner : String?
+  review : String?
+  api : Bool
+}
+
+///|
+fn func_spec(
+  name : String,
+  path : String,
+  ident : String,
+  parent~ : String? = None,
+  owner~ : String? = None,
+  review~ : String? = None,
+  api~ : Bool = true,
+) -> FuncSpec {
+  { name, path, ident, parent, owner, review, api, }
+}
+
+///|
+let elements_spec : Array[ElemSpec] = [
+  // Model.
+  elem_spec("Heading", "HeadingElem", "heading"),
+  elem_spec("Par", "ParElem", "par"),
+  elem_spec("Parbreak", "ParbreakElem", "parbreak"),
+  elem_spec("Strong", "StrongElem", "strong"),
+  elem_spec("Emph", "EmphElem", "emph"),
+  elem_spec(
+    "Link",
+    "LinkElem",
+    "link",
+    optional=["body"],
+    review=Some(
+      "`Link(dest, body?)`: the parser synthesizes the body of URL destinations, so `body` is an optional labelled parameter that is passed as the second positional argument when given. Twin: `link(dest)` / `link(dest, body)`.",
+    ),
+  ),
+  elem_spec("Ref", "RefElem", "ref"),
+  elem_spec("Footnote", "FootnoteElem", "footnote"),
+  elem_spec("Quote", "QuoteElem", "quote"),
+  elem_spec("List", "ListElem", "list"),
+  elem_spec("ListItem", "ListItem", "list.item"),
+  elem_spec("Enum", "EnumElem", "enum"),
+  elem_spec(
+    "EnumItem",
+    "EnumItem",
+    "enum.item",
+    review=Some(
+      "`EnumItem(body, number?)`: the optional positional `number` is a labelled parameter passed positionally before the body. Twin: `enum.item(body)` / `enum.item(number, body)`.",
+    ),
+  ),
+  elem_spec("Terms", "TermsElem", "terms"),
+  elem_spec("TermsItem", "TermItem", "terms.item"),
+  elem_spec("Figure", "FigureElem", "figure"),
+  elem_spec(
+    "Table",
+    "TableElem",
+    "table",
+    ext=["gutter"],
+    review=Some(
+      "`Table(children, ..)`: `gutter` is the external shorthand the parsers of `column-gutter`/`row-gutter` read; all three are passed as named arguments. Twin: `table(..named, ..children)`.",
+    ),
+  ),
+  elem_spec("TableCell", "TableCell", "table.cell"),
+  elem_spec("TableHeader", "TableHeader", "table.header"),
+  elem_spec("TableFooter", "TableFooter", "table.footer"),
+  elem_spec("TableHline", "TableHLine", "table.hline"),
+  elem_spec("TableVline", "TableVLine", "table.vline"),
+  elem_spec("Outline", "OutlineElem", "outline"),
+  elem_spec(
+    "Document",
+    "DocumentElem",
+    "document",
+    ctor=false,
+    skip=["path", "body"],
+    review=Some(
+      "Set rule only (`SetDocument`): the `document` function is not constructed by authors; `path` and `body` belong to bundle documents. Twin: `set document(..)`.",
+    ),
+  ),
+  elem_spec(
+    "Title",
+    "TitleElem",
+    "title",
+    review=Some(
+      "`Title(body?)`: the optional positional body is a labelled parameter passed positionally. Twin: `title()` / `title(body)`.",
+    ),
+  ),
+  // Text.
+  elem_spec(
+    "Text",
+    "TextElem",
+    "text",
+    ext=["body"],
+    skip=["text"],
+    review=Some(
+      "`Text(body, ..)`: the custom constructor styles `body` with the settable fields; the stored `text` field is not a parameter. `font`, `size` and `fill` have parse hooks that also accept positional arguments; the EDSL passes them named. Twin: `text(size: .., fill: .., body)`.",
+    ),
+  ),
+  elem_spec(
+    "Raw",
+    "RawElem",
+    "raw",
+    review=Some(
+      "`Raw(text, ..)`: `text` is a string. `syntaxes` and `theme` (parse hooks that load files) are not typed yet. Twin: `raw(text, block: .., lang: ..)`.",
+    ),
+  ),
+  elem_spec("Linebreak", "LinebreakElem", "linebreak"),
+  elem_spec("Smartquote", "SmartQuoteElem", "smartquote"),
+  elem_spec("Underline", "UnderlineElem", "underline", file="text/deco"),
+  elem_spec("Overline", "OverlineElem", "overline", file="text/deco"),
+  elem_spec("Strike", "StrikeElem", "strike"),
+  elem_spec("Highlight", "HighlightElem", "highlight"),
+  elem_spec("Sub", "SubElem", "sub"),
+  elem_spec("Super", "SuperElem", "super"),
+  elem_spec("Smallcaps", "SmallcapsElem", "smallcaps"),
+  // Layout.
+  elem_spec(
+    "Page",
+    "PageElem",
+    "page",
+    ext=["paper", "body"],
+    review=Some(
+      "`Page(body, ..)`: the custom constructor produces page breaks around the styled body. `paper` is external and read by the `width`/`height` parsers, which share locals; all are passed named. Twin: `page(paper: .., body)`.",
+    ),
+  ),
+  elem_spec("Pagebreak", "PagebreakElem", "pagebreak"),
+  elem_spec(
+    "Align",
+    "AlignElem",
+    "align",
+    pos=["alignment"],
+    review=Some(
+      "`Align(alignment, body)`: the optional positional `alignment` is required and first, as authors write it. `SetAlign` passes it positionally. Twin: `align(alignment, body)`.",
+    ),
+  ),
+  elem_spec(
+    "Block",
+    "BlockElem",
+    "block",
+    ext=["spacing"],
+    pos=["body"],
+    review=Some(
+      "`Block(body, ..)`: the optional positional body is required (an empty block is `Block(Seq([]))`, whose body is empty content rather than `none`; `Call(\"block\")` gives the body-less form). `spacing` is the external shorthand read by the `above`/`below` parsers. Twin: `block(.., body)`.",
+    ),
+  ),
+  elem_spec(
+    "Box",
+    "BoxElem",
+    "box",
+    pos=["body"],
+    review=Some(
+      "`Box(body, ..)`: as `Block`. `baseline` is the shift form of the field (`box(baseline: 2pt)`: how far the box is moved down from the text baseline, a length or a ratio of the box's height); the alignment form and the `(at:, shift:)` form go through `extra`. Twin: `box(.., body)`.",
+    ),
+  ),
+  elem_spec(
+    "Pad",
+    "PadElem",
+    "pad",
+    ext=["x", "y", "rest"],
+    review=Some(
+      "`Pad(body, left?, .., x?, y?, rest?)`: `x`, `y` and `rest` are external shorthands read by the side parsers. Twin: `pad(x: .., body)`.",
+    ),
+  ),
+  elem_spec(
+    "Place",
+    "PlaceElem",
+    "place",
+    review=Some(
+      "`Place(body, alignment?, ..)`: the optional positional `alignment` is a labelled parameter passed positionally. Twin: `place(alignment, body)`.",
+    ),
+  ),
+  elem_spec("Stack", "StackElem", "stack"),
+  elem_spec(
+    "Grid",
+    "GridElem",
+    "grid",
+    ext=["gutter"],
+    review=Some("As `Table`."),
+  ),
+  elem_spec("GridCell", "GridCell", "grid.cell"),
+  elem_spec("GridHeader", "GridHeader", "grid.header"),
+  elem_spec("GridFooter", "GridFooter", "grid.footer"),
+  elem_spec("GridHline", "GridHLine", "grid.hline"),
+  elem_spec("GridVline", "GridVLine", "grid.vline"),
+  elem_spec(
+    "Columns",
+    "ColumnsElem",
+    "columns",
+    review=Some(
+      "`Columns(body, count?, ..)`: the optional positional `count` is a labelled parameter passed positionally. Twin: `columns(count, body)`.",
+    ),
+  ),
+  elem_spec("Colbreak", "ColbreakElem", "colbreak"),
+  elem_spec("H", "HElem", "h"),
+  elem_spec(
+    "V",
+    "VElem",
+    "v",
+    review=Some(
+      "`V(amount, weak?)`: the internal `attach` field (a parse hook for markup) is not a parameter. Twin: `v(amount)`.",
+    ),
+  ),
+  elem_spec("Hide", "HideElem", "hide"),
+  elem_spec("Repeat", "RepeatElem", "repeat"),
+  elem_spec("Move", "MoveElem", "move", file="layout/transform"),
+  elem_spec(
+    "Rotate",
+    "RotateElem",
+    "rotate",
+    review=Some(
+      "`Rotate(body, angle?, ..)`: the optional positional `angle` is a labelled parameter passed positionally. Twin: `rotate(angle, body)`.",
+    ),
+  ),
+  // Visualize.
+  elem_spec(
+    "Image",
+    "ImageElem",
+    "image",
+    review=Some(
+      "`Image(source, ..)`: `source` (a parse hook that loads the data) takes a path string, resolved against the project root, or bytes. `icc` is not typed yet. Twin: `image(source, ..)`.",
+    ),
+  ),
+  elem_spec("Line", "LineElem", "line"),
+  elem_spec(
+    "Rect",
+    "RectElem",
+    "rect",
+    review=Some(
+      "`Rect(body?, ..)`: the optional positional body is a labelled parameter passed positionally (shapes are usually empty). Twin: `rect(.., body)`.",
+    ),
+  ),
+  elem_spec(
+    "Square",
+    "SquareElem",
+    "square",
+    ext=["size"],
+    review=Some(
+      "As `Rect`; `size` is the external shorthand read by the `width`/`height` parsers.",
+    ),
+  ),
+  elem_spec("Ellipse", "EllipseElem", "ellipse", review=Some("As `Rect`.")),
+  elem_spec(
+    "Circle",
+    "CircleElem",
+    "circle",
+    ext=["radius"],
+    review=Some(
+      "As `Rect`; `radius` is the external shorthand read by the `width`/`height` parsers.",
+    ),
+  ),
+  elem_spec("Polygon", "PolygonElem", "polygon"),
+  elem_spec("Curve", "CurveElem", "curve"),
+  elem_spec("CurveMove", "CurveMove", "curve.move"),
+  elem_spec("CurveLine", "CurveLine", "curve.line"),
+  elem_spec("CurveQuad", "CurveQuad", "curve.quad"),
+  elem_spec("CurveCubic", "CurveCubic", "curve.cubic"),
+  elem_spec("CurveClose", "CurveClose", "curve.close"),
+  elem_spec(
+    "Scale",
+    "ScaleElem",
+    "scale",
+    ext=["factor"],
+    review=Some(
+      "`Scale(body, factor?, x?, y?, ..)`: `factor` is the external positional shorthand read by the `x`/`y` parsers; it is a labelled parameter passed positionally before the body. Twin: `scale(factor, body)` / `scale(x: .., y: .., body)`.",
+    ),
+  ),
+  elem_spec("Skew", "SkewElem", "skew"),
+  // Math.
+  elem_spec(
+    "Equation",
+    "EquationElem",
+    "math.equation",
+    ctor=false,
+    view=Some(true),
+    review=Some(
+      "Set rule, view and selector only (`SetEquation`, `Select::equation`): the constructor is the handwritten `Equation(source, ..)`, which takes a math string (section 13). Twin: `set math.equation(..)`.",
+    ),
+  ),
+  // Bibliography.
+  elem_spec(
+    "Bibliography",
+    "BibliographyElem",
+    "bibliography",
+    review=Some(
+      "`Bibliography(sources, ..)`: `sources` (a parse hook that loads and decodes the files) takes one path string, bytes, or several of them (`Array[String]`, `Source::Many`), resolved against the project root; `style` (a parse hook) is a built-in CSL style name or a path, as a string. `target` is not typed yet. Twin: `bibliography(sources, style: ..)`.",
+    ),
+  ),
+  elem_spec(
+    "Cite",
+    "CiteElem",
+    "cite",
+    review=Some(
+      "`Cite(key, ..)`: `key` is the label name; `style` (a parse hook) is a built-in CSL style name or a path. Twin: `cite(label(key), supplement: .., form: ..)`.",
+    ),
+  ),
+  // Introspection.
+  elem_spec("Metadata", "MetadataElem", "metadata"),
+]
+
+///|
+let funcs_spec : Array[FuncSpec] = [
+  func_spec("Lorem", "lorem", "lorem"),
+  func_spec(
+    "PolygonRegular",
+    "polygon.regular",
+    "regular",
+    parent=Some("PolygonElem"),
+  ),
+  func_spec(
+    "tiling",
+    "tiling",
+    "construct",
+    parent=Some("Tiling"),
+    owner=Some("Paint"),
+  ),
+  func_spec(
+    "Upper",
+    "upper",
+    "upper",
+    api=false,
+    review=Some(
+      "`Upper(body)`: `body` is content, so the function sets a text case property on it (`upper` of a string value, which gives the converted string, is `Call(\"upper\", ..)` or a `Value::str` body). Twin: `upper[#body]`.",
+    ),
+  ),
+  func_spec(
+    "Lower",
+    "lower",
+    "lower",
+    api=false,
+    review=Some("`Lower(body)`: as `Upper`. Twin: `lower[#body]`."),
+  ),
+]
+
+///|
+fn j_str(obj : Map[String, Json], key : String) -> String {
+  match obj.get(key) {
+    Some(String(s)) => s
+    _ => ""
+  }
+}
+
+///|
+fn j_opt_str(obj : Map[String, Json], key : String) -> String? {
+  match obj.get(key) {
+    Some(String(s)) => Some(s)
+    _ => None
+  }
+}
+
+///|
+fn j_bool(obj : Map[String, Json], key : String) -> Bool {
+  match obj.get(key) {
+    Some(True) => true
+    _ => false
+  }
+}
+
+///|
+fn j_objs(obj : Map[String, Json], key : String) -> Array[Map[String, Json]] {
+  let out : Array[Map[String, Json]] = []
+  match obj.get(key) {
+    Some(Array(xs)) =>
+      for x in xs {
+        match x {
+          Object(o) => out.push(o)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+async fn param_name(field : String) -> String {
+  let mut name = field.replace_all(old="-", new="_")
+  if keywords_set.contains(name) {
+    name = name + "_"
+  }
+  if name == "label" || name == "extra" || name == "loc" || name == "args_loc" {
+    die("reserved parameter name: " + field)
+  }
+  name
+}
+
+///|
+fn method_name(name : String) -> String {
+  let buf = StringBuilder()
+  let n = name.length()
+  for i in 0..<n {
+    let c = name[i].to_int()
+    if is_upper(c) {
+      if i > 0 && is_lower_or_digit(name[i - 1].to_int()) {
+        buf.write_char('_')
+      }
+      buf.write_char((c + 32).unsafe_to_char())
+    } else {
+      buf.write_char(c.unsafe_to_char())
+    }
+  }
+  let s = buf.to_string()
+  if keywords_set.contains(s) {
+    s + "_"
+  } else {
+    s
+  }
+}
+
+///|
+struct Param {
+  field : String
+  name : String
+  kind : String
+  mty : String
+  conv : Conv
+  ty : String
+}
+
+///|
+fn states_doc(params : Array[Param]) -> Array[String] {
+  let lines : Array[String] = []
+  for p in params {
+    if p.kind == "variadic" {
+      continue
+    }
+    let states = states_of(p.ty)
+    if states.is_empty() {
+      continue
+    }
+    let how = states
+      .map(fn(s) { "`\{s}` as \{state_spelling(p.mty, s)}" })
+      .join(", ")
+    lines.push("- `\{p.name}`: \{how}")
+  }
+  lines
+}
+
+///|
+async fn find_elem(
+  elems : Array[Map[String, Json]],
+  spec : ElemSpec,
+) -> Map[String, Json] {
+  let found : Array[Map[String, Json]] = []
+  for e in elems {
+    if j_str(e, "ident") == spec.ident && j_str(e, "file").contains(spec.file) {
+      found.push(e)
+    }
+  }
+  if found.length() != 1 {
+    die("\{spec.name}: \{found.length()} elements match \{spec.ident}")
+  }
+  found[0]
+}
+
+///|
+async fn find_func(
+  funcs : Array[Map[String, Json]],
+  spec : FuncSpec,
+) -> Map[String, Json] {
+  let found : Array[Map[String, Json]] = []
+  for f in funcs {
+    let p = match j_opt_str(f, "parent") {
+      Some(s) if !s.is_empty() => Some(s)
+      _ => None
+    }
+    if j_str(f, "ident") == spec.ident && p == spec.parent {
+      found.push(f)
+    }
+  }
+  if found.length() != 1 {
+    die("\{spec.name}: \{found.length()} functions match \{spec.ident}")
+  }
+  found[0]
+}
+
+///|
+async fn params_of(
+  spec : ElemSpec,
+  elem : Map[String, Json],
+  coverage : Array[String],
+) -> Array[Param] {
+  let params : Array[Param] = []
+  let mut needs_review = spec.ident == "TextElem" || spec.ident == "PageElem"
+  for f in j_objs(elem, "fields") {
+    let name = j_str(f, "name")
+    let fty = j_str(f, "ty")
+    if j_bool(f, "internal") || j_bool(f, "synthesized") {
+      continue
+    }
+    if spec.skip.contains(name) {
+      coverage.push(
+        "\{spec.path}.\{name}: skipped by the specification (\{fty})",
+      )
+      needs_review = true
+      continue
+    }
+    if j_bool(f, "external") {
+      needs_review = true
+      if !spec.ext.contains(name) {
+        coverage.push(
+          "\{spec.path}.\{name}: external field not exposed (\{fty})",
+        )
+        continue
+      }
+    }
+    if f.get("parse") is Some(p) && !(p is Null) {
+      needs_review = true
+    }
+    let mut ty = fty
+    if j_bool(f, "variadic") {
+      if ty == "Vec<Axes<Rel<Length>>>" {
+        params.push({
+          field: name,
+          name: param_name(name),
+          kind: "variadic",
+          mty: "Array[(Length, Length)]",
+          conv: CPair,
+          ty: "",
+        })
+        continue
+      }
+      if !content_lists.contains(ty) {
+        coverage.push("\{spec.path}.\{name}: unmapped variadic type \{ty}")
+        continue
+      }
+      params.push({
+        field: name,
+        name: param_name(name),
+        kind: "variadic",
+        mty: "Array[&IntoContent]",
+        conv: CContent,
+        ty: "",
+      })
+      continue
+    }
+    let required = j_bool(f, "required") && !spec.optional.contains(name)
+    let positional = j_bool(f, "positional")
+    if positional && !j_bool(f, "required") {
+      needs_review = true
+    }
+    if spec.optional.contains(name) {
+      needs_review = true
+    }
+    if required || spec.pos.contains(name) {
+      if spec.pos.contains(name) {
+        match split_generic(ty) {
+          Some((outer, inner)) if outer == "Option" || outer == "Smart" =>
+            ty = inner
+          _ => ()
+        }
+      }
+      match map_type(ty) {
+        None =>
+          die("\{spec.name}: required field \{name} has unmapped type \{ty}")
+        Some((mty, conv)) =>
+          params.push({
+            field: name,
+            name: param_name(name),
+            kind: "pos",
+            mty,
+            conv,
+            ty,
+          })
+      }
+      continue
+    }
+    match map_type(ty) {
+      None => {
+        coverage.push("\{spec.path}.\{name}: unmapped type \{ty}")
+        continue
+      }
+      Some((mty, conv)) =>
+        params.push({
+          field: name,
+          name: param_name(name),
+          kind: if positional {
+            "pos_opt"
+          } else {
+            "named"
+          },
+          mty,
+          conv,
+          ty,
+        })
+    }
+  }
+  if needs_review && spec.review is None {
+    die(
+      "\{spec.name}: the constructor signature needs a reviewed note (`review=`): construct hook, parse hook, external field, optional positional or skipped field",
+    )
+  }
+  params
+}
+
+///|
+fn first_sentence(doc : String) -> String {
+  let trimmed = doc.trim().to_owned()
+  let mut cut = trimmed.length()
+  for i in 0..<(trimmed.length() - 1) {
+    if trimmed[i].to_int() == '\n'.to_int() &&
+      trimmed[i + 1].to_int() == '\n'.to_int() {
+      cut = i
+      break
+    }
+  }
+  trimmed[:cut].to_owned().replace_all(old="\n", new=" ")
+}
+
+///|
+fn split_ws(s : String) -> Array[String] {
+  let out : Array[String] = []
+  let cur = StringBuilder()
+  for i in 0..<s.length() {
+    let c = s[i].to_int()
+    if c == ' '.to_int() ||
+      c == '\t'.to_int() ||
+      c == '\n'.to_int() ||
+      c == '\r'.to_int() {
+      let w = cur.to_string()
+      if !w.is_empty() {
+        out.push(w)
+        cur.reset()
+      }
+    } else {
+      cur.write_char(c.unsafe_to_char())
+    }
+  }
+  let w = cur.to_string()
+  if !w.is_empty() {
+    out.push(w)
+  }
+  out
+}
+
+///|
+fn doc_comment(text : String) -> String {
+  let out : Array[String] = []
+  let mut line = ""
+  for word in split_ws(text) {
+    if 4 + line.length() + word.length() + 1 > 78 && !line.is_empty() {
+      out.push("/// " + line)
+      line = word
+    } else if line.is_empty() {
+      line = word
+    } else {
+      line = line + " " + word
+    }
+  }
+  if !line.is_empty() {
+    out.push("/// " + line)
+  }
+  out.join("\n")
+}
+
+///|
+fn emit_arg(p : Param, index : Int32, expr : String) -> String {
+  let name = if p.kind == "pos" || p.kind == "pos_opt" {
+    "None"
+  } else {
+    "Some(\"\{p.field}\")"
+  }
+  let v = apply_conv(p.conv, expr)
+  "{ name: \{name}, value: \{v}, param: \{index} }"
+}
+
+///|
+fn positional_names(spec : ElemSpec, ps : Array[Param]) -> String {
+  let names : Array[String] = []
+  for p in ps {
+    if p.kind == "pos_opt" || (p.kind == "pos" && spec.pos.contains(p.field)) {
+      names.push("\"\{p.field}\"")
+    }
+  }
+  if names.is_empty() {
+    ""
+  } else {
+    let joined = names.join(", ")
+    ", positional=[\{joined}]"
+  }
+}
+
+///|
+fn compute_lowering_order(spec : ElemSpec, ps : Array[Param]) -> Array[Param] {
+  let order : Array[Param] = []
+  for p in ps {
+    if p.kind == "pos_opt" {
+      order.push(p)
+    }
+  }
+  for p in ps {
+    if p.kind == "pos" && spec.pos.contains(p.field) {
+      order.push(p)
+    }
+  }
+  for p in ps {
+    if p.kind == "pos" && !spec.pos.contains(p.field) {
+      order.push(p)
+    }
+  }
+  for p in ps {
+    if p.kind == "named" {
+      order.push(p)
+    }
+  }
+  for p in ps {
+    if p.kind == "variadic" {
+      order.push(p)
+    }
+  }
+  let late : Array[Param] = []
+  let kept : Array[Param] = []
+  for p in order {
+    if spec.optional.contains(p.field) {
+      late.push(p)
+    } else {
+      kept.push(p)
+    }
+  }
+  let mut pos_end = -1
+  for i in 0..<kept.length() {
+    if kept[i].kind == "pos" {
+      pos_end = i
+    }
+  }
+  let final_order : Array[Param] = []
+  for i in 0..<(pos_end + 1) {
+    final_order.push(kept[i])
+  }
+  for p in late {
+    final_order.push(p)
+  }
+  for i in (pos_end + 1)..<kept.length() {
+    final_order.push(kept[i])
+  }
+  final_order
+}
+
+///|
+fn api_kind(spec : ElemSpec, p : Param) -> String {
+  if p.kind == "variadic" {
+    "Variadic"
+  } else if p.kind == "named" {
+    "Named"
+  } else if p.kind == "pos_opt" || spec.optional.contains(p.field) {
+    "PosOpt"
+  } else {
+    "Pos"
+  }
+}
+
+///|
+fn mbt_string(s : String) -> String {
+  Json::string(s).stringify()
+}
+
+///|
+struct ApiElemRow {
+  path : String
+  name : String
+  ctor : Bool
+  set : Bool
+  select : String
+  params : Array[(String, String, String, String)]
+  positional : Array[String]
+  order : Array[String]
+  settable : Array[String]
+  where_ : Array[String]
+}
+
+///|
+struct ApiFuncRow {
+  path : String
+  name : String
+  owner : String
+  params : Array[(String, String, String, String)]
+}
+
+///|
+fn fmt_params(rows : Array[(String, String, String, String)]) -> String {
+  let parts = rows.map(fn(r) {
+    "(\{mbt_string(r.0)}, \{mbt_string(r.1)}, \{r.2}, \{mbt_string(r.3)})"
+  })
+  "[" + parts.join(", ") + "]"
+}
+
+///|
+fn fmt_strings(xs : Array[String]) -> String {
+  "[" + xs.map(mbt_string).join(", ") + "]"
+}
+
+///|
+fn bstr(b : Bool) -> String {
+  if b {
+    "true"
+  } else {
+    "false"
+  }
+}
+
+///|
+async fn emit_api(
+  root : String,
+  api_elems : Array[ApiElemRow],
+  api_funcs : Array[ApiFuncRow],
+) -> Unit {
+  let out : Array[String] = [
+    "// Generated by scripts/docgen.mbtx from gen/manifest.json. DO NOT EDIT.", "",
+    "///|", "/// The generated element constructors, set rules and selectors.", "let api_elems : ReadOnlyArray[ApiElem] = [",
+  ]
+  for e in api_elems {
+    let p = mbt_string(e.path)
+    let n = mbt_string(e.name)
+    let c = bstr(e.ctor)
+    let s = bstr(e.set)
+    let sel = mbt_string(e.select)
+    let prms = fmt_params(e.params)
+    let pos = fmt_strings(e.positional)
+    let ord = fmt_strings(e.order)
+    let stb = fmt_strings(e.settable)
+    let wh = fmt_strings(e.where_)
+    out.push(
+      "  { path: \{p}, name: \{n}, ctor: \{c}, set: \{s}, select: \{sel}, params: \{prms}, positional: \{pos}, order: \{ord}, settable: \{stb}, where_: \{wh} },",
+    )
+  }
+  out.push("]")
+  out.push("")
+  out.push("///|")
+  out.push("/// The generated function facades.")
+  out.push("let api_funcs : ReadOnlyArray[ApiFunc] = [")
+  for f in api_funcs {
+    let p = mbt_string(f.path)
+    let n = mbt_string(f.name)
+    let ow = mbt_string(f.owner)
+    let prms = fmt_params(f.params)
+    out.push("  { path: \{p}, name: \{n}, owner: \{ow}, params: \{prms} },")
+  }
+  out.push("]")
+  let dir = root + "/doc/convert"
+  @fs.mkdir(dir, permission=0o755, recursive=true) catch {
+    _ => ()
+  }
+  @fs.write_file(dir + "/api_gen.mbt", out.join("\n") + "\n")
+}
+
+///|
+async fn emit_element(
+  elems : Array[Map[String, Json]],
+  spec : ElemSpec,
+  out : Array[String],
+  coverage : Array[String],
+  api_elems : Array[ApiElemRow],
+) -> Unit {
+  let elem = find_elem(elems, spec)
+  let params = params_of(spec, elem, coverage)
+  let ev = elem_var(j_str(elem, "ident"), j_str(elem, "file"))
+  let handle = "@library.\{ev}()"
+  let doc = first_sentence(j_str(elem, "doc"))
+  let title = spec.path
+  let required : Array[Param] = []
+  let variadic : Array[Param] = []
+  let optional : Array[Param] = []
+  for p in params {
+    if p.kind == "pos" {
+      required.push(p)
+    } else if p.kind == "variadic" {
+      variadic.push(p)
+    } else {
+      optional.push(p)
+    }
+  }
+  let ordered : Array[Param] = []
+  for p in required {
+    ordered.push(p)
+  }
+  for p in variadic {
+    ordered.push(p)
+  }
+  for p in optional {
+    ordered.push(p)
+  }
+  let index : Map[String, Int32] = Map([])
+  for i in 0..<ordered.length() {
+    index[ordered[i].name] = i
+  }
+  let low_order = compute_lowering_order(spec, params)
+  if spec.ctor {
+    out.push("///|")
+    out.push(doc_comment("`\{title}`: \{doc}"))
+    match spec.review {
+      Some(rev) => {
+        out.push("///")
+        out.push(doc_comment(rev))
+      }
+      None => ()
+    }
+    let states = states_doc(params)
+    if !states.is_empty() {
+      out.push("///")
+      out.push("/// Explicit states besides a value:")
+      for line in states {
+        out.push("/// " + line)
+      }
+    }
+    out.push("pub struct \{spec.name} {\n  priv content : Content\n}\n")
+    out.push("///|")
+    out.push("#callsite(autofill(loc, args_loc))")
+    out.push("pub fn \{spec.name}::\{spec.name}(")
+    for p in required {
+      out.push("  \{p.name} : \{p.mty},")
+    }
+    for p in variadic {
+      out.push("  \{p.name} : \{p.mty},")
+    }
+    for p in optional {
+      out.push("  \{p.name}? : \{p.mty},")
+    }
+    out.push("  extra? : Array[(String, Value)] = [],")
+    out.push("  label? : String,")
+    out.push("  loc~ : SourceLoc,")
+    out.push("  args_loc~ : ArgsLoc,")
+    out.push(") -> \{spec.name} {")
+    out.push("  let args : Array[ArgNode] = []")
+    for p in low_order {
+      let i = index[p.name]
+      if p.kind == "pos" && !spec.pos.contains(p.field) {
+        out.push("  args.push(\{emit_arg(p, i, p.name)})")
+      } else if p.kind == "pos" {
+        out.push("  if extra_arg(extra, \"\{p.field}\") is Some(v) {")
+        out.push(
+          "    args.push({ name: None, value: v, param: \{ordered.length()} })",
+        )
+        out.push("  } else {")
+        out.push("    args.push(\{emit_arg(p, i, p.name)})")
+        out.push("  }")
+      } else if p.kind == "pos_opt" {
+        out.push("  if extra_arg(extra, \"\{p.field}\") is Some(v) {")
+        out.push(
+          "    args.push({ name: None, value: v, param: \{ordered.length()} })",
+        )
+        out.push("  } else if \{p.name} is Some(v) {")
+        let ea = emit_arg(p, i, "v")
+        out.push("    args.push(\{ea})")
+        out.push("  }")
+      } else if p.kind == "variadic" {
+        out.push("  for child in \{p.name} {")
+        let cv = apply_conv(p.conv, "child")
+        out.push("    args.push({ name: None, value: \{cv}, param: \{i} })")
+        out.push("  }")
+      } else {
+        out.push("  if \{p.name} is Some(v) {")
+        let ea = emit_arg(p, i, "v")
+        out.push("    args.push(\{ea})")
+        out.push("  }")
+      }
+    }
+    let pnames = positional_names(spec, params)
+    out.push("  push_extra(args, extra, \{ordered.length()}\{pnames})")
+    out.push("  {")
+    out.push("    content: labelled_call(")
+    out.push(
+      "      { func: FElem(\{handle}), args, origin: Site::new(\"\{spec.name}\", loc, args_loc) },",
+    )
+    out.push("      label,")
+    out.push("      \{ordered.length() + 1},")
+    out.push("    ),")
+    out.push("  }")
+    out.push("}\n")
+    out.push("///|")
+    out.push(
+      "pub impl IntoContent for \{spec.name} with fn into_content(self) {\n  self.content\n}\n",
+    )
+    out.push(deprecated_extend(spec.name, "IntoContent", ["into_content"]))
+    out.push("///|")
+    out.push("/// Interpolation into the text of `Prose`.")
+    out.push(
+      "pub impl @builtin.Show for \{spec.name} with fn output(self, logger) {\n  prose_placeholder(self.content, logger)\n}\n",
+    )
+    out.push(
+      deprecated_extend(spec.name, "@builtin.Show", ["to_string", "output"]),
+    )
+    out.push("///|")
+    out.push(
+      "pub impl @debug.Debug for \{spec.name} with fn to_repr(self) {\n  @debug.Debug::to_repr(self.content)\n}\n",
+    )
+    out.push(deprecated_extend(spec.name, "@debug.Debug", ["to_repr"]))
+  }
+  let settable : Array[Param] = []
+  if !spec.pos.is_empty() {
+    for p in required {
+      if spec.pos.contains(p.field) && !spec.optional.contains(p.field) {
+        settable.push(p)
+      }
+    }
+  }
+  for p in optional {
+    if !spec.optional.contains(p.field) {
+      settable.push(p)
+    }
+  }
+  if spec.set && !settable.is_empty() {
+    let sname = "Set\{spec.name}"
+    out.push("///|")
+    out.push(doc_comment("`set \{title}(..)`."))
+    let states = states_doc(settable)
+    if !states.is_empty() {
+      out.push("///")
+      out.push("/// Explicit states besides a value:")
+      for line in states {
+        out.push("/// " + line)
+      }
+    }
+    out.push("pub struct \{sname} {\n  priv node : SetNode\n}\n")
+    out.push("///|")
+    out.push("#callsite(autofill(loc, args_loc))")
+    out.push("pub fn \{sname}::\{sname}(")
+    for p in settable {
+      out.push("  \{p.name}? : \{p.mty},")
+    }
+    out.push("  extra? : Array[(String, Value)] = [],")
+    out.push("  loc~ : SourceLoc,")
+    out.push("  args_loc~ : ArgsLoc,")
+    out.push(") -> \{sname} {")
+    out.push("  let args : Array[ArgNode] = []")
+    for i in 0..<settable.length() {
+      let p = settable[i]
+      let positional = p.kind == "pos" || p.kind == "pos_opt"
+      let aname = if positional { "None" } else { "Some(\"\{p.field}\")" }
+      if positional {
+        out.push("  if extra_arg(extra, \"\{p.field}\") is Some(v) {")
+        out.push(
+          "    args.push({ name: None, value: v, param: \{settable.length()} })",
+        )
+        out.push("  } else if \{p.name} is Some(v) {")
+      } else {
+        out.push("  if \{p.name} is Some(v) {")
+      }
+      let cv = apply_conv(p.conv, "v")
+      out.push("    args.push({ name: \{aname}, value: \{cv}, param: \{i} })")
+      out.push("  }")
+    }
+    let spnames = positional_names(spec, settable)
+    out.push("  push_extra(args, extra, \{settable.length()}\{spnames})")
+    out.push(
+      "  { node: { func: FElem(\{handle}), args, origin: Site::new(\"\{sname}\", loc, args_loc) } }",
+    )
+    out.push("}\n")
+    out.push("///|")
+    out.push(
+      "pub impl IntoContent for \{sname} with fn into_content(self) {\n  Content::of(NSetRule(self.node))\n}\n",
+    )
+    out.push(deprecated_extend(sname, "IntoContent", ["into_content"]))
+    out.push("///|")
+    out.push("pub impl SetRule for \{sname}\n")
+    out.push("///|")
+    out.push(
+      "pub impl @debug.Debug for \{sname} with fn to_repr(self) {\n  @debug.Debug::to_repr(Content::of(NSetRule(self.node)))\n}\n",
+    )
+    out.push(deprecated_extend(sname, "@debug.Debug", ["to_repr"]))
+  }
+  let where_params : Array[Param] = []
+  if spec.view {
+    let vname = "\{spec.name}View"
+    out.push("///|")
+    out.push(
+      doc_comment(
+        "A `\{title}` element handed to a callback. As content it re-emits the element unchanged.",
+      ),
+    )
+    out.push("pub struct \{vname} {\n  priv content : @library.Content\n}\n")
+    out.push("///|")
+    out.push(
+      "pub impl IntoContent for \{vname} with fn into_content(self) {\n  Content::of(NEngine(self.content))\n}\n",
+    )
+    out.push(deprecated_extend(vname, "IntoContent", ["into_content"]))
+    out.push("///|")
+    out.push("/// Interpolation into the text of `Prose`.")
+    out.push(
+      "pub impl @builtin.Show for \{vname} with fn output(self, logger) {\n  prose_placeholder(Content::of(NEngine(self.content)), logger)\n}\n",
+    )
+    out.push(deprecated_extend(vname, "@builtin.Show", ["to_string", "output"]))
+    out.push("///|")
+    out.push(
+      "pub impl @debug.Debug for \{vname} with fn to_repr(self) {\n  @debug.Debug::to_repr(Content::of(NEngine(self.content)))\n}\n",
+    )
+    out.push(deprecated_extend(vname, "@debug.Debug", ["to_repr"]))
+    out.push("///|")
+    out.push("/// The element as a generic view.")
+    out.push(
+      "pub fn \{vname}::view(self : \{vname}) -> ContentView {\n  ContentView::new(self.content)\n}\n",
+    )
+    let field_ty : Map[String, String] = Map([])
+    for f in j_objs(elem, "fields") {
+      field_ty[j_str(f, "name")] = j_str(f, "ty")
+    }
+    for p in required {
+      if field_ty.get(p.field) == Some("Content") {
+        out.push("///|")
+        out.push("/// The `\{p.field}` of the element.")
+        out.push(
+          "pub fn \{vname}::\{p.name}(self : \{vname}) -> ContentView raise @library.HintedError {\n  ContentView::new(self.content.field_by_name(\"\{p.field}\").cast())\n}\n",
+        )
+      }
+    }
+    for p in optional {
+      if p.kind == "named" &&
+        is_value_type(p.mty) &&
+        !p.mty.has_prefix("Cells[") {
+        where_params.push(p)
+      }
+    }
+    out.push("///|")
+    out.push(
+      doc_comment(
+        "The `\{title}` elements; with arguments, those whose fields have the given values (`\{title}.where(..)`).",
+      ),
+    )
+    let mname = method_name(spec.name)
+    out.push("pub fn Select::\{mname}(")
+    for p in where_params {
+      out.push("  \{p.name}? : \{p.mty},")
+    }
+    out.push(") -> Selector[\{vname}] {")
+    out.push("  let fields : Array[(String, Value)] = []")
+    for p in where_params {
+      out.push("  if \{p.name} is Some(v) {")
+      let cv = apply_conv(p.conv, "v")
+      out.push("    fields.push((\"\{p.field}\", \{cv}))")
+      out.push("  }")
+    }
+    out.push(
+      "  elem_selector(\{handle}, fields, content => \{vname}::{ content, })",
+    )
+    out.push("}\n")
+  }
+  let has_set = spec.set && !settable.is_empty()
+  let by_field : Map[String, Param] = Map([])
+  for p in params {
+    by_field[p.field] = p
+  }
+  let positional : Array[String] = []
+  for f in j_objs(elem, "fields") {
+    let fname = j_str(f, "name")
+    match by_field.get(fname) {
+      Some(p) if p.kind == "pos" || p.kind == "pos_opt" || p.kind == "variadic" =>
+        positional.push(fname)
+      _ => ()
+    }
+  }
+  api_elems.push({
+    path: spec.path,
+    name: spec.name,
+    ctor: spec.ctor,
+    set: has_set,
+    select: if spec.view {
+      method_name(spec.name)
+    } else {
+      ""
+    },
+    params: ordered.map(fn(p) { (p.field, p.name, api_kind(spec, p), p.mty) }),
+    positional,
+    order: low_order.map(fn(p) { p.field }),
+    settable: if has_set {
+      settable.map(fn(p) { p.field })
+    } else {
+      []
+    },
+    where_: where_params.map(fn(p) { p.field }),
+  })
+}
+
+///|
+async fn emit_function(
+  funcs : Array[Map[String, Json]],
+  spec : FuncSpec,
+  out : Array[String],
+  api_funcs : Array[ApiFuncRow],
+) -> Unit {
+  let func = find_func(funcs, spec)
+  let fk = func_key(func)
+  let handle = "@library.native_\{fk}()"
+  let doc = first_sentence(j_str(func, "doc"))
+  let required : Array[Param] = []
+  let optional : Array[Param] = []
+  for prm in j_objs(func, "params") {
+    let pname = j_str(prm, "name")
+    let pty = j_str(prm, "ty")
+    if j_bool(prm, "variadic") {
+      die("\{spec.name}: variadic parameter \{pname}")
+    }
+    let (mty, conv) = match map_type(pty) {
+      Some(p) => p
+      None => {
+        die("\{spec.name}: parameter \{pname} has unmapped type \{pty}")
+        ("", CId)
+      }
+    }
+    let is_named = j_bool(prm, "named")
+    let p : Param = {
+      field: pname,
+      name: param_name(pname),
+      kind: if is_named {
+        "named"
+      } else {
+        "pos"
+      },
+      mty,
+      conv,
+      ty: pty,
+    }
+    if is_named {
+      optional.push(p)
+    } else {
+      required.push(p)
+    }
+  }
+  let ordered : Array[Param] = []
+  for p in required {
+    ordered.push(p)
+  }
+  for p in optional {
+    ordered.push(p)
+  }
+  if spec.api {
+    api_funcs.push({
+      path: spec.path,
+      name: spec.name,
+      owner: spec.owner.unwrap_or(""),
+      params: ordered.map(fn(p) {
+        (p.field, p.name, if p.kind == "pos" { "Pos" } else { "Named" }, p.mty)
+      }),
+    })
+  }
+  out.push("///|")
+  out.push(doc_comment("`\{spec.path}`: \{doc}"))
+  match spec.review {
+    Some(rev) => {
+      out.push("///")
+      out.push(doc_comment(rev))
+    }
+    None => ()
+  }
+  let states = states_doc(ordered)
+  if !states.is_empty() {
+    out.push("///")
+    out.push("/// Explicit states besides a value:")
+    for line in states {
+      out.push("/// " + line)
+    }
+  }
+  match spec.owner {
+    None => {
+      out.push("pub struct \{spec.name} {\n  priv content : Content\n}\n")
+      out.push("///|")
+      out.push("#callsite(autofill(loc, args_loc))")
+      out.push("pub fn \{spec.name}::\{spec.name}(")
+      for p in required {
+        out.push("  \{p.name} : \{p.mty},")
+      }
+      for p in optional {
+        out.push("  \{p.name}? : \{p.mty},")
+      }
+      out.push("  extra? : Array[(String, Value)] = [],")
+      out.push("  label? : String,")
+      out.push("  loc~ : SourceLoc,")
+      out.push("  args_loc~ : ArgsLoc,")
+      out.push(") -> \{spec.name} {")
+      out.push("  let args : Array[ArgNode] = []")
+      for i in 0..<ordered.length() {
+        let p = ordered[i]
+        if p.kind == "pos" {
+          out.push("  args.push(\{emit_arg(p, i, p.name)})")
+        } else {
+          out.push("  if \{p.name} is Some(v) {")
+          let ea = emit_arg(p, i, "v")
+          out.push("    args.push(\{ea})")
+          out.push("  }")
+        }
+      }
+      out.push("  push_extra(args, extra, \{ordered.length()})")
+      out.push("  {")
+      out.push("    content: labelled_call(")
+      out.push(
+        "      { func: FNative(\{handle}), args, origin: Site::new(\"\{spec.name}\", loc, args_loc) },",
+      )
+      out.push("      label,")
+      out.push("      \{ordered.length() + 1},")
+      out.push("    ),")
+      out.push("  }")
+      out.push("}\n")
+      out.push("///|")
+      out.push(
+        "pub impl IntoContent for \{spec.name} with fn into_content(self) {\n  self.content\n}\n",
+      )
+      out.push(deprecated_extend(spec.name, "IntoContent", ["into_content"]))
+      out.push("///|")
+      out.push("/// Interpolation into the text of `Prose`.")
+      out.push(
+        "pub impl @builtin.Show for \{spec.name} with fn output(self, logger) {\n  prose_placeholder(self.content, logger)\n}\n",
+      )
+      out.push(
+        deprecated_extend(spec.name, "@builtin.Show", ["to_string", "output"]),
+      )
+      out.push("///|")
+      out.push(
+        "pub impl @debug.Debug for \{spec.name} with fn to_repr(self) {\n  @debug.Debug::to_repr(self.content)\n}\n",
+      )
+      out.push(deprecated_extend(spec.name, "@debug.Debug", ["to_repr"]))
+    }
+    Some(owner) => {
+      out.push("pub fn \{owner}::\{spec.name}(")
+      for p in required {
+        out.push("  \{p.name} : \{p.mty},")
+      }
+      for p in optional {
+        out.push("  \{p.name}? : \{p.mty},")
+      }
+      out.push(") -> \{owner} {")
+      out.push("  let positional : Array[Value] = []")
+      out.push("  let named : Array[(String, Value)] = []")
+      for p in ordered {
+        if p.kind == "pos" {
+          let cv = apply_conv(p.conv, p.name)
+          out.push("  positional.push(\{cv})")
+        } else {
+          out.push("  if \{p.name} is Some(v) {")
+          let cv = apply_conv(p.conv, "v")
+          out.push("    named.push((\"\{p.field}\", \{cv}))")
+          out.push("  }")
+        }
+      }
+      out.push("  Value(Value::native(\{handle}, positional, named~))")
+      out.push("}\n")
+    }
+  }
+}
+
+///|
+fn count_matches(text : String, re : @regexp.Regexp) -> Int32 {
+  let mut cnt = 0
+  let mut rest = text[:]
+  while true {
+    let m = re.execute(rest)
+    if !m.matched() {
+      break
+    }
+    cnt += 1
+    rest = m.after()
+  }
+  cnt
+}
+
+///|
+async fn audit(root : String) -> Unit {
+  let patterns : Array[(String, @regexp.Regexp, Map[String, Int32])] = [
+    (
+      "@library\\.Content::new\\(",
+      @regexp.compile("@library\\.Content::new\\(") catch {
+        _ => panic()
+      },
+      Map([("lower.mbt", 1)]),
+    ),
+    (
+      "@library\\.Content::from_fields\\(",
+      @regexp.compile("@library\\.Content::from_fields\\(") catch {
+        _ => panic()
+      },
+      Map([]),
+    ),
+    (
+      "@library\\.SpaceElem::shared",
+      @regexp.compile("@library\\.SpaceElem::shared") catch {
+        _ => panic()
+      },
+      Map([("lower.mbt", 2)]),
+    ),
+    (
+      "@library\\.\\w+Elem::(new|packed)\\(",
+      @regexp.compile("@library\\.\\w+Elem::(new|packed)\\(") catch {
+        _ => panic()
+      },
+      Map([]),
+    ),
+    (
+      "\\.with_field\\(",
+      @regexp.compile("\\.with_field\\(") catch {
+        _ => panic()
+      },
+      Map([]),
+    ),
+    (
+      "\\.without_field\\(",
+      @regexp.compile("\\.without_field\\(") catch {
+        _ => panic()
+      },
+      Map([]),
+    ),
+    (
+      "@library\\.StyledElem::new\\(",
+      @regexp.compile("@library\\.StyledElem::new\\(") catch {
+        _ => panic()
+      },
+      Map([]),
+    ),
+    (
+      "@library\\.SequenceElem::new\\(",
+      @regexp.compile("@library\\.SequenceElem::new\\(") catch {
+        _ => panic()
+      },
+      Map([]),
+    ),
+  ]
+  let doc_dir = root + "/doc"
+  let files = @fs.readdir(doc_dir, include_hidden=false, sort=true)
+  let problems : Array[String] = []
+  for name in files {
+    if !name.has_suffix(".mbt") ||
+      name.has_suffix("_test.mbt") ||
+      name.has_suffix("_wbtest.mbt") {
+      continue
+    }
+    let text = @fs.read_file(doc_dir + "/" + name).text()
+    for pat in patterns {
+      let found = count_matches(text, pat.1)
+      let allowed = pat.2.get(name).unwrap_or(0)
+      if found != allowed {
+        problems.push(
+          "doc/\{name}: \{found} uses of /\{pat.0}/, \{allowed} audited",
+        )
+      }
+    }
+  }
+  if !problems.is_empty() {
+    let joined = problems.join("\n  ")
+    die(
+      "element storage is built outside the audited exceptions (docs/edsl-design.md, section 5.3):\n  " +
+      joined,
+    )
+  }
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let mtext = @fs.read_file(root + "/gen/manifest.json").text()
+  let parsed = @json.parse(mtext) catch {
+    e => {
+      die("docgen: failed to parse manifest.json: \{e}")
+      Json::null()
+    }
+  }
+  let manifest = match parsed {
+    Object(m) => m
+    _ => Map([])
+  }
+  let elems = j_objs(manifest, "elems")
+  let funcs = j_objs(manifest, "funcs")
+  let out : Array[String] = [
+    "// Generated by scripts/docgen.mbtx from gen/manifest.json. DO NOT EDIT.", "",
+  ]
+  let coverage : Array[String] = []
+  let api_elems : Array[ApiElemRow] = []
+  let api_funcs : Array[ApiFuncRow] = []
+  let names : Map[String, Bool] = Map([])
+  for spec in elements_spec {
+    if names.contains(spec.name) {
+      die("duplicate name " + spec.name)
+    }
+    names[spec.name] = true
+    emit_element(elems, spec, out, coverage, api_elems)
+  }
+  for spec in funcs_spec {
+    if spec.owner is None {
+      if names.contains(spec.name) {
+        die("duplicate name " + spec.name)
+      }
+      names[spec.name] = true
+    }
+    emit_function(funcs, spec, out, api_funcs)
+  }
+  out.push("///|")
+  out.push(
+    "/// The generated element types: the name of each type, the qualified",
+  )
+  out.push(
+    "/// path of its Typst function and the engine element it constructs.",
+  )
+  out.push(
+    "pub fn generated_elements() -> Array[(String, String, @library.Element)] {",
+  )
+  out.push("  [")
+  for spec in elements_spec {
+    let elem = find_elem(elems, spec)
+    let ev = elem_var(j_str(elem, "ident"), j_str(elem, "file"))
+    out.push("    (\"\{spec.name}\", \"\{spec.path}\", @library.\{ev}()),")
+  }
+  out.push("  ]")
+  out.push("}")
+  @fs.write_file(root + "/doc/elements_gen.mbt", out.join("\n") + "\n")
+  emit_api(root, api_elems, api_funcs)
+  let missing : Array[String] = []
+  for e in elems {
+    let eident = j_str(e, "ident")
+    let efile = j_str(e, "file")
+    let mut covered = false
+    for s in elements_spec {
+      if s.ident == eident && efile.contains(s.file) {
+        covered = true
+        break
+      }
+    }
+    if !covered {
+      let ename = j_str(e, "name")
+      missing.push("\{eident} (\{ename}, \{efile})")
+    }
+  }
+  let cov = StringBuilder()
+  cov.write_string(
+    "# Generated by scripts/docgen.mbtx. Fields and elements without a typed\n",
+  )
+  cov.write_string(
+    "# constructor parameter (reachable through `Call`/`Set`).\n\n",
+  )
+  cov.write_string("## Fields\n")
+  for line in coverage {
+    cov.write_string(line + "\n")
+  }
+  cov.write_string("\n## Elements without a generated constructor\n")
+  for line in missing {
+    cov.write_string(line + "\n")
+  }
+  @fs.write_file(root + "/doc/elements_coverage.txt", cov.to_string())
+  println(
+    "generated \{elements_spec.length()} elements and \{funcs_spec.length()} function facades; \{coverage.length()} fields and \{missing.length()} element structs not covered",
+  )
+  audit(root)
+  println("audit: element storage is only built in the audited exceptions")
+}

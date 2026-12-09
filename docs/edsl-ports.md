@@ -259,7 +259,7 @@ What the engine does not give, and the author still does by hand:
 - `label` is gone: there is no `par` element to carry it. `extra` gives
   further arguments to the `set par`.
 - `Para` is handwritten: an option that `Par` gains in the generator
-  (`scripts/docgen.py`) has to be added to it by hand; until then `extra`
+  (`scripts/docgen.mbtx`) has to be added to it by hand; until then `extra`
   reaches it.
 
 ### 3.2 `Layout`
@@ -303,7 +303,7 @@ height, empty content 0.
 
 ### 3.4 Typed parameters and values
 
-Through `scripts/docgen.py` (type table) and the facades. Each keeps the
+Through `scripts/docgen.mbtx` (type table) and the facades. Each keeps the
 engine's explicit states, and the untyped escape (`extra=`, `Value`) stays.
 
 - `Box(baseline=Length)`: the shift form only (`box(baseline: len)`, how far
@@ -358,7 +358,7 @@ As built (step 2), where the list above could not be taken literally:
   `Paint` too. The lowered values are Typst's `rgb` and `luma`.
 - `Upper`/`Lower` are generated function facades whose argument is content;
   they are left out of the translator's table (`api=False` in
-  `scripts/docgen.py`), since `upper("x")` of a string literal is a string,
+  `scripts/docgen.mbtx`), since `upper("x")` of a string literal is a string,
   not text with a case property.
 - New parameters stand where the engine's fields do, so the parameter
   indices of origins (`Origin.param`, `ArgsLoc`) move for what follows them:

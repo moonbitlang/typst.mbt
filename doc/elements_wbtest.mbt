@@ -25,7 +25,7 @@ fn test_lower() -> Lowering {
 
 ///|
 test "every generated constructor stores the element of its Typst path" {
-  // The specification of `scripts/docgen.py` pairs each EDSL type with a
+  // The specification of `scripts/docgen.mbtx` pairs each EDSL type with a
   // qualified Typst path and an element handle. Resolve the path like
   // `Call` does and check that it denotes that element: element names are
   // not unique (`table.cell`, `grid.cell`), handles are.

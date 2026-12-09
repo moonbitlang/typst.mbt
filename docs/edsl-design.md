@@ -156,10 +156,10 @@ and decide API questions below.
   to their own module later. The engine additions this design needs are
   listed in section 18 (phase 1).
 - `doc/elements_gen.mbt` is produced by a **new generator**
-  `scripts/docgen.py` (section 7). It reads `gen/manifest.json` (the source of
-  `elemgen.py`) and the reviewed specification in the script (the element
+  `scripts/docgen.mbtx` (section 7). It reads `gen/manifest.json` (the source of
+  `elemgen.mbtx`) and the reviewed specification in the script (the element
   list with qualified paths and review notes); it does not reuse
-  `viewgen.py`'s storage access. It also writes `doc/elements_coverage.txt`.
+  `viewgen.mbtx`'s storage access. It also writes `doc/elements_coverage.txt`.
 
 ## 4. Description values
 
@@ -776,8 +776,8 @@ constructor with that function's parameters — positional ones first,
 settable ones as optional labelled parameters with plain values — and it
 lowers by calling the function. Phase 1 writes the three gradient
 constructors by hand; phase 2 generates the function facades from the
-manifest's function metadata, as `docgen.py` does for elements. The
-generator has the mechanism (`FUNCS` in `scripts/docgen.py`): a function
+manifest's function metadata, as `docgen.mbtx` does for elements. The
+generator has the mechanism (`FUNCS` in `scripts/docgen.mbtx`): a function
 that returns content becomes a content type (`Lorem(words)`,
 `PolygonRegular(vertices?, size?, fill?, stroke?)`), a function that
 returns a value a static method of its facade (`Paint::tiling(..)`). The
@@ -962,7 +962,7 @@ positional/named arguments and its functional twin. Phase-1 entries:
 | `polygon`, `curve` | `Polygon(vertices : Array[(Length, Length)], ..)`, `Curve(components, ..)` with `CurveMove`/`CurveLine`/`CurveQuad`/`CurveCubic`/`CurveClose` | a variadic parameter of values is a typed array |
 
 Each generated type's documentation carries its review note with the
-functional twin (`scripts/docgen.py`, `review=`).
+functional twin (`scripts/docgen.mbtx`, `review=`).
 
 ### 7.3 Example
 
@@ -1342,7 +1342,7 @@ design. One fingerprint defect found on the way is fixed here because it
 is a plain bug with a local fix: `Element::fingerprint` wrote the element's
 name, which is not unique (`grid.cell` and `table.cell` are both `cell`);
 every element now has a unique key (its accessor name, emitted by
-`elemgen.py`), which is its fingerprint.
+`elemgen.mbtx`), which is its fingerprint.
 
 Gate: all differential stages unchanged (section 17). Unit tests
 (`library/validate_hosts_wbtest.mbt`, `library/validate_elements_wbtest.mbt`,
@@ -1967,11 +1967,11 @@ and off, invalid inputs with their diagnostics) are ordinary tests of the
    equality, fingerprint and memo rules of section 11; the recorder's
    identity validation of host functions (`fingerprint_hosts_in`,
    `fingerprint_host`); unique element keys as fingerprints
-   (`elemgen.py`); `@eval.check_recipe`;
+   (`elemgen.mbtx`); `@eval.check_recipe`;
    `set_layout_memo_enabled`; the runner's frame normalizer, structural
    dump and `edsl` stage. **EDSL**: description values, lowering (initial
    and callback results), the audited exceptions, units and value facades,
-   `docgen.py` with the phase-1 element list and review notes, rules,
+   `docgen.mbtx` with the phase-1 element list and review notes, rules,
    selectors and views for those elements, `Ctx` (location, counters,
    query, measure, styles), `Markup`/`Equation`/`Call`/`Set`/`Value`, the
    origin registry with located diagnostics and resolution,
