@@ -1,7 +1,7 @@
 //! Generates the oracle of damaged PNGs (`codecs/png_oracle_test.mbt`) from
 //! the real `image` and `png` crates.
 //!
-//! The seeds of `png_corpus.txt` (`scripts/gen_png_corpus.py`: small valid
+//! The seeds of `png_corpus.txt` (`scripts/gen_png_corpus.mbtx`: small valid
 //! PNGs of every colour type and bit depth) are damaged in the ways listed
 //! in `damage` below: every single-bit flip in the first 64 bytes and a
 //! sample of flips in the rest, truncation at every length, bit flips in the

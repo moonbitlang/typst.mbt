@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/math",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -352,9 +353,44 @@ fn join_path(a : String, b : String) -> String {
 }
 
 ///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  @stdio.stderr.write(
+    "gen_synthetic: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
+  "."
+}
+
+///|
 async fn main {
   let argv = @env.args()
-  let out_dir = if argv.length() > 1 { argv[1] } else { "moxcms/testdata" }
+  let out_dir = if argv.length() > 1 {
+    argv[1]
+  } else {
+    join_path(find_root(), "moxcms/testdata")
+  }
   @fs.mkdir(out_dir, recursive=true, allow_exist=true)
   let files : Array[(String, Bytes)] = []
   let srgb_para = para(3, [

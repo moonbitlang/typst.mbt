@@ -5,7 +5,7 @@
 //! `set_limits(Limits::default())` and `DynamicImage::from_decoder`.
 //!
 //! - `codecs/image_oracle_test.mbt`: the cases of `gif_corpus.txt`,
-//!   `webp_corpus.txt` and `image_corpus.txt` (`scripts/gen_image_corpus.py`;
+//!   `webp_corpus.txt` and `image_corpus.txt` (`scripts/gen_image_corpus.mbtx`;
 //!   names are `<format>/<name>`): dimensions, color type, FNV-1a hash of the
 //!   pixel buffer and the ICC profile's length, or the error message.
 //!

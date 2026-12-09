@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -48,36 +49,147 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_ccitt_test_files: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
 ///|
+/// Exact CPython MT19937 PRNG so generated corpora match Python byte for byte.
 struct Rng {
-  mut state : UInt64
+  mt : Array[UInt32]
+  mut index : Int32
 }
 
 ///|
 fn Rng::new(seed : Int32) -> Rng {
-  { state: seed.to_int64().reinterpret_as_uint64(), }
+  let mt : Array[UInt32] = Array::make(624, 0U)
+  let r : Rng = { mt, index: 624, }
+  let key : Array[UInt32] = if seed == 0 {
+    [0U]
+  } else {
+    [seed.reinterpret_as_uint()]
+  }
+  r.init_by_array(key)
+  r
 }
 
 ///|
-fn Rng::next_u64(self : Rng) -> UInt64 {
-  self.state = self.state + 0x9e3779b97f4a7c15UL
-  let mut z = self.state
-  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL
-  z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL
-  z ^ (z >> 31)
+fn Rng::init_genrand(self : Rng, s : UInt32) -> Unit {
+  self.mt[0] = s
+  for i in 1..<624 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = 1812433253U * (prev ^ (prev >> 30)) + i.reinterpret_as_uint()
+  }
+  self.index = 624
 }
 
 ///|
-fn Rng::randrange(self : Rng, lo : Int32, hi : Int32) -> Int32 {
-  lo + (self.next_u64() % (hi - lo).to_uint64()).to_int()
+fn Rng::init_by_array(self : Rng, init_key : Array[UInt32]) -> Unit {
+  self.init_genrand(19650218U)
+  let key_len = init_key.length()
+  let mut i = 1
+  let mut j = 0
+  let mut k = if 624 > key_len { 624 } else { key_len }
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1664525U)) +
+      init_key[j] +
+      j.reinterpret_as_uint()
+    i += 1
+    j += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    if j >= key_len {
+      j = 0
+    }
+    k -= 1
+  }
+  k = 623
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941U)) -
+      i.reinterpret_as_uint()
+    i += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    k -= 1
+  }
+  self.mt[0] = 0x80000000U
+}
+
+///|
+fn Rng::genrand_u32(self : Rng) -> UInt32 {
+  if self.index >= 624 {
+    let upper = 0x80000000U
+    let lower = 0x7fffffffU
+    let matrix_a = 0x9908b0dfU
+    for kk in 0..<227 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk + 397] ^ (y >> 1) ^ mag
+    }
+    for kk in 227..<623 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk - 227] ^ (y >> 1) ^ mag
+    }
+    let y = (self.mt[623] & upper) | (self.mt[0] & lower)
+    let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+    self.mt[623] = self.mt[396] ^ (y >> 1) ^ mag
+    self.index = 0
+  }
+  let mut y = self.mt[self.index]
+  self.index += 1
+  y = y ^ (y >> 11)
+  y = y ^ ((y << 7) & 0x9d2c5680U)
+  y = y ^ ((y << 15) & 0xefc60000U)
+  y = y ^ (y >> 18)
+  y
+}
+
+///|
+fn rng_bit_length(n : Int32) -> Int32 {
+  let mut v = n
+  let mut bits = 0
+  while v > 0 {
+    bits += 1
+    v = v >> 1
+  }
+  bits
+}
+
+///|
+fn Rng::randbelow(self : Rng, n : Int32) -> Int32 {
+  if n <= 1 {
+    return 0
+  }
+  let k = rng_bit_length(n)
+  while true {
+    let r = (self.genrand_u32() >> (32 - k)).reinterpret_as_int()
+    if r < n {
+      return r
+    }
+  }
+  0
 }
 
 ///|
 fn Rng::random(self : Rng) -> Double {
-  (self.next_u64() >> 11).to_double() / 9007199254740992.0
+  let a = self.genrand_u32() >> 5
+  let b = self.genrand_u32() >> 6
+  (a.to_double() * 67108864.0 + b.to_double()) * (1.0 / 9007199254740992.0)
+}
+
+///|
+fn Rng::randrange(self : Rng, lo : Int32, hi : Int32) -> Int32 {
+  lo + self.randbelow(hi - lo)
 }
 
 ///|
@@ -103,21 +215,19 @@ async fn load_tables(root : String) -> Tables {
     @fs.read_file(join_path(root, "hayro/ccitt/state_machine.mbt")).binary(),
   )
   let tuple_re = @regexp.compile("\\((\\d+), (\\d+), 0b([01]+)\\)")
-  fn parse_table(name : String) -> Map[Int32, (Int32, Int32)] {
-    let marker = "let \{name} : FixedArray[(Int, Int, Int)] = ["
-    let start = match src.find(marker) {
-      Some(i) => i + marker.length()
-      None => {
-        println("gen_ccitt_test_files: table \{name} not found")
-        @env.exit(1)
-      }
+  fn parse_table(name : String) -> Map[Int32, (Int32, Int32)] raise {
+    let header_re = @regexp.compile("let \{name}\\b[^=]*=\\s*\\[")
+    let hm = header_re.execute(src)
+    if !hm.matched() {
+      abort("gen_ccitt_test_files: table \{name} not found")
     }
-    let end = match src[start:].find("]") {
-      Some(rel) => start + rel
-      None => src.length()
+    let after = hm.after()
+    let end = match after.find("]") {
+      Some(rel) => rel
+      None => after.length()
     }
     let out : Map[Int32, (Int32, Int32)] = Map([])
-    let mut rest : StringView = src[start:end]
+    let mut rest : StringView = after[:end]
     while true {
       let m = tuple_re.execute(rest)
       if !m.matched() {
@@ -458,7 +568,7 @@ async fn main {
   let out_dir = join_path(root, "hayro/ccitt/testdata")
   let files_dir = join_path(out_dir, "files")
   @fs.mkdir(files_dir, recursive=true, allow_exist=true)
-  for f in @fs.readdir(files_dir, include_hidden=false, sort=false) {
+  for f in @fs.readdir(files_dir, include_hidden=true, sort=false) {
     @fs.remove(join_path(files_dir, f), allow_missing=true)
   }
 

@@ -38,11 +38,11 @@ What a PDF export costs, and the next one in the same process (what
 `typst watch` pays after every edit), is measured by `tests/pdf_bench`: it
 compiles and exports a document several times and prints the two times of
 every round. The document for it is an image deck, which is not in the
-repository but generated: `mkdeck.py` writes 28 screenshots of 1440 x 900
+repository but generated: `mkdeck.mbtx` writes 28 screenshots of 1440 x 900
 pixels, half of them with an alpha channel, on 43 pages.
 
 ```sh
-python3 bench/mkdeck.py _build/deck
+moonx bench/mkdeck.mbtx _build/deck
 moon run tests/pdf_bench --target native --release -- _build/deck/deck.typ 3
 ```
 

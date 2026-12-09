@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -59,6 +60,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_image_corpus: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -155,7 +160,7 @@ fn gif_with_screen(data : Bytes, width : Int32, height : Int32) -> Bytes {
 }
 
 ///|
-fn gif_with_frame(data : Bytes, left : Int32, top : Int32) -> Bytes {
+async fn gif_with_frame(data : Bytes, left : Int32, top : Int32) -> Bytes {
   let (head, rest) = gif_split(data)
   let mut idx = -1
   for i in 0..<rest.length() {
@@ -163,6 +168,12 @@ fn gif_with_frame(data : Bytes, left : Int32, top : Int32) -> Bytes {
       idx = i
       break
     }
+  }
+  if idx < 0 {
+    @stdio.stderr.write(
+      "gen_image_corpus: GIF image descriptor (0x2c) not found\n",
+    )
+    @env.exit(1)
   }
   let new_rest = cat([
     rest[:idx + 1].to_owned(),
@@ -235,7 +246,7 @@ async fn dev_assets_images() -> String {
       }
     }
   }
-  println("typst-dev-assets checkout not found")
+  @stdio.stderr.write("gen_image_corpus: typst-dev-assets checkout not found\n")
   @env.exit(1)
 }
 
@@ -307,18 +318,32 @@ async fn main {
   cases.push(("gif/unknown-block-eof", cat([head, b"\x99"])))
   cases.push(("gif/unknown-block", cat([head, b"\x99\x00"])))
 
-  let mut vp8l = b""
+  let mut vp8l : Bytes? = None
   for item in webp_chunks(webps.get("lossless-px2x2a-z0").unwrap()) {
     if item.0 == b"VP8L" {
-      vp8l = item.1
+      vp8l = Some(item.1)
       break
     }
   }
-  let mut vp8 = b""
+  let vp8l = match vp8l {
+    Some(b) => b
+    None => {
+      @stdio.stderr.write("gen_image_corpus: VP8L chunk not found\n")
+      @env.exit(1)
+    }
+  }
+  let mut vp8 : Bytes? = None
   for item in webp_chunks(webps.get("lossy-grad37x23-q75").unwrap()) {
     if item.0 == b"VP8 " {
-      vp8 = item.1
+      vp8 = Some(item.1)
       break
+    }
+  }
+  let vp8 = match vp8 {
+    Some(b) => b
+    None => {
+      @stdio.stderr.write("gen_image_corpus: VP8 chunk not found\n")
+      @env.exit(1)
     }
   }
   let profile = b"icc-profile-bytes"

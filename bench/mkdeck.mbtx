@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -74,40 +75,166 @@ fn encode_png(
 }
 
 ///|
-/// Deterministic seeded PRNG (SplitMix64) so two runs give identical files.
+/// Exact CPython MT19937 PRNG so generated corpora match Python byte for byte.
 struct Rng {
-  mut state : UInt64
+  mt : Array[UInt32]
+  mut index : Int32
 }
 
 ///|
 fn Rng::new(seed : Int32) -> Rng {
-  { state: seed.to_int64().reinterpret_as_uint64(), }
+  let mt : Array[UInt32] = Array::make(624, 0U)
+  let r : Rng = { mt, index: 624, }
+  let key : Array[UInt32] = if seed == 0 {
+    [0U]
+  } else {
+    [seed.reinterpret_as_uint()]
+  }
+  r.init_by_array(key)
+  r
 }
 
 ///|
-fn Rng::next_u64(self : Rng) -> UInt64 {
-  self.state = self.state + 0x9e3779b97f4a7c15UL
-  let mut z = self.state
-  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL
-  z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL
-  z ^ (z >> 31)
+fn Rng::init_genrand(self : Rng, s : UInt32) -> Unit {
+  self.mt[0] = s
+  for i in 1..<624 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = 1812433253U * (prev ^ (prev >> 30)) + i.reinterpret_as_uint()
+  }
+  self.index = 624
+}
+
+///|
+fn Rng::init_by_array(self : Rng, init_key : Array[UInt32]) -> Unit {
+  self.init_genrand(19650218U)
+  let key_len = init_key.length()
+  let mut i = 1
+  let mut j = 0
+  let mut k = if 624 > key_len { 624 } else { key_len }
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1664525U)) +
+      init_key[j] +
+      j.reinterpret_as_uint()
+    i += 1
+    j += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    if j >= key_len {
+      j = 0
+    }
+    k -= 1
+  }
+  k = 623
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941U)) -
+      i.reinterpret_as_uint()
+    i += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    k -= 1
+  }
+  self.mt[0] = 0x80000000U
+}
+
+///|
+fn Rng::genrand_u32(self : Rng) -> UInt32 {
+  if self.index >= 624 {
+    let upper = 0x80000000U
+    let lower = 0x7fffffffU
+    let matrix_a = 0x9908b0dfU
+    for kk in 0..<227 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk + 397] ^ (y >> 1) ^ mag
+    }
+    for kk in 227..<623 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk - 227] ^ (y >> 1) ^ mag
+    }
+    let y = (self.mt[623] & upper) | (self.mt[0] & lower)
+    let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+    self.mt[623] = self.mt[396] ^ (y >> 1) ^ mag
+    self.index = 0
+  }
+  let mut y = self.mt[self.index]
+  self.index += 1
+  y = y ^ (y >> 11)
+  y = y ^ ((y << 7) & 0x9d2c5680U)
+  y = y ^ ((y << 15) & 0xefc60000U)
+  y = y ^ (y >> 18)
+  y
+}
+
+///|
+fn rng_bit_length(n : Int32) -> Int32 {
+  let mut v = n
+  let mut bits = 0
+  while v > 0 {
+    bits += 1
+    v = v >> 1
+  }
+  bits
+}
+
+///|
+fn Rng::randbelow(self : Rng, n : Int32) -> Int32 {
+  if n <= 1 {
+    return 0
+  }
+  let k = rng_bit_length(n)
+  while true {
+    let r = (self.genrand_u32() >> (32 - k)).reinterpret_as_int()
+    if r < n {
+      return r
+    }
+  }
+  0
+}
+
+///|
+fn Rng::random(self : Rng) -> Double {
+  let a = self.genrand_u32() >> 5
+  let b = self.genrand_u32() >> 6
+  (a.to_double() * 67108864.0 + b.to_double()) * (1.0 / 9007199254740992.0)
 }
 
 ///|
 fn Rng::randrange(self : Rng, lo : Int32, hi : Int32) -> Int32 {
-  let span = (hi - lo).to_uint64()
-  lo + (self.next_u64() % span).to_int()
+  lo + self.randbelow(hi - lo)
 }
 
 ///|
 fn Rng::random_below(self : Rng, threshold : Double) -> Bool {
-  let v = (self.next_u64() >> 11).to_double() / 9007199254740992.0
-  v < threshold
+  self.random() < threshold
 }
 
 ///|
-fn Rng::next_byte(self : Rng) -> Byte {
-  (self.next_u64() & 0xFFUL).to_byte()
+fn Rng::randbytes(self : Rng, n : Int32) -> Bytes {
+  let buf = Buffer(capacity=n)
+  let full = n / 4
+  for _ in 0..<full {
+    let w = self.genrand_u32()
+    buf.write_byte((w & 0xFFU).to_byte())
+    buf.write_byte(((w >> 8) & 0xFFU).to_byte())
+    buf.write_byte(((w >> 16) & 0xFFU).to_byte())
+    buf.write_byte(((w >> 24) & 0xFFU).to_byte())
+  }
+  let rem = n % 4
+  if rem > 0 {
+    let mut w = self.genrand_u32() >> (32 - rem * 8)
+    for _ in 0..<rem {
+      buf.write_byte((w & 0xFFU).to_byte())
+      w = w >> 8
+    }
+  }
+  buf.to_bytes()
 }
 
 ///|
@@ -222,11 +349,12 @@ fn screenshot(
       None => ()
     }
     if photo_y <= y && y < photo_y + photo_h {
+      let noise = rng.randbytes(photo_w * 3)
       for x in 0..<photo_w {
         let base = (photo_x + x) * channels
-        row[base] = rng.next_byte()
-        row[base + 1] = rng.next_byte()
-        row[base + 2] = rng.next_byte()
+        row[base] = noise[x * 3]
+        row[base + 1] = noise[x * 3 + 1]
+        row[base + 2] = noise[x * 3 + 2]
         if alpha {
           let a = min_int(255, 510 * (photo_w - x) / photo_w) * edge / 255
           row[base + 3] = a.to_byte()
@@ -316,6 +444,17 @@ fn join_path(a : String, b : String) -> String {
 }
 
 ///|
+async fn parse_flag_int(flag : String, raw : String) -> Int32 {
+  @string.parse_int(raw) catch {
+    _ => {
+      @stdio.stderr.write("mkdeck: invalid integer for \{flag}: \{raw}\n")
+      @env.exit(2)
+      0
+    }
+  }
+}
+
+///|
 async fn main {
   let argv = @env.args()
   let mut dir : String? = None
@@ -324,38 +463,52 @@ async fn main {
   let mut height = 900
   let mut i = 1
   while i < argv.length() {
-    match argv[i] {
-      "--images" => {
-        i += 1
-        images = @string.parse_int(argv[i])
+    let a = argv[i]
+    if a == "--images" || a == "--width" || a == "--height" {
+      if i + 1 >= argv.length() {
+        @stdio.stderr.write("mkdeck: \{a} requires a value\n")
+        @env.exit(2)
       }
-      "--width" => {
-        i += 1
-        width = @string.parse_int(argv[i])
+      i += 1
+      let v = parse_flag_int(a, argv[i])
+      if a == "--images" {
+        images = v
+      } else if a == "--width" {
+        width = v
+      } else {
+        height = v
       }
-      "--height" => {
-        i += 1
-        height = @string.parse_int(argv[i])
-      }
-      "-h" | "--help" => {
-        println(
-          "Usage: moonx bench/mkdeck.mbtx DIR [--images 28] [--width 1440] [--height 900]",
-        )
-        @env.exit(0)
-      }
-      a => dir = Some(a)
+    } else if a.has_prefix("--images=") {
+      images = parse_flag_int("--images", a[9:].to_owned())
+    } else if a.has_prefix("--width=") {
+      width = parse_flag_int("--width", a[8:].to_owned())
+    } else if a.has_prefix("--height=") {
+      height = parse_flag_int("--height", a[9:].to_owned())
+    } else if a == "-h" || a == "--help" {
+      println(
+        "Usage: moonx bench/mkdeck.mbtx DIR [--images 28] [--width 1440] [--height 900]",
+      )
+      @env.exit(0)
+    } else if a.has_prefix("-") {
+      @stdio.stderr.write("mkdeck: unrecognized argument: \{a}\n")
+      @env.exit(2)
+    } else if dir is None {
+      dir = Some(a)
+    } else {
+      @stdio.stderr.write("mkdeck: unexpected extra argument: \{a}\n")
+      @env.exit(2)
     }
     i += 1
   }
   let out_dir = match dir {
     Some(d) => d
     None => {
-      println("mkdeck: DIR is required")
+      @stdio.stderr.write("mkdeck: DIR is required\n")
       @env.exit(2)
     }
   }
   if images < 2 || images % 2 != 0 {
-    println("mkdeck: --images must be even and at least 2")
+    @stdio.stderr.write("mkdeck: --images must be even and at least 2\n")
     @env.exit(2)
   }
   @fs.mkdir(out_dir, recursive=true, allow_exist=true)

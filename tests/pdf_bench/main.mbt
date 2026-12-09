@@ -17,7 +17,7 @@
 //
 // What is kept between exports is what `pdf/image.mbt` keeps of a raster
 // image, its compressed samples (the document for it is the deck of
-// `bench/mkdeck.py`), the compressed content streams (`pdf/deflate.mbt`)
+// `bench/mkdeck.mbtx`), the compressed content streams (`pdf/deflate.mbt`)
 // and the subsets of the fonts (`pdf/subset.mbt`). Peak memory is the
 // caller's to measure (`/usr/bin/time -l`).
 //

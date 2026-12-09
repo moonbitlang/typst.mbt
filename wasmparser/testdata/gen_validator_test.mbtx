@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/async@0.22.11/process",
 }
 ---
@@ -50,6 +51,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_validator_test: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
