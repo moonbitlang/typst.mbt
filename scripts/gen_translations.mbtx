@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -45,11 +46,15 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_translations: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
 ///|
-fn parse_bundle(text : String) -> Array[(String, String)] {
+async fn parse_bundle(text : String) -> Array[(String, String)] {
   let bundle : Array[(String, String)] = []
   let keys : Map[String, Unit] = Map([])
   let trimmed = text.trim()
@@ -69,18 +74,20 @@ fn parse_bundle(text : String) -> Array[(String, String)] {
     let eq = match clean.find("=") {
       Some(i) => i
       None => {
-        println("malformed translation file: line without \"=\"")
+        @stdio.stderr.write("malformed translation file: line without \"=\"\n")
         @env.exit(1)
       }
     }
     let key = clean[:eq].trim().to_owned()
     let val = clean[eq + 1:].trim().to_owned()
     if val.is_empty() {
-      println("malformed translation file: empty translation value")
+      @stdio.stderr.write(
+        "malformed translation file: empty translation value" + "\n",
+      )
       @env.exit(1)
     }
     if keys.contains(key) {
-      println("malformed translation file: duplicate key")
+      @stdio.stderr.write("malformed translation file: duplicate key" + "\n")
       @env.exit(1)
     }
     keys[key] = ()

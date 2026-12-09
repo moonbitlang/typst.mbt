@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -58,6 +59,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_lorem: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -73,7 +78,7 @@ async fn find_cargo_crate(subpath : String) -> String {
       return cand
     }
   }
-  println("gen_lorem: could not find \{subpath} in \{reg}")
+  @stdio.stderr.write("gen_lorem: could not find \{subpath} in \{reg}" + "\n")
   @env.exit(1)
 }
 
@@ -93,7 +98,7 @@ async fn main {
     let (name, file) = spec
     let text = @utf8.decode_lossy(@fs.read_file(join_path(src, file)).binary())
     if !text.has_suffix("\n") {
-      println("expected trailing newline")
+      @stdio.stderr.write("expected trailing newline" + "\n")
       @env.exit(1)
     }
     out.push("///|")

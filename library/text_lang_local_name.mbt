@@ -1,6 +1,6 @@
 // Port of the local name lookup of `typst-library/src/text/lang.rs`
 // (`LocalName`, `localized_str`, `parse_language_bundle`). The bundles are
-// generated into `translations_gen.mbt` by `scripts/gen_translations.py`.
+// generated into `translations_gen.mbt` by `scripts/gen_translations.mbtx`.
 
 ///|
 /// Retrieves the localized string for a given language and region.

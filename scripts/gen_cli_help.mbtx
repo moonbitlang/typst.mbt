@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/async@0.22.11/process",
 }
 ---
@@ -52,6 +53,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_cli_help: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -69,7 +74,7 @@ async fn capture(binary : String, args : Array[String]) -> String {
   )
   if code != 0 {
     let err = @utf8.decode_lossy(stderr_data.binary())
-    println("gen_cli_help: command failed (\{code}): \{err}")
+    @stdio.stderr.write("gen_cli_help: command failed (\{code}): \{err}" + "\n")
     @env.exit(1)
   }
   let mut text = @utf8.decode_lossy(stdout_data.binary())
@@ -81,9 +86,11 @@ async fn capture(binary : String, args : Array[String]) -> String {
 }
 
 ///|
-fn format_literal(text : String) -> String {
+async fn format_literal(text : String) -> String {
   if !text.has_suffix("\n") {
-    println("gen_cli_help: expected trailing newline in help output")
+    @stdio.stderr.write(
+      "gen_cli_help: expected trailing newline in help output" + "\n",
+    )
     @env.exit(1)
   }
   let buf = StringBuilder()

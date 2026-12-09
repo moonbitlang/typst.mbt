@@ -12,7 +12,7 @@ async fn main {
   let argv = @env.args()
   for i in 1..<argv.length() {
     let path = argv[i]
-    println("===== \{path}")
+    @stdio.stdout.write("===== \{path}\n")
     let text = @utf8.decode_lossy(@fs.read_file(path).binary())
     let lines : Array[String] = []
     for raw in text.split("\n") {

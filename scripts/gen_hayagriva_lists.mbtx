@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -60,6 +61,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_hayagriva_lists: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -102,7 +107,7 @@ async fn crate_dir(root : String) -> (String, String) {
   let re = @regexp.compile("name = \"hayagriva\"\\nversion = \"([^\"]+)\"")
   let m = re.execute(lock)
   if !m.matched() {
-    println("hayagriva version not found in Cargo.lock")
+    @stdio.stderr.write("hayagriva version not found in Cargo.lock" + "\n")
     @env.exit(1)
   }
   let version = m.get(1).unwrap().to_owned()
@@ -121,7 +126,9 @@ async fn crate_dir(root : String) -> (String, String) {
       }
     }
   }
-  println("hayagriva \{version} not found in the cargo registry")
+  @stdio.stderr.write(
+    "hayagriva \{version} not found in the cargo registry" + "\n",
+  )
   @env.exit(1)
 }
 
@@ -143,7 +150,7 @@ async fn extract_lists(path : String) -> Array[(String, Array[String])] {
     let end_idx = match after.find("];") {
       Some(i) => i
       None => {
-        println("unterminated array for \{name}")
+        @stdio.stderr.write("unterminated array for \{name}" + "\n")
         @env.exit(1)
       }
     }
@@ -158,7 +165,9 @@ async fn extract_lists(path : String) -> Array[(String, Array[String])] {
       body = im.after()
     }
     if items.length() != n {
-      println("\{name}: expected \{n} items, got \{items.length()}")
+      @stdio.stderr.write(
+        "\{name}: expected \{n} items, got \{items.length()}" + "\n",
+      )
       @env.exit(1)
     }
     out.push((name, items))

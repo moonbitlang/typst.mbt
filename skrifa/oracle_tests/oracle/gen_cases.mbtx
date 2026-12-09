@@ -180,7 +180,12 @@ async fn main {
         "FontFile" => ["t1", "cff"]
         "FontFile2" => ["otf", "otfh"]
         "FontFile3" => ["cff", "otf"]
-        _ => continue
+        _ => {
+          @stdio.stderr.write(
+            "gen_cases: unknown font stream key `\{key}` in \{full}\n",
+          )
+          @env.exit(1)
+        }
       }
       let slen = data.length()
       let sfnv = fnv(data)

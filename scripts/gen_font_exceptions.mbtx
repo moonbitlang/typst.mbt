@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -20,7 +21,7 @@ async fn main {
   let start = match src.find(marker) {
     Some(i) => i
     None => {
-      println("gen_font_exceptions: phf::phf_map! not found")
+      @stdio.stderr.write("gen_font_exceptions: phf::phf_map! not found" + "\n")
       @env.exit(1)
     }
   }
@@ -55,7 +56,9 @@ async fn main {
         "weight" => weight = "Some(FontWeight(\{arg}))"
         "stretch" => stretch = "Some(FontStretch(\{arg}))"
         _ => {
-          println("gen_font_exceptions: unknown call \{call}")
+          @stdio.stderr.write(
+            "gen_font_exceptions: unknown call \{call}" + "\n",
+          )
           @env.exit(1)
         }
       }

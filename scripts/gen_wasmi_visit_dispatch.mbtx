@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -44,6 +45,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_wasmi_visit_dispatch: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -70,14 +75,18 @@ async fn main {
   let enum_start = match text.find(marker) {
     Some(i) => i + marker.length()
     None => {
-      println("gen_wasmi_visit_dispatch: Operator enum not found")
+      @stdio.stderr.write(
+        "gen_wasmi_visit_dispatch: Operator enum not found" + "\n",
+      )
       @env.exit(1)
     }
   }
   let enum_end = match text[enum_start:].find("\n}") {
     Some(rel) => enum_start + rel
     None => {
-      println("gen_wasmi_visit_dispatch: unterminated Operator enum")
+      @stdio.stderr.write(
+        "gen_wasmi_visit_dispatch: unterminated Operator enum" + "\n",
+      )
       @env.exit(1)
     }
   }
@@ -110,7 +119,9 @@ async fn main {
   for line in lines {
     let m = var_re.execute(line)
     if !m.matched() {
-      println("gen_wasmi_visit_dispatch: bad variant line: \{line}")
+      @stdio.stderr.write(
+        "gen_wasmi_visit_dispatch: bad variant line: \{line}" + "\n",
+      )
       @env.exit(1)
     }
     let vname = m.get(1).unwrap().to_owned()
@@ -121,7 +132,9 @@ async fn main {
           let part = raw_part.to_owned()
           let fm = field_re.execute(part)
           if !fm.matched() {
-            println("gen_wasmi_visit_dispatch: bad field: \{part}")
+            @stdio.stderr.write(
+              "gen_wasmi_visit_dispatch: bad field: \{part}" + "\n",
+            )
             @env.exit(1)
           }
           fields.push(

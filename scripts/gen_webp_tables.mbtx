@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -60,6 +61,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_webp_tables: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -90,7 +95,9 @@ async fn find_vp8_rs() -> String {
       }
     }
   }
-  println("image-webp-0.2.4/src/vp8.rs not found; pass path as argument")
+  @stdio.stderr.write(
+    "image-webp-0.2.4/src/vp8.rs not found; pass path as argument" + "\n",
+  )
   @env.exit(1)
 }
 
@@ -126,7 +133,7 @@ async fn main {
     let re = @regexp.compile("const \{name}\\s*:[^=]*=\\s*\\[")
     let m = re.execute(text)
     if !m.matched() {
-      println("table not found: \{name}")
+      @stdio.stderr.write("table not found: \{name}" + "\n")
       @env.exit(1)
     }
     let after = m.after()

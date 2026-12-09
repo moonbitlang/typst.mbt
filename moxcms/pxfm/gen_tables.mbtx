@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -45,6 +46,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_tables: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -124,19 +129,19 @@ fn u64_to_hex(v : UInt64) -> String {
 }
 
 ///|
-fn extract_hex_values(src : String, name : String) -> Array[UInt64] raise {
+async fn extract_hex_values(src : String, name : String) -> Array[UInt64] {
   let start_re = @regexp.compile("static\\s+\{name}\\s*:[^=]*=\\s*")
   let end_re = @regexp.compile("\\]\\s*\\)?\\s*;")
   let hex_re = @regexp.compile("0x([0-9a-fA-F_]+)")
   let m = start_re.execute(src)
   if !m.matched() {
-    println("table \{name} not found")
+    @stdio.stderr.write("table \{name} not found" + "\n")
     @env.exit(1)
   }
   let after = m.after()
   let em = end_re.execute(after)
   if !em.matched() {
-    println("table \{name} end not found")
+    @stdio.stderr.write("table \{name} end not found" + "\n")
     @env.exit(1)
   }
   let body = strip_line_comments(em.before().to_owned())
@@ -154,19 +159,19 @@ fn extract_hex_values(src : String, name : String) -> Array[UInt64] raise {
 }
 
 ///|
-fn extract_signed_hex(src : String, name : String) -> Array[Int32] raise {
+async fn extract_signed_hex(src : String, name : String) -> Array[Int32] {
   let start_re = @regexp.compile("static\\s+\{name}\\s*:[^=]*=\\s*")
   let end_re = @regexp.compile("\\]\\s*;")
   let hex_re = @regexp.compile("(-?)0x([0-9a-fA-F]+)")
   let m = start_re.execute(src)
   if !m.matched() {
-    println("table \{name} not found")
+    @stdio.stderr.write("table \{name} not found" + "\n")
     @env.exit(1)
   }
   let after = m.after()
   let em = end_re.execute(after)
   if !em.matched() {
-    println("table \{name} end not found")
+    @stdio.stderr.write("table \{name} end not found" + "\n")
     @env.exit(1)
   }
   let body = strip_line_comments(em.before().to_owned())
@@ -186,10 +191,10 @@ fn extract_signed_hex(src : String, name : String) -> Array[Int32] raise {
 }
 
 ///|
-fn extract_dyadic(
+async fn extract_dyadic(
   src : String,
   name : String,
-) -> Array[(Bool, Int32, UInt64, UInt64)] raise {
+) -> Array[(Bool, Int32, UInt64, UInt64)] {
   let start_re = @regexp.compile("static\\s+\{name}\\s*:[^=]*=")
   let end_re = @regexp.compile("\\]\\s*;")
   let item_re = @regexp.compile(
@@ -197,13 +202,13 @@ fn extract_dyadic(
   )
   let m = start_re.execute(src)
   if !m.matched() {
-    println("table \{name} not found")
+    @stdio.stderr.write("table \{name} not found" + "\n")
     @env.exit(1)
   }
   let after = m.after()
   let em = end_re.execute(after)
   if !em.matched() {
-    println("table \{name} end not found")
+    @stdio.stderr.write("table \{name} end not found" + "\n")
     @env.exit(1)
   }
   let body = strip_line_comments(em.before().to_owned())
@@ -318,7 +323,9 @@ async fn main {
     )
     let values = extract_signed_hex(src, name)
     if values.length() != n {
-      println("\{name}: expected \{n} entries, got \{values.length()}")
+      @stdio.stderr.write(
+        "\{name}: expected \{n} entries, got \{values.length()}" + "\n",
+      )
       @env.exit(1)
     }
     out.push("///|")
@@ -344,7 +351,9 @@ async fn main {
     )
     let values = extract_dyadic(src, name)
     if values.length() != n {
-      println("\{name}: expected \{n} entries, got \{values.length()}")
+      @stdio.stderr.write(
+        "\{name}: expected \{n} entries, got \{values.length()}" + "\n",
+      )
       @env.exit(1)
     }
     out.push("///|")

@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -44,6 +45,10 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_jbig2_huffman_tables: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
 }
 
@@ -98,7 +103,7 @@ async fn main {
     let end_idx = match after.find("\n];") {
       Some(i) => i
       None => {
-        println("unterminated table \{name}")
+        @stdio.stderr.write("unterminated table \{name}" + "\n")
         @env.exit(1)
       }
     }
@@ -134,11 +139,13 @@ async fn main {
         )
         continue
       }
-      println("unexpected line in \{name}: \{line}")
+      @stdio.stderr.write("unexpected line in \{name}: \{line}" + "\n")
       @env.exit(1)
     }
     if nodes.length() != 43 {
-      println("\{name}: expected 43 nodes, got \{nodes.length()}")
+      @stdio.stderr.write(
+        "\{name}: expected 43 nodes, got \{nodes.length()}" + "\n",
+      )
       @env.exit(1)
     }
     out.push("///|")
@@ -153,7 +160,7 @@ async fn main {
     rest = after[end_idx + 3:]
   }
   if count != 15 {
-    println("expected 15 tables, got \{count}")
+    @stdio.stderr.write("expected 15 tables, got \{count}" + "\n")
     @env.exit(1)
   }
   let path = join_path(root, "hayro/jbig2/huffman_tables_gen.mbt")

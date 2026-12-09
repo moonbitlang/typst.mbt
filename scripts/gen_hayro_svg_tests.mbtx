@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/async@0.22.11/fs",
   "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
 }
 ---
 
@@ -44,7 +45,58 @@ async fn find_root() -> String {
     }
     cur = parent
   }
+  @stdio.stderr.write(
+    "gen_hayro_svg_tests: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
   "."
+}
+
+///|
+fn normalize_abs(path : String) -> Array[String] {
+  let parts : Array[String] = []
+  for raw in path.split("/") {
+    let seg = raw.to_owned()
+    if seg.is_empty() || seg == "." {
+      continue
+    }
+    if seg == ".." {
+      if !parts.is_empty() {
+        ignore(parts.pop())
+      }
+    } else {
+      parts.push(seg)
+    }
+  }
+  parts
+}
+
+///|
+fn relpath(path : String, cwd : String, root : String) -> String {
+  let abs_path = if path.has_prefix("/") { path } else { join_path(cwd, path) }
+  let p_parts = normalize_abs(abs_path)
+  let r_parts = normalize_abs(root)
+  let mut common = 0
+  let min_len = if p_parts.length() < r_parts.length() {
+    p_parts.length()
+  } else {
+    r_parts.length()
+  }
+  while common < min_len && p_parts[common] == r_parts[common] {
+    common += 1
+  }
+  let out : Array[String] = []
+  for _ in common..<r_parts.length() {
+    out.push("..")
+  }
+  for i in common..<p_parts.length() {
+    out.push(p_parts[i])
+  }
+  if out.is_empty() {
+    "."
+  } else {
+    out.join("/")
+  }
 }
 
 ///|
@@ -74,13 +126,13 @@ fn hex16(v : UInt64) -> String {
 async fn main {
   let argv = @env.args()
   if argv.length() < 3 {
-    println(
-      "Usage: moonx scripts/gen_hayro_svg_tests.mbtx <oracle-binary> <pdf>[@page] ...",
+    @stdio.stderr.write(
+      "Usage: moonx scripts/gen_hayro_svg_tests.mbtx <oracle-binary> <pdf>[@page] ...\n",
     )
     @env.exit(2)
   }
   let root = find_root()
-  let root_prefix = if root.has_suffix("/") { root } else { root + "/" }
+  let cwd = @env.current_dir().unwrap_or(root)
   let oracle = argv[1]
   let lines : Array[String] = [
     "# path\tpage\tlength\tfnv1a64 of hayro_svg::convert (Typst settings)",
@@ -101,15 +153,13 @@ async fn main {
       page.to_string(),
     ])
     if code != 0 {
-      println("gen_hayro_svg_tests: oracle exited with \{code} for \{arg}")
+      @stdio.stderr.write(
+        "gen_hayro_svg_tests: oracle exited with \{code} for \{arg}\n",
+      )
       @env.exit(1)
     }
     let out = stdout_data.binary()
-    let rel = if path.has_prefix("/") && path.has_prefix(root_prefix) {
-      path[root_prefix.length():].to_owned()
-    } else {
-      path
-    }
+    let rel = relpath(path, cwd, root)
     lines.push("\{rel}\t\{page}\t\{out.length()}\t\{hex16(fnv1a64(out))}")
   }
   let out_path = join_path(root, "hayro/svg/testdata/expected.tsv")

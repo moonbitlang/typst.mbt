@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
   "moonbitlang/regexp@0.3.7",
 }
 ---
@@ -47,7 +48,9 @@ async fn find_cargo_crate(subpath : String) -> String {
       return cand
     }
   }
-  println("gen_unicode_vo: could not find \{subpath} in \{reg}")
+  @stdio.stderr.write(
+    "gen_unicode_vo: could not find \{subpath} in \{reg}" + "\n",
+  )
   @env.exit(1)
 }
 
