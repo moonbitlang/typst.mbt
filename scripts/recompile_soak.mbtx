@@ -1,0 +1,521 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Soak run of the `recompile` stage (tests/recompile/README.md).
+///
+/// Usage:
+///   moonx scripts/recompile_soak.mbtx [--minutes M] [--jobs N] [--seed S]
+///       [--all] [--sequences K] [--steps T] [--cold C] [--timeout MIN]
+///       [--only NAME] [--match TEXT] [--runner PATH]
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  "."
+}
+
+///|
+struct Config {
+  sequences : Int32
+  steps : Int32
+  cold : Int32
+  timeout : Double
+  all : Bool
+  runner : String
+  root : String
+  out_dir : String
+}
+
+///|
+let re_stats : @regexp.Regexp = @regexp.compile(
+  "^recompile: (\\d+) documents, (\\d+) sequences, (\\d+) steps, (\\d+) compilations",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_summary : @regexp.Regexp = @regexp.compile(
+  "^recompile(?: packages| upstream)?: (\\d+) passed, (\\d+) failed",
+) catch {
+  _ => panic()
+}
+
+///|
+async fn call_cmd(
+  root : String,
+  cmd : String,
+  args : Array[String],
+  timeout_sec : Double,
+) -> (Int32?, String) {
+  let timeout_ms = (timeout_sec * 1000.0).to_int()
+  let res = @async.with_timeout_opt(timeout_ms, async fn() {
+    let (code, output) = @process.collect_output_merged(cmd, args, cwd=root[:])
+    (code, output.text())
+  })
+  match res {
+    Some((code, text)) => (Some(code), text)
+    None => (None, "")
+  }
+}
+
+///|
+async fn replay(cfg : Config, step_dir : String) -> (String?, String) {
+  let args : Array[String] = ["recompile", "--replay=" + step_dir]
+  if cfg.all {
+    args.push("--all")
+  }
+  let (code, out) = call_cmd(cfg.root, cfg.runner, args, cfg.timeout * 60.0)
+  if code != Some(0) {
+    return (None, out)
+  }
+  for line_v in out.split("\n") {
+    let line = line_v.to_owned()
+    if line.has_prefix("DIGEST ") {
+      return (Some(line[7:].trim().to_owned()), out)
+    }
+  }
+  (None, out)
+}
+
+///|
+async fn walk_meta(dir : String, out : Array[(String, Int64, Int32)]) -> Unit {
+  let entries = @fs.readdir(dir, include_hidden=false, sort=true) catch {
+    _ => return
+  }
+  for name in entries {
+    let path = dir + "/" + name
+    if name == "meta.txt" {
+      let (sec, nsec) = @fs.mtime(path) catch { _ => (0L, 0) }
+      out.push((dir, sec, nsec))
+    } else {
+      let kind = @fs.kind(path) catch { _ => continue }
+      if kind is Directory {
+        walk_meta(path, out)
+      }
+    }
+  }
+}
+
+///|
+async fn steps_of(snap : String) -> Array[String] {
+  let found : Array[(String, Int64, Int32)] = []
+  walk_meta(snap, found)
+  found.sort_by(fn(a, b) {
+    let c = a.1.compare(b.1)
+    if c != 0 {
+      c
+    } else {
+      a.2.compare(b.2)
+    }
+  })
+  found.map(fn(x) { x.0 })
+}
+
+///|
+fn relpath(path : String, base : String) -> String {
+  let prefix = if base.has_suffix("/") { base } else { base + "/" }
+  if path.has_prefix(prefix) {
+    path[prefix.length():].to_owned()
+  } else {
+    path
+  }
+}
+
+///|
+fn fnv1a_seed(s : String) -> UInt64 {
+  let mut h : UInt64 = 14695981039346656037UL
+  for i in 0..<s.length() {
+    h = h ^ (s[i].to_int() & 0xff).to_uint64()
+    h = h * 1099511628211UL
+  }
+  h
+}
+
+///|
+fn sample_steps(
+  steps : Array[String],
+  k : Int32,
+  seed_str : String,
+) -> Array[String] {
+  let n = steps.length()
+  let take = if k < n { k } else { n }
+  let pool = steps.copy()
+  let mut state = fnv1a_seed(seed_str)
+  let out : Array[String] = []
+  for i in 0..<take {
+    // xorshift64*
+    state = state ^ (state >> 12)
+    state = state ^ (state << 25)
+    state = state ^ (state >> 27)
+    let r = state * 2685821657736338717UL
+    let span = (n - i).to_uint64()
+    let j = i + (r % span).to_int()
+    let tmp = pool[i]
+    pool[i] = pool[j]
+    pool[j] = tmp
+    out.push(pool[i])
+  }
+  out
+}
+
+///|
+struct TaskResult {
+  kind : String
+  messages : Array[String]
+  stats : Array[Int32]
+}
+
+///|
+async fn run_task(cfg : Config, document : String, seed : Int32) -> TaskResult {
+  let doc_tag = document.replace_all(old="/", new="_")
+  let tag = "seed\{seed}-\{doc_tag}"
+  let snap = cfg.out_dir + "/snapshots/" + tag
+  if @fs.exists(snap) {
+    @fs.rmdir(snap, recursive=true) catch {
+      _ => ()
+    }
+  }
+  let cmd_args : Array[String] = [
+    "recompile",
+    "--only=" + document,
+    "--seed=" + seed.to_string(),
+    "--sequences=" + cfg.sequences.to_string(),
+    "--steps=" + cfg.steps.to_string(),
+    "--snapshots=" + relpath(snap, cfg.root),
+    "-v",
+    "--trace",
+  ]
+  if cfg.all {
+    cmd_args.push("--all")
+  }
+  let (code, out0) = call_cmd(
+    cfg.root,
+    cfg.runner,
+    cmd_args,
+    cfg.timeout * 60.0,
+  )
+  let mut out = out0
+  let lines = out.split("\n").map(fn(s) { s.to_owned() }).collect()
+  let stats : Array[Int32] = [0, 0, 0]
+  let mut passed = 0
+  let mut failed = 0
+  let mut summary_count = 0
+  for line in lines {
+    let ms = re_stats.execute(line[:])
+    if ms.matched() {
+      stats[0] = @string.parse_int(ms.get(2).unwrap().to_owned()) catch {
+        _ => 0
+      }
+      stats[1] = @string.parse_int(ms.get(3).unwrap().to_owned()) catch {
+        _ => 0
+      }
+      stats[2] = @string.parse_int(ms.get(4).unwrap().to_owned()) catch {
+        _ => 0
+      }
+    }
+    let msum = re_summary.execute(line[:])
+    if msum.matched() {
+      summary_count += 1
+      passed += @string.parse_int(msum.get(1).unwrap().to_owned()) catch {
+        _ => 0
+      }
+      failed += @string.parse_int(msum.get(2).unwrap().to_owned()) catch {
+        _ => 0
+      }
+    }
+  }
+  let messages : Array[String] = []
+  let mut kind = "pass"
+  let mut cold_count = 0
+  let has_fail_line = lines.iter().any(fn(l) { l.has_prefix("FAIL ") })
+  match code {
+    None => {
+      kind = "fail"
+      messages.push(
+        "TIMEOUT \{document} seed=\{seed}: killed after \{cfg.timeout} min",
+      )
+    }
+    Some(c) if c != 0 || summary_count == 0 => {
+      let steps = steps_of(snap)
+      let open_steps : Array[String] = []
+      for d in steps {
+        if !@fs.exists(d + "/digest.txt") {
+          open_steps.push(d)
+        }
+      }
+      if !open_steps.is_empty() {
+        let last_open = open_steps[open_steps.length() - 1]
+        let where_s = relpath(last_open, snap)
+        let (digest, replay_out) = replay(cfg, last_open)
+        out = out + "\n--- replay of " + last_open + " ---\n" + replay_out
+        match digest {
+          None => {
+            kind = "abort"
+            messages.push(
+              "ABORT \{document} seed=\{seed} at \{where_s}: aborts in a new process too",
+            )
+          }
+          Some(_) => {
+            kind = "fail"
+            messages.push(
+              "ABORT \{document} seed=\{seed} at \{where_s}: ONLY WHEN COMPILED AGAIN",
+            )
+          }
+        }
+      } else {
+        kind = "fail"
+        messages.push(
+          "ABORT \{document} seed=\{seed} in a reference, not in the watch loop",
+        )
+      }
+    }
+    _ if failed > 0 || has_fail_line => {
+      kind = "fail"
+      for line in lines {
+        if line.has_prefix("FAIL ") {
+          messages.push(line)
+        }
+      }
+    }
+    _ if passed == 0 || stats[1] == 0 => {
+      kind = "fail"
+      messages.push("EMPTY \{document} seed=\{seed}: nothing was compared")
+    }
+    _ => {
+      let all_steps = steps_of(snap)
+      let eligible : Array[String] = []
+      for d in all_steps {
+        if !@fs.exists(d + "/reparsed.txt") &&
+          !@fs.exists(d + "/as-upstream.txt") {
+          eligible.push(d)
+        }
+      }
+      for step_dir in sample_steps(eligible, cfg.cold, "\{seed}/\{document}") {
+        let want = @fs.read_file(step_dir + "/digest.txt")
+          .text()
+          .trim()
+          .to_owned()
+        let (got, replay_out) = replay(cfg, step_dir)
+        cold_count += 1
+        if got != Some(want) {
+          kind = "fail"
+          let where_s = relpath(step_dir, snap)
+          let what = match got {
+            None => "an abort"
+            Some(_) => "another result"
+          }
+          messages.push(
+            "COLD \{document} seed=\{seed} at \{where_s}: a new process gives \{what}",
+          )
+          out = out + "\n--- replay of " + step_dir + " ---\n" + replay_out
+        }
+      }
+    }
+  }
+  if kind == "pass" {
+    if @fs.exists(snap) {
+      @fs.rmdir(snap, recursive=true) catch {
+        _ => ()
+      }
+    }
+  } else {
+    @fs.write_file(cfg.out_dir + "/" + tag + ".log", out)
+  }
+  { kind, messages, stats: [stats[0], stats[1], stats[2], cold_count], }
+}
+
+///|
+fn fmt1(x : Double) -> String {
+  let tenths = (x * 10.0 + 0.5).to_int()
+  "\{tenths / 10}.\{tenths % 10}"
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let args = @env.args()
+  let mut minutes = 60.0
+  let mut jobs = 4
+  let mut seed_start = 1000
+  let mut sequences = 4
+  let mut steps = 12
+  let mut cold = 3
+  let mut timeout = 30.0
+  let mut all = false
+  let only : Array[String] = []
+  let mut match_text = ""
+  let mut runner = root + "/_build/native/release/build/tests/runner/runner.exe"
+  let mut i = 1
+  while i < args.length() {
+    let a = args[i]
+    if a == "--minutes" && i + 1 < args.length() {
+      i += 1
+      minutes = @string.parse_double(args[i]) catch { _ => 60.0 }
+    } else if a == "--jobs" && i + 1 < args.length() {
+      i += 1
+      jobs = @string.parse_int(args[i]) catch { _ => 4 }
+    } else if a == "--seed" && i + 1 < args.length() {
+      i += 1
+      seed_start = @string.parse_int(args[i]) catch { _ => 1000 }
+    } else if a == "--sequences" && i + 1 < args.length() {
+      i += 1
+      sequences = @string.parse_int(args[i]) catch { _ => 4 }
+    } else if a == "--steps" && i + 1 < args.length() {
+      i += 1
+      steps = @string.parse_int(args[i]) catch { _ => 12 }
+    } else if a == "--cold" && i + 1 < args.length() {
+      i += 1
+      cold = @string.parse_int(args[i]) catch { _ => 3 }
+    } else if a == "--timeout" && i + 1 < args.length() {
+      i += 1
+      timeout = @string.parse_double(args[i]) catch { _ => 30.0 }
+    } else if a == "--all" {
+      all = true
+    } else if a == "--only" && i + 1 < args.length() {
+      i += 1
+      only.push(args[i])
+    } else if a == "--match" && i + 1 < args.length() {
+      i += 1
+      match_text = args[i]
+    } else if a == "--runner" && i + 1 < args.length() {
+      i += 1
+      runner = args[i]
+    } else {
+      abort("unknown argument: " + a)
+    }
+    i += 1
+  }
+  if !runner.has_prefix("/") {
+    let cwd = match @env.current_dir() {
+      Some(d) => d
+      None => root
+    }
+    runner = cwd + "/" + runner
+  }
+  if !@fs.exists(runner) {
+    abort(
+      "\{runner} is missing: moon build --target native --release tests/runner",
+    )
+  }
+  let name_args : Array[String] = ["recompile", "--names"]
+  if all {
+    name_args.push("--all")
+  }
+  let (ncode, nout) = @process.collect_output_merged(
+    runner,
+    name_args,
+    cwd=root[:],
+  )
+  if ncode != 0 {
+    abort("runner --names failed with exit code \{ncode}")
+  }
+  let documents : Array[String] = []
+  for line_v in nout.text().split("\n") {
+    let n = line_v.to_owned()
+    if n.is_empty() || n.has_prefix("recompile:") {
+      continue
+    }
+    if !only.is_empty() && !only.contains(n) {
+      continue
+    }
+    if !match_text.is_empty() && !n.contains(match_text) {
+      continue
+    }
+    documents.push(n)
+  }
+  if documents.is_empty() {
+    abort("no documents")
+  }
+  let out_dir = root + "/_build/recompile/soak"
+  @fs.mkdir(out_dir, permission=0o755, recursive=true)
+  let cfg : Config = {
+    sequences,
+    steps,
+    cold,
+    timeout,
+    all,
+    runner,
+    root,
+    out_dir,
+  }
+  let start = @async.now()
+  let deadline = start + (minutes * 60000.0).to_int64()
+  let totals : Array[Int32] = [0, 0, 0, 0]
+  let mut runs = 0
+  let failures : Array[String] = []
+  let aborts : Array[String] = []
+  let mut seeds_done = 0
+  let mut seed = seed_start
+  while seeds_done == 0 || @async.now() < deadline {
+    let cur_seed = seed
+    let tasks : Array[async () -> TaskResult] = documents.map(fn(doc) {
+      async fn() { run_task(cfg, doc, cur_seed) }
+    })
+    let results = @async.all(tasks, max_concurrent=jobs)
+    for r in results {
+      runs += 1
+      for idx in 0..<4 {
+        totals[idx] += r.stats[idx]
+      }
+      for msg in r.messages {
+        println(msg)
+      }
+      if r.kind == "fail" {
+        for msg in r.messages {
+          failures.push(msg)
+        }
+      } else if r.kind == "abort" {
+        for msg in r.messages {
+          aborts.push(msg)
+        }
+      }
+    }
+    seeds_done += 1
+    seed += 1
+    let elapsed = (@async.now() - start).to_double() / 60000.0
+    println(
+      "seed \{seed - 1} done after \{fmt1(elapsed)} min: \{totals[1]} steps, \{totals[3]} cold references, \{failures.length()} failures, \{aborts.length()} aborts that a new process repeats",
+    )
+  }
+  let elapsed = (@async.now() - start).to_double() / 60000.0
+  println("")
+  println(
+    "soak: \{documents.length()} documents, seeds \{seed_start}..\{seed - 1}, \{sequences} random sequences of \{steps} edits and the sweep each, \{fmt1(elapsed)} minutes with \{jobs} jobs",
+  )
+  println(
+    "soak: \{runs} runs, \{totals[0]} sequences, \{totals[1]} steps, \{totals[2]} compilations, \{totals[3]} cold references",
+  )
+  println(
+    "soak: \{failures.length()} failures, \{aborts.length()} aborts that a new process repeats",
+  )
+  if !failures.is_empty() {
+    abort("soak failed with \{failures.length()} failures")
+  }
+}

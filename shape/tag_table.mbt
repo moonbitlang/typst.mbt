@@ -1,7 +1,7 @@
 // Port of the handwritten helpers of rustybuzz 0.20.1 `src/hb/tag_table.rs`
 // (emitted verbatim by HarfBuzz's gen-tag-table.py). The language table
 // (`open_type_languages`) and `tags_from_complex_language` are generated into
-// `tag_table_gen.mbt` by `scripts/gen_shape_tables.py`.
+// `tag_table_gen.mbt` by `scripts/gen_shape_tables.mbtx`.
 //
 // Languages are byte strings here (one char per UTF-8 byte, see
 // `byte_string` in tag.mbt), so indices and lengths are Rust byte offsets.

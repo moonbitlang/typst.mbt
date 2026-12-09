@@ -1,0 +1,558 @@
+---
+import {
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+const REV : String = "d8e24e2"
+
+///|
+const SORTED_DOC : String = "\n/// Sorted by key in MoonBit `String` order (for binary search)."
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+fn to_ascii_lower(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    if ch >= 'A' && ch <= 'Z' {
+      buf.write_char((ch.to_int() + 32).unsafe_to_char())
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn to_lower_hex(v : Int32) -> String {
+  if v == 0 {
+    return "0"
+  }
+  let digits = "0123456789abcdef"
+  let chars : Array[Char] = []
+  let mut n = v
+  while n > 0 {
+    chars.push(digits.code_unit_at(n & 0xF).to_int().unsafe_to_char())
+    n = n >> 4
+  }
+  let buf = StringBuilder()
+  let mut i = chars.length() - 1
+  while i >= 0 {
+    buf.write_char(chars[i])
+    i -= 1
+  }
+  buf.to_string()
+}
+
+///|
+async fn find_cargo_git(prefix : String, suffix : String) -> String? {
+  let home = @env.get_env_vars().get("HOME").unwrap_or("")
+  let base = join_path(home, ".cargo/git/checkouts")
+  let found : Array[String] = []
+  if @fs.exists(base) {
+    let entries = @fs.readdir(base, include_hidden=false, sort=true)
+    entries.sort_by(lex_compare)
+    for e in entries {
+      if e.has_prefix(prefix) {
+        let cand = join_path(join_path(base, e), suffix)
+        if @fs.exists(cand) {
+          found.push(cand)
+        }
+      }
+    }
+  }
+  if found.is_empty() {
+    None
+  } else {
+    found.sort_by(lex_compare)
+    Some(found[found.length() - 1])
+  }
+}
+
+///|
+async fn parse_maps(
+  path : String,
+) -> (Array[String], Map[String, Array[(String, String)]]) {
+  let order : Array[String] = []
+  let maps : Map[String, Array[(String, String)]] = Map([])
+  let head_re = @regexp.compile("^(?:pub\\(crate\\) )?static (\\w+): phf::Map<")
+  let entry_re = @regexp.compile("^\\s*(.+?)\\s*=>\\s*(.+?),\\s*$")
+  let text = @utf8.decode_lossy(@fs.read_file(path).binary())
+  let mut cur : String? = None
+  for raw in text.split("\n") {
+    let line = raw.to_owned()
+    let hm = head_re.execute(line)
+    if hm.matched() {
+      let nm = hm.get(1).unwrap().to_owned()
+      cur = Some(nm)
+      order.push(nm)
+      maps[nm] = []
+      continue
+    }
+    match cur {
+      None => continue
+      Some(nm) => {
+        if line.has_prefix("};") {
+          cur = None
+          continue
+        }
+        let em = entry_re.execute(line)
+        if em.matched() {
+          maps
+          .get(nm)
+          .unwrap()
+          .push((em.get(1).unwrap().to_owned(), em.get(2).unwrap().to_owned()))
+        }
+      }
+    }
+  }
+  (order, maps)
+}
+
+///|
+fn rust_str(lit : String) -> String raise {
+  let body = lit[1:lit.length() - 1].to_owned()
+  let buf = StringBuilder()
+  let mut i = 0
+  let n = body.length()
+  while i < n {
+    let cu = body.code_unit_at(i).to_int()
+    if cu == 92 {
+      let next = body.code_unit_at(i + 1).to_int()
+      if next == 117 {
+        let j = match body[i:].find("}") {
+          Some(rel) => i + rel
+          None => fail("unterminated \\u")
+        }
+        let code = @string.parse_int(body[i + 3:j], radix=16)
+        buf.write_char(code.unsafe_to_char())
+        i = j + 1
+        continue
+      }
+      let ch = match next {
+        110 => '\n'
+        116 => '\t'
+        92 => '\\'
+        34 => '"'
+        39 => '\''
+        48 => '\u0000'
+        _ => fail("unknown escape \{next}")
+      }
+      buf.write_char(ch)
+      i += 2
+      continue
+    }
+    let ch = body.get_char(i).unwrap()
+    buf.write_char(ch)
+    i += if ch.to_int() > 0xFFFF { 2 } else { 1 }
+  }
+  buf.to_string()
+}
+
+///|
+fn mbt_str(s : String) -> String {
+  let buf = StringBuilder()
+  buf.write_char('"')
+  for ch in s {
+    let o = ch.to_int()
+    if ch == '"' || ch == '\\' {
+      buf.write_char('\\')
+      buf.write_char(ch)
+    } else if o >= 0x20 && o < 0x7F {
+      buf.write_char(ch)
+    } else {
+      buf.write_string("\\u{\{to_lower_hex(o)}}")
+    }
+  }
+  buf.write_char('"')
+  buf.to_string()
+}
+
+///|
+fn mbt_char(ch : Char) -> String {
+  let o = ch.to_int()
+  if ch == '\'' || ch == '\\' {
+    "'\\\{ch}'"
+  } else if o >= 0x20 && o < 0x7F {
+    "'\{ch}'"
+  } else {
+    "'\\u{\{to_lower_hex(o)}}'"
+  }
+}
+
+///|
+fn[V] sort_by_moonbit_string_key(
+  rows : Array[(String, V)],
+) -> Array[(String, V)] {
+  // MoonBit String::compare orders by UTF-16 length first, then UTF-16 code units.
+  let out = rows.copy()
+  out.sort_by(fn(a, b) { a.0.compare(b.0) })
+  out
+}
+
+///|
+fn parse_u8_key(lit : String) -> Int32 raise {
+  let s = if lit.has_suffix("_u8") { lit[:lit.length() - 3] } else { lit[:] }
+  @string.parse_int(s)
+}
+
+///|
+fn parse_f32_val(lit : String) -> String {
+  let s = if lit.has_suffix("_f32") {
+    lit[:lit.length() - 4].to_owned()
+  } else {
+    lit
+  }
+  if s.find(".") is Some(_) {
+    s
+  } else {
+    s + ".0"
+  }
+}
+
+///|
+fn parse_leading_int(s : String) -> Int32 raise {
+  let mut i = 0
+  while i < s.length() {
+    let c = s.code_unit_at(i).to_int()
+    if c >= 48 && c <= 57 {
+      i += 1
+    } else {
+      break
+    }
+  }
+  @string.parse_int(s[:i])
+}
+
+///|
+async fn gen_tables(root : String, hayro : String) -> Unit {
+  let gen = join_path(hayro, "hayro-interpret/src/font/generated")
+  let out = StringBuilder()
+  out.write_string(
+    "// Generated by scripts/gen_hayro_tables.mbtx from hayro-interpret's\n" +
+    "// `src/font/generated/*.rs`. Do not edit.\n",
+  )
+
+  fn emit_code_table(
+    fn_prefix : String,
+    entries : Array[(String, String)],
+    doc : String,
+  ) -> Unit raise {
+    let arr = Array::make(256, "\"\"")
+    for item in entries {
+      let (k, v) = item
+      let name = rust_str(v)
+      arr[parse_u8_key(k)] = mbt_str(name)
+    }
+    out.write_string(
+      "///|\n/// \{doc} (`\"\"` = no entry)\nlet \{fn_prefix}_table : ReadOnlyArray[String] = [\n",
+    )
+    let mut i = 0
+    while i < 256 {
+      out.write_string(
+        "  \{arr[i]}, \{arr[i + 1]}, \{arr[i + 2]}, \{arr[i + 3]},\n",
+      )
+      i += 4
+    }
+    out.write_string("]\n\n")
+    out.write_string(
+      "///|\nfn \{fn_prefix}_get(code : Byte) -> String? {\n" +
+      "  let name = \{fn_prefix}_table[code.to_int()]\n" +
+      "  if name == \"\" {\n    None\n  } else {\n    Some(name)\n  }\n}\n\n",
+    )
+  }
+
+  fn emit_inverse_table(
+    fn_prefix : String,
+    entries : Array[(String, String)],
+    doc : String,
+  ) -> Unit raise {
+    let rows : Array[(String, Int32)] = []
+    for item in entries {
+      rows.push((rust_str(item.0), parse_leading_int(item.1)))
+    }
+    out.write_string(
+      "///|\n/// \{doc}\{SORTED_DOC}\nlet \{fn_prefix}_inverse_table : ReadOnlyArray[(String, Int)] = [\n",
+    )
+    for item in sort_by_moonbit_string_key(rows) {
+      out.write_string("  (\{mbt_str(item.0)}, \{item.1}),\n")
+    }
+    out.write_string("]\n\n")
+    out.write_string(
+      "///|\nfn \{fn_prefix}_get_inverse(name : String) -> Byte? {\n" +
+      "  sorted_table_get(\{fn_prefix}_inverse_table, name).map(v => v.to_byte())\n}\n\n",
+    )
+  }
+
+  let encs : Array[(String, String, String)] = [
+    ("standard", "STANDARD", "The standard encoding."),
+    ("mac_expert", "MAC_EXPERT", "The MacExpert encoding."),
+    ("symbol", "SYMBOL", "The built-in encoding of the Symbol font."),
+    ("win_ansi", "WIN_ANSI", "The WinAnsi encoding."),
+    (
+      "zapf_dings", "ZAPF_DING_BATS", "The built-in encoding of the ZapfDingbats font.",
+    ),
+    ("mac_roman", "MAC_ROMAN", "The MacRoman encoding."),
+    ("mac_os_roman", "MAC_OS_ROMAN", "The Mac OS Roman additions to MacRoman."),
+  ]
+  for enc in encs {
+    let (mod_name, stat, doc) = enc
+    let (_, maps) = parse_maps(join_path(gen, "\{mod_name}.rs"))
+    emit_code_table(mod_name, maps.get(stat).unwrap(), doc)
+    let inv = stat + "_INVERSE"
+    match maps.get(inv) {
+      Some(entries) =>
+        emit_inverse_table(
+          mod_name,
+          entries,
+          "Inverse of the \{mod_name} table.",
+        )
+      None => ()
+    }
+  }
+
+  let (_, gm) = parse_maps(join_path(gen, "glyph_names.rs"))
+  let g_rows : Array[(String, String)] = []
+  for item in gm.get("GLYPH_NAMES").unwrap() {
+    g_rows.push((rust_str(item.0), rust_str(item.1)))
+  }
+  out.write_string(
+    "///|\n/// The Adobe Glyph List.\{SORTED_DOC}\nlet glyph_names_table : ReadOnlyArray[(String, String)] = [\n",
+  )
+  for item in sort_by_moonbit_string_key(g_rows) {
+    out.write_string("  (\{mbt_str(item.0)}, \{mbt_str(item.1)}),\n")
+  }
+  out.write_string("]\n\n")
+  out.write_string(
+    "///|\nfn glyph_names_get(name : String) -> String? {\n  sorted_table_get(glyph_names_table, name)\n}\n\n",
+  )
+
+  let rev_rows : Array[(Char, String)] = []
+  for item in gm.get("REVERSE_GLYPH_NAMES").unwrap() {
+    let ks = rust_str(item.0)
+    rev_rows.push((ks.get_char(0).unwrap(), rust_str(item.1)))
+  }
+  rev_rows.sort_by(fn(a, b) { a.0.to_int() - b.0.to_int() })
+  out.write_string(
+    "///|\n/// The reverse Adobe Glyph List, sorted by character (for binary search).\n" +
+    "let reverse_glyph_names_table : ReadOnlyArray[(Char, String)] = [\n",
+  )
+  for item in rev_rows {
+    out.write_string("  (\{mbt_char(item.0)}, \{mbt_str(item.1)}),\n")
+  }
+  out.write_string("]\n\n")
+  out.write_string(
+    "///|\nfn glyph_names_get_reverse(unicode : Char) -> String? {\n" +
+    "  let table = reverse_glyph_names_table\n" +
+    "  match table.binary_search_by(e => e.0.compare(unicode)) {\n" +
+    "    Ok(i) => Some(table[i].1)\n" +
+    "    Err(_) => None\n  }\n}\n\n",
+  )
+
+  let (m_order, mm) = parse_maps(join_path(gen, "metrics.rs"))
+  for stat in m_order {
+    let name = "metrics_" + to_ascii_lower(stat)
+    let rows : Array[(String, String)] = []
+    for item in mm.get(stat).unwrap() {
+      rows.push((rust_str(item.0), parse_f32_val(item.1)))
+    }
+    out.write_string(
+      "///|\n/// `\{stat}`.\{SORTED_DOC}\nlet \{name} : ReadOnlyArray[(String, Float)] = [\n",
+    )
+    for item in sort_by_moonbit_string_key(rows) {
+      out.write_string("  (\{mbt_str(item.0)}, \{item.1}),\n")
+    }
+    out.write_string("]\n\n")
+  }
+
+  out.write_string(
+    "///|\n/// Looks up `key` in a table sorted by key in `String` order (upstream's\n" +
+    "/// `phf` maps: a sorted table is static data, a `Map` would be built at\n" +
+    "/// startup).\n" +
+    "fn[V] sorted_table_get(table : ReadOnlyArray[(String, V)], key : String) -> V? {\n" +
+    "  match table.binary_search_by(e => e.0.compare(key)) {\n" +
+    "    Ok(i) => Some(table[i].1)\n" +
+    "    Err(_) => None\n  }\n}\n\n",
+  )
+
+  @fs.write_file(
+    join_path(root, "hayro/interpret/font_generated_gen.mbt"),
+    out.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+}
+
+///|
+async fn gen_assets(root : String, hayro : String) -> Unit {
+  let out = StringBuilder()
+  out.write_string(
+    "// Generated by scripts/gen_hayro_tables.mbtx from hayro-interpret's\n" +
+    "// `assets/`. Do not edit.\n\n",
+  )
+  let specs : Array[(String, String)] = [
+    ("lab_icc", "LAB.icc"),
+    ("cgats001_compat_v2_micro_icc", "CGATS001Compat-v2-micro.icc"),
+  ]
+  for spec in specs {
+    let (name, file) = spec
+    let data = @fs.read_file(join_path(hayro, "hayro-interpret/assets/\{file}")).binary()
+    let b64 = @base64.encode(data[:])
+    out.write_string(
+      "///|\n/// `assets/\{file}` (base64).\nlet \{name}_base64 : String =\n",
+    )
+    let mut i = 0
+    while i < b64.length() {
+      let end = if i + 96 < b64.length() { i + 96 } else { b64.length() }
+      out.write_string("  #|" + b64[i:end].to_owned() + "\n")
+      i = end
+    }
+    out.write_string("\n")
+  }
+  @fs.write_file(
+    join_path(root, "hayro/interpret/assets_gen.mbt"),
+    out.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+}
+
+///|
+async fn gen_pdf_fonts(root : String) -> Unit {
+  let files = match find_cargo_git("typst-assets-", "94dcb99/files") {
+    Some(p) => p
+    None => {
+      println("typst-assets checkout not found")
+      @env.exit(1)
+    }
+  }
+  let pdf_fonts : Array[(String, String, String)] = [
+    ("ding_bats", "FoxitDingbats.pfb", "Foxit Ding Bats Font."),
+    ("symbol", "FoxitSymbol.pfb", "Foxit Symbol Font."),
+    ("fixed", "FoxitFixed.pfb", "Foxit Fixed font."),
+    ("fixed_bold", "FoxitFixedBold.pfb", "Foxit Fixed Bold font."),
+    (
+      "fixed_bold_italic", "FoxitFixedBoldItalic.pfb", "Foxit Fixed Bold Italic font.",
+    ),
+    ("fixed_italic", "FoxitFixedItalic.pfb", "Foxit Fixed Italic font."),
+    ("sans", "FoxitSans.pfb", "Foxit Sans font."),
+    ("sans_bold", "FoxitSansBold.pfb", "Foxit Sans Bold font."),
+    (
+      "sans_bold_italic", "FoxitSansBoldItalic.pfb", "Foxit Sans Bold Italic font.",
+    ),
+    ("sans_italic", "FoxitSansItalic.pfb", "Foxit Sans Italic font."),
+    ("serif", "FoxitSerif.pfb", "Foxit Serif font."),
+    ("serif_bold", "FoxitSerifBold.pfb", "Foxit Serif Bold font."),
+    (
+      "serif_bold_italic", "FoxitSerifBoldItalic.pfb", "Foxit Serif Bold Italic font.",
+    ),
+    ("serif_italic", "FoxitSerifItalic.pfb", "Foxit Serif Italic font."),
+  ]
+  let out = StringBuilder()
+  out.write_string(
+    "// Generated by scripts/gen_hayro_tables.mbtx from typst-assets'\n" +
+    "// `files/fonts/Foxit*.pfb` (`typst_assets::pdf`). Do not edit.\n\n",
+  )
+  for spec in pdf_fonts {
+    let (name, file, doc) = spec
+    let data = @fs.read_file(join_path(files, "fonts/\{file}")).binary()
+    let b64 = @base64.encode(data[:])
+    out.write_string("///|\nlet \{name}_base64 : String =\n")
+    let mut i = 0
+    while i < b64.length() {
+      let end = if i + 96 < b64.length() { i + 96 } else { b64.length() }
+      out.write_string("  #|" + b64[i:end].to_owned() + "\n")
+      i = end
+    }
+    out.write_string("\n")
+    out.write_string("///|\nlet \{name}_cell : Ref[Bytes?] = Ref(None)\n\n")
+    out.write_string(
+      "///|\n/// \{doc}\npub fn \{name}() -> Bytes {\n  load(\{name}_cell, \{name}_base64)\n}\n\n",
+    )
+  }
+  let path = join_path(root, "typst_assets/pdf/fonts_gen.mbt")
+  @fs.mkdir(dirname(path), recursive=true, allow_exist=true)
+  @fs.write_file(
+    path,
+    out.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let argv = @env.args()
+  let hayro = if argv.length() > 1 {
+    argv[1]
+  } else {
+    match find_cargo_git("hayro-", REV) {
+      Some(p) => p
+      None => {
+        println("hayro checkout not found; pass its path")
+        @env.exit(1)
+      }
+    }
+  }
+  gen_tables(root, hayro)
+  gen_assets(root, hayro)
+  gen_pdf_fonts(root)
+}

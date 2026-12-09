@@ -1,0 +1,1258 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/env",
+  "moonbitlang/core/math",
+  "moonbitlang/core/string",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+/// Numerical check of the Typst math strings of the Ramanujan 1914 port.
+///
+/// Usage, from the repository root:
+///   moon run doc/examples/papers/ramanujan-1914 --target native -- --check
+///   moonx doc/examples/papers/ramanujan-1914/check_formulas.mbtx \
+///       _build/papers/ramanujan-1914-math.txt [-v]
+
+///|
+const FRAC_DIGITS : Int32 = 72
+
+///|
+fn pow10_bi(n : Int32) -> @bigint.BigInt {
+  let mut r = @bigint.BigInt::from_int(1)
+  let ten = @bigint.BigInt::from_int(10)
+  for _ in 0..<n {
+    r = r * ten
+  }
+  r
+}
+
+///|
+let scale_bi : @bigint.BigInt = pow10_bi(FRAC_DIGITS)
+
+///|
+struct Dec {
+  v : @bigint.BigInt
+}
+
+///|
+fn dec_from_int(n : Int32) -> Dec {
+  { v: @bigint.BigInt::from_int(n) * scale_bi, }
+}
+
+///|
+fn dec_zero() -> Dec {
+  { v: @bigint.BigInt::from_int(0), }
+}
+
+///|
+fn dec_one() -> Dec {
+  { v: scale_bi, }
+}
+
+///|
+fn dec_neg(a : Dec) -> Dec {
+  { v: -a.v, }
+}
+
+///|
+fn dec_abs(a : Dec) -> Dec {
+  if a.v < @bigint.BigInt::from_int(0) {
+    { v: -a.v, }
+  } else {
+    a
+  }
+}
+
+///|
+fn dec_add(a : Dec, b : Dec) -> Dec {
+  { v: a.v + b.v, }
+}
+
+///|
+fn dec_sub(a : Dec, b : Dec) -> Dec {
+  { v: a.v - b.v, }
+}
+
+///|
+fn dec_mul(a : Dec, b : Dec) -> Dec {
+  { v: a.v * b.v / scale_bi, }
+}
+
+///|
+fn dec_div(a : Dec, b : Dec) -> Dec raise SkipErr {
+  if b.v == @bigint.BigInt::from_int(0) {
+    raise SkipErr("division by zero")
+  }
+  { v: a.v * scale_bi / b.v, }
+}
+
+///|
+fn dec_cmp(a : Dec, b : Dec) -> Int32 {
+  a.v.compare(b.v)
+}
+
+///|
+fn dec_max(a : Dec, b : Dec) -> Dec {
+  if a.v >= b.v {
+    a
+  } else {
+    b
+  }
+}
+
+///|
+fn dec_pow10(exp : Int32) -> Dec {
+  let shift = FRAC_DIGITS + exp
+  if shift < 0 {
+    dec_zero()
+  } else {
+    { v: pow10_bi(shift), }
+  }
+}
+
+///|
+fn dec_parse(s : String) -> Dec raise SkipErr {
+  let mut t = s.trim().to_owned()
+  if t.is_empty() {
+    raise SkipErr("empty number")
+  }
+  let mut neg = false
+  if t.has_prefix("-") {
+    neg = true
+    t = t[1:].to_owned()
+  } else if t.has_prefix("+") {
+    t = t[1:].to_owned()
+  }
+  // Handle optional exponent e/E
+  let mut exp = 0
+  let mut mant = t
+  let mut e_idx = -1
+  for i in 0..<t.length() {
+    let c = t[i].to_int()
+    if c == 'e'.to_int() || c == 'E'.to_int() {
+      e_idx = i
+      break
+    }
+  }
+  if e_idx >= 0 {
+    mant = t[:e_idx].to_owned()
+    let es = t[e_idx + 1:].to_owned()
+    exp = @string.parse_int(es) catch { _ => raise SkipErr("bad exp " + s) }
+  }
+  let mut dot = -1
+  for i in 0..<mant.length() {
+    if mant[i].to_int() == '.'.to_int() {
+      dot = i
+      break
+    }
+  }
+  let (digits, frac_len) = if dot >= 0 {
+    let whole = mant[:dot].to_owned()
+    let frac = mant[dot + 1:].to_owned()
+    (whole + frac, frac.length())
+  } else {
+    (mant, 0)
+  }
+  let clean = if digits.is_empty() { "0" } else { digits }
+  let raw = @string.parse_bigint(clean) catch {
+    _ => raise SkipErr("bad number " + s)
+  }
+  let shift = FRAC_DIGITS + exp - frac_len
+  let v = if shift >= 0 {
+    raw * pow10_bi(shift)
+  } else {
+    raw / pow10_bi(-shift)
+  }
+  { v: if neg { -v } else { v }, }
+}
+
+///|
+fn dec_to_string(a : Dec) -> String {
+  let zero = @bigint.BigInt::from_int(0)
+  let neg = a.v < zero
+  let av = if neg { -a.v } else { a.v }
+  let int_part = av / scale_bi
+  let frac_part = av % scale_bi
+  let fs = frac_part.to_string()
+  let pad = FRAC_DIGITS - fs.length()
+  let buf = StringBuilder()
+  if neg {
+    buf.write_char('-')
+  }
+  buf.write_string(int_part.to_string())
+  buf.write_char('.')
+  for _ in 0..<pad {
+    buf.write_char('0')
+  }
+  buf.write_string(fs)
+  buf.to_string()
+}
+
+///|
+fn dec_to_double(a : Dec) -> Double {
+  let s = dec_to_string(a)
+  @string.parse_double(s) catch {
+    _ => 0.0
+  }
+}
+
+///|
+fn dec_from_double(x : Double) -> Dec raise SkipErr {
+  if x.is_nan() || x.is_inf() {
+    raise SkipErr("non-finite float")
+  }
+  dec_parse(x.to_string())
+}
+
+///|
+fn bigint_isqrt(n : @bigint.BigInt) -> @bigint.BigInt {
+  let zero = @bigint.BigInt::from_int(0)
+  if n <= zero {
+    return zero
+  }
+  let one = @bigint.BigInt::from_int(1)
+  let two = @bigint.BigInt::from_int(2)
+  // Initial estimate from bit length via decimal digits
+  let digits = n.to_string().length()
+  let mut x = pow10_bi((digits + 1) / 2)
+  while true {
+    let next = (x + n / x) / two
+    if next >= x {
+      break
+    }
+    x = next
+  }
+  while (x + one) * (x + one) <= n {
+    x = x + one
+  }
+  x
+}
+
+///|
+fn dec_sqrt(a : Dec) -> Dec raise SkipErr {
+  let zero = @bigint.BigInt::from_int(0)
+  if a.v < zero {
+    raise SkipErr("sqrt of negative")
+  }
+  if a.v == zero {
+    return dec_zero()
+  }
+  { v: bigint_isqrt(a.v * scale_bi), }
+}
+
+///|
+let pi_dec : Dec = dec_parse(
+  "3.141592653589793238462643383279502884197169399375105820974944592307816406",
+) catch {
+  _ => panic()
+}
+
+///|
+let ln2_dec : Dec = dec_parse(
+  "0.693147180559945309417232121458176568075500134360255254120680009493393622",
+) catch {
+  _ => panic()
+}
+
+///|
+let n_sample : Dec = dec_from_int(22)
+
+///|
+fn dec_exp(x : Dec) -> Dec {
+  // Check extreme negative values (e^-170 < 10^-73)
+  if dec_cmp(x, dec_from_int(-170)) < 0 {
+    return dec_zero()
+  }
+  // Argument reduction: x = k * ln(2) + r, |r| <= ln(2)/2
+  let k_approx = (dec_to_double(x) / 0.6931471805599453).round().to_int()
+  let r = dec_sub(x, { v: ln2_dec.v * @bigint.BigInt::from_int(k_approx), })
+  // Halve r 6 times (divide by 64)
+  let r_small = { v: r.v / @bigint.BigInt::from_int(64), }
+  // Taylor series for exp(r_small)
+  let mut sum = dec_one()
+  let mut term = dec_one()
+  let zero = @bigint.BigInt::from_int(0)
+  let mut i = 1
+  while true {
+    term = { v: term.v * r_small.v / (scale_bi * @bigint.BigInt::from_int(i)), }
+    if term.v == zero {
+      break
+    }
+    sum = dec_add(sum, term)
+    i += 1
+    if i > 200 {
+      break
+    }
+  }
+  // Square 6 times
+  let mut res = sum
+  for _ in 0..<6 {
+    res = dec_mul(res, res)
+  }
+  // Multiply/divide by 2^k_approx
+  if k_approx > 0 {
+    let mut factor = @bigint.BigInt::from_int(1)
+    let two = @bigint.BigInt::from_int(2)
+    for _ in 0..<k_approx {
+      factor = factor * two
+    }
+    { v: res.v * factor, }
+  } else if k_approx < 0 {
+    let mut factor = @bigint.BigInt::from_int(1)
+    let two = @bigint.BigInt::from_int(2)
+    for _ in 0..<-k_approx {
+      factor = factor * two
+    }
+    { v: res.v / factor, }
+  } else {
+    res
+  }
+}
+
+///|
+fn dec_ln(a : Dec) -> Dec raise SkipErr {
+  let zero = @bigint.BigInt::from_int(0)
+  if a.v <= zero {
+    raise SkipErr("ln of non-positive")
+  }
+  let two = @bigint.BigInt::from_int(2)
+  let half = { v: scale_bi / two, }
+  let two_dec = dec_from_int(2)
+  let mut x = a
+  let mut k = 0
+  while dec_cmp(x, two_dec) >= 0 {
+    x = { v: x.v / two, }
+    k += 1
+  }
+  while dec_cmp(x, half) < 0 {
+    x = { v: x.v * two, }
+    k -= 1
+  }
+  // Take sqrt 5 times so x is very close to 1
+  for _ in 0..<5 {
+    x = dec_sqrt(x)
+  }
+  // ln(x) = 2 * (t + t^3/3 + t^5/5 + ...), t = (x - 1) / (x + 1)
+  let one = dec_one()
+  let t = dec_div(dec_sub(x, one), dec_add(x, one))
+  let t2 = dec_mul(t, t)
+  let mut sum = t
+  let mut p = t
+  let mut denom = 3
+  while true {
+    p = dec_mul(p, t2)
+    let term = { v: p.v / @bigint.BigInt::from_int(denom), }
+    if term.v == zero {
+      break
+    }
+    sum = dec_add(sum, term)
+    denom += 2
+    if denom > 400 {
+      break
+    }
+  }
+  // Multiply by 2 * 2^5 = 64
+  let ln_x = { v: sum.v * @bigint.BigInt::from_int(64), }
+  dec_add(ln_x, { v: ln2_dec.v * @bigint.BigInt::from_int(k), })
+}
+
+///|
+fn dec_int_pow(base : Dec, exp : Int32) -> Dec raise SkipErr {
+  if exp == 0 {
+    return dec_one()
+  }
+  let neg = exp < 0
+  let mut e = if neg { -exp } else { exp }
+  let mut b = base
+  let mut res = dec_one()
+  while e > 0 {
+    if (e & 1) == 1 {
+      res = dec_mul(res, b)
+    }
+    e = e >> 1
+    if e > 0 {
+      b = dec_mul(b, b)
+    }
+  }
+  if neg {
+    dec_div(dec_one(), res)
+  } else {
+    res
+  }
+}
+
+///|
+fn dec_is_int(x : Dec) -> Int32? {
+  let zero = @bigint.BigInt::from_int(0)
+  if x.v % scale_bi != zero {
+    return None
+  }
+  let q = x.v / scale_bi
+  let s = q.to_string()
+  let n = @string.parse_int(s) catch { _ => return None }
+  Some(n)
+}
+
+///|
+fn power(base : Dec, exp : Dec) -> Dec raise SkipErr {
+  match dec_is_int(exp) {
+    Some(n) => dec_int_pow(base, n)
+    None => {
+      if base.v <= @bigint.BigInt::from_int(0) {
+        raise SkipErr("root of a negative number")
+      }
+      dec_exp(dec_mul(exp, dec_ln(base)))
+    }
+  }
+}
+
+///|
+fn gamma_f64(z : Double) -> Double {
+  let pi = 3.14159265358979323846264338327950288
+  if z < 0.5 {
+    return pi / (@math.sin(pi * z) * gamma_f64(1.0 - z))
+  }
+  let g = 7.0
+  let p : Array[Double] = [
+    0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
+    1.5056327351493116e-7,
+  ]
+  let zm = z - 1.0
+  let mut x = p[0]
+  for i in 1..<p.length() {
+    x += p[i] / (zm + i.to_double())
+  }
+  let t = zm + g + 0.5
+  (2.0 * pi).sqrt() * @math.pow(t, zm + 0.5) * @math.exp(-t) * x
+}
+
+///|
+suberror SkipErr {
+  SkipErr(String)
+}
+
+///|
+fn class_invariant(n : Dec, sign : Int32) -> Dec raise SkipErr {
+  let x = dec_mul(pi_dec, dec_sqrt(n))
+  let mut prod = dec_one()
+  let mut k = 1
+  let thresh = dec_pow10(-58)
+  let one = dec_one()
+  let sign_dec = dec_from_int(sign)
+  while true {
+    let t = dec_exp(dec_neg(dec_mul(dec_from_int(k), x)))
+    if dec_cmp(t, thresh) < 0 {
+      break
+    }
+    prod = dec_mul(prod, dec_add(one, dec_mul(sign_dec, t)))
+    k += 2
+  }
+  let two_pow = power(
+    dec_from_int(2),
+    dec_div(dec_from_int(-1), dec_from_int(4)),
+  )
+  let exp_part = dec_exp(dec_div(x, dec_from_int(24)))
+  dec_mul(dec_mul(two_pow, exp_part), prod)
+}
+
+///|
+let words_set : Map[String, Bool] = {
+  let m : Map[String, Bool] = Map([])
+  for
+    w in [
+      "sqrt", "pi", "log", "sin", "tan", "Gamma", "times", "dot", "quad", "med",
+      "slash", "comma", "oo", "sum", "epsilon",
+    ] {
+    m[w] = true
+  }
+  m
+}
+
+///|
+fn open_close(s : String) -> String? {
+  match s {
+    "(" => Some(")")
+    "{" => Some("}")
+    "[" => Some("]")
+    _ => None
+  }
+}
+
+///|
+fn is_space(c : Int32) -> Bool {
+  c == ' '.to_int() ||
+  c == '\t'.to_int() ||
+  c == '\n'.to_int() ||
+  c == '\r'.to_int()
+}
+
+///|
+fn is_digit(c : Int32) -> Bool {
+  c >= '0'.to_int() && c <= '9'.to_int()
+}
+
+///|
+fn is_alpha(c : Int32) -> Bool {
+  (c >= 'a'.to_int() && c <= 'z'.to_int()) ||
+  (c >= 'A'.to_int() && c <= 'Z'.to_int())
+}
+
+///|
+fn is_sym(c : Int32) -> Bool {
+  match c.unsafe_to_char() {
+    '('
+    | ')'
+    | '{'
+    | '}'
+    | '['
+    | ']'
+    | '+'
+    | '-'
+    | '='
+    | ','
+    | ';'
+    | '.'
+    | '^'
+    | '_'
+    | '/'
+    | '&'
+    | '\''
+    | '<' => true
+    _ => false
+  }
+}
+
+///|
+fn tokenize(src : String) -> Array[(String, String)] raise SkipErr {
+  let out : Array[(String, String)] = []
+  let mut pos = 0
+  let n = src.length()
+  while pos < n {
+    let c = src[pos].to_int()
+    if is_space(c) {
+      pos += 1
+      continue
+    }
+    if is_digit(c) ||
+      (c == '.'.to_int() && pos + 1 < n && is_digit(src[pos + 1].to_int())) {
+      let start = pos
+      while pos < n && is_digit(src[pos].to_int()) {
+        pos += 1
+      }
+      if pos < n &&
+        src[pos].to_int() == '.'.to_int() &&
+        pos + 1 < n &&
+        is_digit(src[pos + 1].to_int()) {
+        pos += 1
+        while pos < n && is_digit(src[pos].to_int()) {
+          pos += 1
+        }
+      }
+      out.push(("num", src[start:pos].to_owned()))
+      continue
+    }
+    if is_alpha(c) {
+      let start = pos
+      while pos < n && is_alpha(src[pos].to_int()) {
+        pos += 1
+      }
+      while pos + 1 < n &&
+            src[pos].to_int() == '.'.to_int() &&
+            is_alpha(src[pos + 1].to_int()) {
+        pos += 1
+        while pos < n && is_alpha(src[pos].to_int()) {
+          pos += 1
+        }
+      }
+      let text = src[start:pos].to_owned()
+      if text.length() > 1 && !text.contains(".") && !words_set.contains(text) {
+        raise SkipErr("unknown word " + text)
+      }
+      out.push(("id", text))
+      continue
+    }
+    if c == '"'.to_int() {
+      let start = pos
+      pos += 1
+      while pos < n && src[pos].to_int() != '"'.to_int() {
+        pos += 1
+      }
+      if pos >= n {
+        let end = if start + 12 < n { start + 12 } else { n }
+        raise SkipErr("token at '" + src[start:end].to_owned() + "'")
+      }
+      pos += 1
+      out.push(("str", src[start:pos].to_owned()))
+      continue
+    }
+    if is_sym(c) {
+      out.push(("sym", src[pos:pos + 1].to_owned()))
+      pos += 1
+      continue
+    }
+    let end = if pos + 12 < n { pos + 12 } else { n }
+    raise SkipErr("token at '" + src[pos:end].to_owned() + "'")
+  }
+  out
+}
+
+///|
+struct Parser {
+  t : Array[(String, String)]
+  mut i : Int32
+}
+
+///|
+fn Parser::peek(self : Parser) -> (String, String) {
+  if self.i < self.t.length() {
+    self.t[self.i]
+  } else {
+    ("", "")
+  }
+}
+
+///|
+fn Parser::take(self : Parser) -> (String, String) {
+  let tok = self.peek()
+  self.i += 1
+  tok
+}
+
+///|
+fn Parser::starts_item(self : Parser) -> Bool {
+  let (kind, text) = self.peek()
+  if kind == "num" {
+    return true
+  }
+  if kind == "id" {
+    return text != "quad"
+  }
+  open_close(text) is Some(_)
+}
+
+///|
+fn Parser::expr(self : Parser) -> Dec raise SkipErr {
+  let (_, text) = self.peek()
+  let mut v = if text == "-" {
+    ignore(self.take())
+    dec_neg(self.term())
+  } else if text == "+" {
+    ignore(self.take())
+    self.term()
+  } else {
+    self.term()
+  }
+  while true {
+    let (_, t2) = self.peek()
+    if t2 == "+" {
+      ignore(self.take())
+      v = dec_add(v, self.term())
+    } else if t2 == "-" {
+      ignore(self.take())
+      v = dec_sub(v, self.term())
+    } else {
+      return v
+    }
+  }
+  v
+}
+
+///|
+fn Parser::term(self : Parser) -> Dec raise SkipErr {
+  let mut v = self.frac()
+  while true {
+    let (_, text) = self.peek()
+    if text == "times" || text == "dot" || text == "med" {
+      ignore(self.take())
+      if text == "med" {
+        continue
+      }
+      v = dec_mul(v, self.frac())
+    } else if text == "slash" {
+      ignore(self.take())
+      v = dec_div(v, self.frac())
+    } else if self.starts_item() {
+      v = dec_mul(v, self.frac())
+    } else {
+      return v
+    }
+  }
+  v
+}
+
+///|
+fn Parser::frac(self : Parser) -> Dec raise SkipErr {
+  let mut v = self.attach()
+  while self.peek().1 == "/" {
+    ignore(self.take())
+    v = dec_div(v, self.attach())
+  }
+  v
+}
+
+///|
+fn Parser::script(self : Parser) -> Dec raise SkipErr {
+  let (kind, text) = self.peek()
+  if open_close(text) is Some(_) {
+    return self.group()
+  }
+  if kind == "num" {
+    ignore(self.take())
+    return dec_parse(text)
+  }
+  if kind == "id" {
+    ignore(self.take())
+    return self.ident(text)
+  }
+  raise SkipErr("script '" + text + "'")
+}
+
+///|
+fn Parser::attach(self : Parser) -> Dec raise SkipErr {
+  let (_, text) = self.peek()
+  if text == "sin" || text == "tan" {
+    ignore(self.take())
+    let mut pw = dec_one()
+    if self.peek().1 == "^" {
+      ignore(self.take())
+      pw = self.script()
+    }
+    let arg = self.frac()
+    let af = dec_to_double(arg)
+    let rv = if text == "sin" { @math.sin(af) } else { @math.tan(af) }
+    return power(dec_from_double(rv), pw)
+  }
+  let mut base = if (text == "G" || text == "g") &&
+    self.i + 1 < self.t.length() &&
+    self.t[self.i + 1].1 == "_" {
+    ignore(self.take())
+    ignore(self.take())
+    let sub = self.script()
+    class_invariant(sub, if text == "G" { 1 } else { -1 })
+  } else {
+    self.primary()
+  }
+  while true {
+    let (_, t2) = self.peek()
+    if t2 == "^" {
+      ignore(self.take())
+      base = power(base, self.script())
+    } else if t2 == "_" {
+      raise SkipErr("subscript")
+    } else if t2 == "'" {
+      raise SkipErr("prime")
+    } else {
+      return base
+    }
+  }
+  base
+}
+
+///|
+fn Parser::group(self : Parser) -> Dec raise SkipErr {
+  let (_, text) = self.take()
+  let close = match open_close(text) {
+    Some(c) => c
+    None => raise SkipErr("expected open, got '" + text + "'")
+  }
+  let v = self.expr()
+  let (_, t2) = self.take()
+  if t2 != close {
+    raise SkipErr("expected " + close + ", got '" + t2 + "'")
+  }
+  v
+}
+
+///|
+fn Parser::ident(_self : Parser, text : String) -> Dec raise SkipErr {
+  if text == "pi" {
+    return pi_dec
+  }
+  if text == "e" {
+    return dec_exp(dec_one())
+  }
+  if text == "n" {
+    return n_sample
+  }
+  raise SkipErr("free variable " + text)
+}
+
+///|
+fn Parser::primary(self : Parser) -> Dec raise SkipErr {
+  let (kind, text) = self.peek()
+  if kind == "num" {
+    ignore(self.take())
+    return dec_parse(text)
+  }
+  if open_close(text) is Some(_) {
+    return self.group()
+  }
+  if kind == "id" {
+    ignore(self.take())
+    if text == "sqrt" {
+      return dec_sqrt(self.group())
+    }
+    if text == "log" {
+      return dec_ln(self.group())
+    }
+    if text == "Gamma" {
+      return dec_from_double(gamma_f64(dec_to_double(self.group())))
+    }
+    return self.ident(text)
+  }
+  raise SkipErr("primary '" + text + "'")
+}
+
+///|
+fn top_split(
+  src : String,
+  seps : Array[String],
+  opens~ : String = "({[",
+  closes~ : String = ")}]",
+) -> Array[String] {
+  let out : Array[String] = []
+  let mut depth = 0
+  let cur = StringBuilder()
+  let mut i = 0
+  let n = src.length()
+  while i < n {
+    let ch = src[i:i + 1].to_owned()
+    if opens.contains(ch) {
+      depth += 1
+    } else if closes.contains(ch) {
+      depth -= 1
+    }
+    let mut hit : String? = None
+    if depth == 0 {
+      for sep in seps {
+        if i + sep.length() <= n && src[i:i + sep.length()].to_owned() == sep {
+          hit = Some(sep)
+          break
+        }
+      }
+    }
+    match hit {
+      Some(sep) => {
+        out.push(cur.to_string())
+        cur.reset()
+        i += sep.length()
+      }
+      None => {
+        cur.write_string(ch)
+        i += 1
+      }
+    }
+  }
+  out.push(cur.to_string())
+  out
+}
+
+///|
+fn re_sub_all(src : String, re : @regexp.Regexp, repl : String) -> String {
+  let buf = StringBuilder()
+  let mut rest = src[:]
+  while true {
+    let m = re.execute(rest)
+    if !m.matched() {
+      buf.write_string(rest.to_owned())
+      break
+    }
+    buf.write_string(m.before().to_owned())
+    buf.write_string(repl)
+    rest = m.after()
+  }
+  buf.to_string()
+}
+
+///|
+let re_bracket_l : @regexp.Regexp = @regexp.compile(
+  "stretch\\(bracket\\.l, size: #\\d+%\\)",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_bracket_r : @regexp.Regexp = @regexp.compile(
+  "stretch\\(bracket\\.r, size: #\\d+%\\)",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_brace_l : @regexp.Regexp = @regexp.compile(
+  "stretch\\(brace\\.l, size: #\\d+%\\)",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_brace_r : @regexp.Regexp = @regexp.compile(
+  "stretch\\(brace\\.r, size: #\\d+%\\)",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_hide : @regexp.Regexp = @regexp.compile("#hide\\(\\$[^$]*\\$\\)") catch {
+  _ => panic()
+}
+
+///|
+let re_cases : @regexp.Regexp = @regexp.compile(
+  "^cases\\(reverse: #true, gap: #0\\.9em, (.*)\\)(,?)$",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_lead_quad : @regexp.Regexp = @regexp.compile("^(quad\\s+)+") catch {
+  _ => panic()
+}
+
+///|
+let re_starts : @regexp.Regexp = @regexp.compile("^(=|\\+|-|times)") catch {
+  _ => panic()
+}
+
+///|
+let re_q_tail : @regexp.Regexp = @regexp.compile(",\\s*[(\\[]q = .*$") catch {
+  _ => panic()
+}
+
+///|
+let re_punct_tail : @regexp.Regexp = @regexp.compile("(\\s*(comma|[,.;]))+$") catch {
+  _ => panic()
+}
+
+///|
+let re_dots_h : @regexp.Regexp = @regexp.compile("^(\\d*\\.\\d+) dots\\.h$") catch {
+  _ => panic()
+}
+
+///|
+let re_dots_c_end : @regexp.Regexp = @regexp.compile(
+  "^(.*\\S)\\s*([+-])\\s*dots\\.c$",
+) catch {
+  _ => panic()
+}
+
+///|
+let re_dots_c_mid : @regexp.Regexp = @regexp.compile("[+-]\\s*dots\\.c") catch {
+  _ => panic()
+}
+
+///|
+fn find_substr(s : String, pat : String) -> Int32? {
+  let n = s.length()
+  let m = pat.length()
+  if m > n {
+    return None
+  }
+  for i in 0..<=(n - m) {
+    if s[i:i + m].to_owned() == pat {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+fn clean(src_in : String) -> String {
+  let mut src = re_sub_all(src_in, re_bracket_l, "[")
+  src = re_sub_all(src, re_bracket_r, "]")
+  src = re_sub_all(src, re_brace_l, "{")
+  src = re_sub_all(src, re_brace_r, "}")
+  src = re_sub_all(src, re_hide, "")
+  while find_substr(src, "display(") is Some(i) {
+    let mut j = i + 8
+    let mut depth = 1
+    while depth > 0 && j < src.length() {
+      let c = src[j].to_int()
+      if c == '('.to_int() {
+        depth += 1
+      } else if c == ')'.to_int() {
+        depth -= 1
+      }
+      j += 1
+    }
+    src = src[:i].to_owned() + src[i + 8:j - 1].to_owned() + src[j:].to_owned()
+  }
+  src.replace_all(old="sqrt(\"\")", new="sqrt")
+}
+
+///|
+fn statements(src_in : String) -> Array[String] {
+  let src = clean(src_in)
+  let mc = re_cases.execute(src[:])
+  let lines = if mc.matched() {
+    top_split(mc.get(1).unwrap().to_owned(), [", "], opens="(", closes=")")
+  } else {
+    top_split(src, [" \\ "], opens="(", closes=")")
+  }
+  let merged : Array[String] = []
+  for raw in lines {
+    let line0 = raw.replace_all(old="&", new=" ").trim().to_owned()
+    let line = re_sub_all(line0, re_lead_quad, "")
+    let starts = re_starts.execute(line[:]).matched()
+    let has_eq = top_split(line, ["="]).length() > 1
+    if !merged.is_empty() && (starts || !has_eq) {
+      let last = merged.length() - 1
+      merged[last] = merged[last] + " " + line
+    } else {
+      merged.push(line)
+    }
+  }
+  let out : Array[String] = []
+  for line in merged {
+    for part0 in top_split(line, [", quad", " comma quad", ",  quad"]) {
+      let mut part = part0.trim().to_owned()
+      part = re_sub_all(part, re_q_tail, "")
+      part = re_sub_all(part, re_punct_tail, "").trim().to_owned()
+      if !part.is_empty() {
+        out.push(part)
+      }
+    }
+  }
+  out
+}
+
+///|
+enum Note {
+  Exact
+  Series
+  Digits(Int32)
+}
+
+///|
+fn note_str(n : Note) -> String {
+  match n {
+    Exact => "exact"
+    Series => "series"
+    Digits(d) => "digits(\{d})"
+  }
+}
+
+///|
+fn eval_value(side_in : String) -> (Dec, Note) raise SkipErr {
+  let mut side = side_in.trim().to_owned()
+  let mut note = Exact
+  let md = re_dots_h.execute(side[:])
+  if md.matched() {
+    let num = md.get(1).unwrap().to_owned()
+    let parts = num.split(".").collect()
+    let digits = parts[1].length()
+    return (dec_parse(num), Digits(digits))
+  }
+  let ms = re_dots_c_end.execute(side[:])
+  if ms.matched() {
+    side = ms.get(1).unwrap().to_owned()
+    note = Series
+  }
+  if side.contains("dots.c") {
+    side = re_sub_all(side, re_dots_c_mid, "").replace_all(old="dots.c", new="")
+    note = Series
+  }
+  if side.contains("dots") {
+    raise SkipErr("dots inside")
+  }
+  let parser : Parser = { t: tokenize(side), i: 0, }
+  let v = parser.expr()
+  if parser.i != parser.t.length() {
+    raise SkipErr("trailing '" + parser.peek().1 + "'")
+  }
+  (v, note)
+}
+
+///|
+fn trunc_str(s : String, n : Int32) -> String {
+  if s.length() <= n {
+    s
+  } else {
+    s[:n].to_owned()
+  }
+}
+
+///|
+fn fmt_sci2(x : Double) -> String {
+  if x == 0.0 {
+    return "0.00e+00"
+  }
+  let mut v = if x < 0.0 { -x } else { x }
+  let mut exp = 0
+  while v >= 10.0 {
+    v /= 10.0
+    exp += 1
+  }
+  while v < 1.0 && exp > -300 {
+    v *= 10.0
+    exp -= 1
+  }
+  let scaled = (v * 100.0 + 0.5).to_int()
+  let (s_final, e_final) = if scaled >= 1000 {
+    (scaled / 10, exp + 1)
+  } else {
+    (scaled, exp)
+  }
+  let whole = s_final / 100
+  let frac = s_final % 100
+  let fstr = if frac < 10 { "0" + frac.to_string() } else { frac.to_string() }
+  let sign = if e_final < 0 { "-" } else { "+" }
+  let ae = if e_final < 0 { -e_final } else { e_final }
+  let estr = if ae < 10 { "0" + ae.to_string() } else { ae.to_string() }
+  "\{whole}.\{fstr}e\{sign}\{estr}"
+}
+
+///|
+async fn main {
+  let args = @env.args()
+  if args.length() < 2 {
+    println("usage: check_formulas.mbtx <math-dump.txt> [-v]")
+    return
+  }
+  let path = args[1]
+  let mut verbose = false
+  for i in 2..<args.length() {
+    if args[i] == "-v" {
+      verbose = true
+    }
+  }
+  let text = @fs.read_file(path).text()
+  let mut exact_cnt = 0
+  let mut approx_cnt = 0
+  let mut skip_cnt = 0
+  let mut bad_cnt = 0
+  let seen : Map[String, Bool] = Map([])
+  let min_ref = dec_pow10(-50)
+  let exact_tol = dec_pow10(-40)
+  for row_v in text.split("\n") {
+    let row = row_v.to_owned()
+    if row.is_empty() {
+      continue
+    }
+    let mut tab = -1
+    for i in 0..<row.length() {
+      if row[i].to_int() == '\t'.to_int() {
+        tab = i
+        break
+      }
+    }
+    if tab < 0 {
+      continue
+    }
+    let kind = row[:tab].to_owned()
+    let src = row[tab + 1:].to_owned()
+    for st in statements(src) {
+      if seen.contains(st) {
+        continue
+      }
+      seen[st] = true
+      let sides = top_split(st, ["="])
+      if sides.length() < 2 {
+        continue
+      }
+      let s0 = sides[0].trim().to_owned()
+      if s0 == "n" || s0 == "k" || s0 == "q" || s0 == "u" || s0 == "v" {
+        continue
+      }
+      let vals : Array[(Dec, Note)] = []
+      let mut skipped : String? = None
+      for s in sides {
+        let pair = eval_value(s) catch {
+          SkipErr(why) => {
+            skipped = Some(why)
+            break
+          }
+        }
+        vals.push(pair)
+      }
+      match skipped {
+        Some(why) => {
+          skip_cnt += 1
+          if verbose {
+            println("skip  [\{kind}] \{trunc_str(st, 90)}  (\{why})")
+          }
+          continue
+        }
+        None => ()
+      }
+      let (ref_v, _) = vals[0]
+      let mut worst = dec_zero()
+      let mut claim = Exact
+      for idx in 1..<vals.length() {
+        let (v, note) = vals[idx]
+        if !(note is Exact) {
+          claim = note
+        }
+        let diff = dec_abs(dec_sub(v, ref_v))
+        let rel = dec_div(diff, dec_max(dec_abs(ref_v), min_ref)) catch {
+          _ => dec_zero()
+        }
+        worst = dec_max(worst, rel)
+      }
+      if !(vals[0].1 is Exact) {
+        claim = vals[0].1
+      }
+      match claim {
+        Digits(digits) => {
+          let mut shown = dec_zero()
+          let mut other = dec_zero()
+          let mut got_shown = false
+          let mut got_other = false
+          for pair in vals {
+            match pair.1 {
+              Digits(_) =>
+                if !got_shown {
+                  shown = pair.0
+                  got_shown = true
+                }
+              _ =>
+                if !got_other {
+                  other = pair.0
+                  got_other = true
+                }
+            }
+          }
+          let excess = if dec_cmp(shown, dec_zero()) >= 0 {
+            dec_sub(other, shown)
+          } else {
+            dec_sub(shown, other)
+          }
+          let ok = dec_cmp(excess, dec_zero()) >= 0 &&
+            dec_cmp(excess, dec_pow10(-digits)) < 0
+          let tag = if ok { "ok   " } else { "BAD  " }
+          if ok {
+            exact_cnt += 1
+          } else {
+            bad_cnt += 1
+          }
+          if !ok || verbose {
+            let os = trunc_str(dec_to_string(other), digits + 6)
+            println("\{tag} [\{kind}] \{trunc_str(st, 100)}  (value \{os})")
+          }
+        }
+        _ =>
+          if dec_cmp(worst, exact_tol) < 0 {
+            exact_cnt += 1
+            if verbose {
+              println("ok    [\{kind}] \{trunc_str(st, 100)}")
+            }
+          } else {
+            approx_cnt += 1
+            let w_str = fmt_sci2(dec_to_double(worst))
+            println(
+              "diff \{w_str} (\{note_str(claim)}) [\{kind}] \{trunc_str(st, 150)}",
+            )
+          }
+      }
+    }
+  }
+  println(
+    "{'exact': \{exact_cnt}, 'approx': \{approx_cnt}, 'skip': \{skip_cnt}, 'bad': \{bad_cnt}}",
+  )
+}

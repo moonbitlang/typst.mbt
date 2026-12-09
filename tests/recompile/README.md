@@ -216,7 +216,7 @@ stores with the loop is itself checked: "Mutation checks", the line with
 process: `--snapshots=DIR` writes the files of every step before it is
 compiled and a digest of what it gave, `--replay=<snapshot>` compiles one
 snapshot as the first compilation of a process, and
-`scripts/recompile_soak.py` compares the two for a few steps of every run.
+`scripts/recompile_soak.mbtx` compares the two for a few steps of every run.
 That check is not in CI (a process per step); run the soak before a cache
 lands.
 
@@ -345,7 +345,7 @@ and the stage fails if the last number is not 18
 gives a fresh compilation's pages there, which is a regression too; it
 was 0 while nothing was kept). With `-v` every accepted
 step is a line (`NOTE upstream/getter :: step=1 (a comment in a.typ): as
-upstream's watch, not as a fresh compilation`). `scripts/recompile_soak.py`
+upstream's watch, not as a fresh compilation`). `scripts/recompile_soak.mbtx`
 does not compile such a step again in a new process (the runner marks it,
 `as-upstream.txt`): a new process gives a fresh compilation.
 
@@ -409,7 +409,7 @@ The seed, the document and the sequence identify it (the same command with
 what differs and the edited files of the failing step and the one before
 are in `_build/recompile/<document>/seed<N>-sequence-<name>/`.
 
-`scripts/recompile_soak.py --minutes 60` runs seed after seed, one process
+`scripts/recompile_soak.mbtx --minutes 60` runs seed after seed, one process
 per document, with longer random sequences and the references in new
 processes. An edit can make the compiler abort where upstream panics
 (`#box(inset: (left: 100%), ..)` measured in infinite space is a frame of
@@ -620,7 +620,7 @@ reach and that unit tests hold; two (`cacheable`, the clone in `kept`)
 and the two copies of blocks are of guards that nothing can reach, and
 are said to be that.
 
-`scripts/recompile_soak.py --minutes 20` on the merged tree, with cold
+`scripts/recompile_soak.mbtx --minutes 20` on the merged tree, with cold
 references: 128 documents, seeds 9300 to 9311, 21.9 minutes with 8 jobs
 (the mutation checks ran beside it): 1536 runs, 7440 sequences, 84 712
 steps, 250 752 compilations, 4548 steps compiled again as the first
@@ -656,7 +656,7 @@ evaluations, closure calls, layouts, then the counter sequence and the
 works), each with the stage, the recording check and its mutation above,
 after the caches of plugins had got ages and their sequence was pinned; a
 review then found the limit per key, whose sequence is the fifth.
-`scripts/recompile_soak.py` on the final tree: 126 documents, seeds 9000
+`scripts/recompile_soak.mbtx` on the final tree: 126 documents, seeds 9000
 to 9012, 36.9 minutes with 12 jobs (while the other gates of the step ran
 on the machine): 1638 runs, 7930 sequences, 90 237 steps, 267 045
 compilations, 4849 steps compiled again as the first compilation of a new
@@ -717,7 +717,7 @@ On `main` (4877742) the stage found one thing, and it is upstream's:
   random sequence, after 12 edits.)
 
 Otherwise no step of any sequence differed from its references: in the
-default run, and in the soak runs of `scripts/recompile_soak.py`, which
+default run, and in the soak runs of `scripts/recompile_soak.mbtx`, which
 were made while the stage grew:
 
 - an hour on 18 cores with its first version (seeds 1000 to 1038 on the

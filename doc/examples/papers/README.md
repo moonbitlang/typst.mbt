@@ -157,13 +157,13 @@ package (`.moonignore`).
 
 ## Checking Ramanujan's formulas
 
-`ramanujan-1914/check_formulas.py` evaluates the formula strings of the port
-numerically. It needs Python 3 and nothing but its standard library.
+`ramanujan-1914/check_formulas.mbtx` evaluates the formula strings of the port
+numerically.
 
 ```sh
 mkdir -p _build/papers
 moon run doc/examples/papers/ramanujan-1914 --target native --release -- --check
-python3 doc/examples/papers/ramanujan-1914/check_formulas.py \
+moonx doc/examples/papers/ramanujan-1914/check_formulas.mbtx \
     _build/papers/ramanujan-1914-math.txt        # -v also lists what holds and what is skipped
 ```
 

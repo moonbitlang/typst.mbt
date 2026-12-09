@@ -1,0 +1,554 @@
+---
+import {
+  "moonbitlang/async@0.22.11",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/env",
+}
+---
+
+///|
+/// Write synthetic PDFs that exercise hayro's renderer (`hayro/render`) in
+/// ways hayro's own test corpus does not.
+///
+/// Usage: moonx scripts/gen_hayro_render_pdfs.mbtx
+/// Writes `hayro/render/testdata/pdfs/*.pdf` (listed in
+/// `hayro/render/testdata/corpus.txt`).
+
+///|
+async fn find_root() -> String {
+  let mut dir = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(dir + "/moon.mod") {
+      return dir
+    }
+    let mut slash = -1
+    for i in 0..<dir.length() {
+      if dir[i].to_int() == '/'.to_int() {
+        slash = i
+      }
+    }
+    if slash <= 0 {
+      break
+    }
+    dir = dir[:slash].to_owned()
+  }
+  "."
+}
+
+///|
+fn latin1_bytes(s : String) -> Bytes {
+  Bytes::makei(s.length(), fn(i) { (s[i].to_int() & 0xff).to_byte() })
+}
+
+///|
+fn pad10(n : Int32) -> String {
+  let s = n.to_string()
+  let buf = StringBuilder()
+  for _ in 0..<(10 - s.length()) {
+    buf.write_char('0')
+  }
+  buf.write_string(s)
+  buf.to_string()
+}
+
+///|
+struct Pdf {
+  objects : Array[Bytes?]
+}
+
+///|
+fn Pdf::new() -> Pdf {
+  { objects: [], }
+}
+
+///|
+fn Pdf::add_bytes(self : Pdf, body : Bytes) -> String {
+  self.objects.push(Some(body))
+  "\{self.objects.length()} 0 R"
+}
+
+///|
+fn Pdf::add(self : Pdf, body : String) -> String {
+  self.add_bytes(latin1_bytes(body))
+}
+
+///|
+fn Pdf::reserve(self : Pdf) -> Int32 {
+  self.objects.push(None)
+  self.objects.length()
+}
+
+///|
+fn Pdf::set(self : Pdf, num : Int32, body : String) -> Unit {
+  self.objects[num - 1] = Some(latin1_bytes(body))
+}
+
+///|
+fn Pdf::stream_bytes(
+  self : Pdf,
+  dict_entries : String,
+  raw : Bytes,
+  compress~ : Bool = false,
+) -> String {
+  let (entries, data) = if compress {
+    (dict_entries + " /Filter /FlateDecode", @zlib.compress(raw))
+  } else {
+    (dict_entries, raw)
+  }
+  let buf = Buffer(capacity=entries.length() + data.length() + 48)
+  buf.write_bytesview(
+    latin1_bytes("<< \{entries} /Length \{data.length()} >>\nstream\n")[:],
+  )
+  buf.write_bytesview(data[:])
+  buf.write_bytesview(latin1_bytes("\nendstream")[:])
+  self.add_bytes(buf.to_bytes())
+}
+
+///|
+fn Pdf::stream(
+  self : Pdf,
+  dict_entries : String,
+  data : String,
+  compress~ : Bool = false,
+) -> String {
+  self.stream_bytes(dict_entries, latin1_bytes(data), compress~)
+}
+
+///|
+async fn Pdf::write(
+  self : Pdf,
+  path : String,
+  pages : Array[(Int32, Int32, String, String)],
+) -> Unit {
+  let pages_num = self.reserve()
+  let kids : Array[String] = []
+  for page in pages {
+    let (w, h, resources, content) = page
+    let c = self.stream("", content)
+    kids.push(
+      self.add(
+        "<< /Type /Page /Parent \{pages_num} 0 R /MediaBox [0 0 \{w} \{h}] /Resources \{resources} /Contents \{c} >>",
+      ),
+    )
+  }
+  let kids_str = kids.join(" ")
+  self.set(
+    pages_num,
+    "<< /Type /Pages /Kids [\{kids_str}] /Count \{kids.length()} >>",
+  )
+  let catalog = self.add("<< /Type /Catalog /Pages \{pages_num} 0 R >>")
+  let out = Buffer(capacity=4096)
+  out.write_bytesview(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"[:])
+  let offsets : Array[Int32] = []
+  for i in 0..<self.objects.length() {
+    offsets.push(out.length())
+    out.write_bytesview(latin1_bytes("\{i + 1} 0 obj\n")[:])
+    out.write_bytesview(self.objects[i].unwrap()[:])
+    out.write_bytesview(latin1_bytes("\nendobj\n")[:])
+  }
+  let xref = out.length()
+  out.write_bytesview(
+    latin1_bytes("xref\n0 \{self.objects.length() + 1}\n0000000000 65535 f \n")[:],
+  )
+  for o in offsets {
+    out.write_bytesview(latin1_bytes("\{pad10(o)} 00000 n \n")[:])
+  }
+  out.write_bytesview(
+    latin1_bytes(
+      "trailer\n<< /Size \{self.objects.length() + 1} /Root \{catalog} >>\nstartxref\n\{xref}\n%%EOF\n",
+    )[:],
+  )
+  @fs.write_file(path, out.to_bytes())
+}
+
+///|
+let blend_mode_names : Array[String] = [
+  "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn",
+  "HardLight", "SoftLight", "Difference", "Exclusion", "Hue", "Saturation", "Color",
+  "Luminosity",
+]
+
+///|
+fn join_dict(entries : Array[(String, String)]) -> String {
+  let parts : Array[String] = []
+  for pair in entries {
+    parts.push("/\{pair.0} \{pair.1}")
+  }
+  parts.join(" ")
+}
+
+///|
+async fn blend_modes(out_dir : String) -> Unit {
+  let pdf = Pdf::new()
+  let gs : Array[(String, String)] = []
+  for i in 0..<blend_mode_names.length() {
+    let bm = blend_mode_names[i]
+    gs.push(("B\{i}", pdf.add("<< /Type /ExtGState /BM /\{bm} >>")))
+    gs.push(
+      ("T\{i}", pdf.add("<< /Type /ExtGState /BM /\{bm} /ca 0.6 /CA 0.6 >>")),
+    )
+  }
+  gs.push(("H", pdf.add("<< /Type /ExtGState /ca 0.5 >>")))
+  let shading = pdf.add(
+    "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 400 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0.9 0.2 0.1] /C1 [0.1 0.4 0.9] /N 1 >> /Extend [true true] >>",
+  )
+  let gs_str = join_dict(gs)
+  let res = "<< /ExtGState << \{gs_str} >> /Shading << /S0 \{shading} >> >>"
+  let content : Array[String] = []
+  content.push("q 0 0 400 200 re W n /S0 sh Q")
+  content.push("q /H gs 0.2 0.8 0.3 rg 0 200 400 200 re f Q")
+  for i in 0..<blend_mode_names.length() {
+    let x = 10 + i % 8 * 48
+    let prefixes = ["B", "T"]
+    for row in 0..<2 {
+      let prefix = prefixes[row]
+      let y = 20 + i / 8 * 90 + row * 200
+      content.push(
+        "q /\{prefix}\{i} gs 1 0.85 0.2 rg \{x} \{y} 40 40 re f 0.3 0.1 0.6 rg \{x + 10} \{y + 30} 30 30 re f 0.9 0.9 0.9 RG 3 w \{x} \{y} m \{x + 40} \{y + 60} l S Q",
+      )
+    }
+  }
+  let pages : Array[(Int32, Int32, String, String)] = [
+    (400, 400, res, content.join("\n")),
+  ]
+  for isolated in ["true", "false"] {
+    let inner : Array[String] = []
+    for i in 0..<blend_mode_names.length() {
+      let x = 10 + i % 8 * 48
+      let y = 20 + i / 8 * 90
+      inner.push(
+        "q /T\{i} gs 0.1 0.7 0.9 rg \{x} \{y} 40 40 re f 1 0.3 0.3 rg \{x + 15} \{y + 15} 30 30 re f Q",
+      )
+    }
+    let form = pdf.stream(
+      "/Type /XObject /Subtype /Form /BBox [0 0 400 200] /Group << /S /Transparency /I \{isolated} /CS /DeviceRGB >> /Resources \{res}",
+      inner.join("\n"),
+    )
+    let res2 = "<< /ExtGState << \{gs_str} >> /Shading << /S0 \{shading} >> /XObject << /F0 \{form} >> >>"
+    pages.push(
+      (
+        400, 200, res2, "q 0 0 400 200 re W n /S0 sh Q q /H gs /F0 Do Q q 1 0 0 1 5 5 cm /B3 gs /F0 Do Q",
+      ),
+    )
+  }
+  pdf.write(out_dir + "/blend_modes.pdf", pages)
+}
+
+///|
+async fn masks_and_groups(out_dir : String) -> Unit {
+  let pdf = Pdf::new()
+  let tr = "<< /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 2.2 >>"
+  let mshading = pdf.add(
+    "<< /ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 300 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >> /Extend [true true] >>",
+  )
+  let mask_form = pdf.stream(
+    "/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Group << /S /Transparency /CS /DeviceGray >> /Resources << /Shading << /M \{mshading} >> >>",
+    "q 20 20 260 200 re W n /M sh Q 0.5 g 100 230 80 50 re f",
+  )
+  let alpha_form = pdf.stream(
+    "/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Group << /S /Transparency >> /Resources << /ExtGState << /A << /ca 0.4 >> >> >>",
+    "0 0 1 rg 50 50 m 250 80 l 150 260 l h f /A gs 20 200 120 80 re f",
+  )
+  let gs_l = pdf.add(
+    "<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G \{mask_form} >> >>",
+  )
+  let gs_lt = pdf.add(
+    "<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G \{mask_form} /TR \{tr} /BC [0.3] >> >>",
+  )
+  let gs_a = pdf.add(
+    "<< /Type /ExtGState /SMask << /Type /Mask /S /Alpha /G \{alpha_form} >> >>",
+  )
+  let gs_n = pdf.add("<< /Type /ExtGState /SMask /None >>")
+  let gs_o = pdf.add("<< /Type /ExtGState /ca 0.5 /CA 0.7 >>")
+  let gs_o2 = pdf.add("<< /Type /ExtGState /ca 0.3 >>")
+  let gs : Array[(String, String)] = [
+    ("L", gs_l),
+    ("LT", gs_lt),
+    ("A", gs_a),
+    ("N", gs_n),
+    ("O", gs_o),
+    ("O2", gs_o2),
+  ]
+  let group = pdf.stream(
+    "/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Group << /S /Transparency /I true >> /Resources << /ExtGState << /O2 \{gs_o2} >> >>",
+    "1 0 0 rg 30 30 150 150 re f 0 0.6 0 rg 90 90 150 150 re f /O2 gs 0 0 0 rg 60 150 200 60 re f",
+  )
+  let res = "<< /ExtGState << \{join_dict(gs)} >> /XObject << /G \{group} >> >>"
+  let pages : Array[(Int32, Int32, String, String)] = []
+  for g in ["L", "LT", "A"] {
+    pages.push(
+      (
+        300,
+        300,
+        res,
+        "0.95 0.95 0.8 rg 0 0 300 300 re f q /\{g} gs 0.8 0.1 0.5 rg 0 0 300 300 re f /N gs 0 0 1 rg 10 10 40 40 re f Q q /\{g} gs /O gs /G Do Q",
+      ),
+    )
+  }
+  pages.push(
+    (300, 300, res, "q /O gs /G Do Q q 1 0 0 1 40 -20 cm /O gs /G Do Q"),
+  )
+  pdf.write(out_dir + "/masks_and_groups.pdf", pages)
+}
+
+///|
+fn image_data(w : Int32, h : Int32, channels : Int32, seed : Int32) -> Bytes {
+  let buf = Buffer(capacity=w * h * channels)
+  for y in 0..<h {
+    for x in 0..<w {
+      for c in 0..<channels {
+        let v = (x * 37 + y * 91 + c * 53 + seed * 17 + x * y * 7 % 23) % 256
+        buf.write_byte(v.to_byte())
+      }
+    }
+  }
+  buf.to_bytes()
+}
+
+///|
+async fn images(out_dir : String) -> Unit {
+  let pdf = Pdf::new()
+  let xo : Array[(String, String)] = []
+  xo.push(
+    (
+      "RGB",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceRGB /BitsPerComponent 8",
+        image_data(7, 5, 3, 1),
+        compress=true,
+      ),
+    ),
+  )
+  xo.push(
+    (
+      "RGBI",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate true",
+        image_data(7, 5, 3, 1),
+        compress=true,
+      ),
+    ),
+  )
+  xo.push(
+    (
+      "GRAY",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 31 /Height 17 /ColorSpace /DeviceGray /BitsPerComponent 8 /Interpolate true",
+        image_data(31, 17, 1, 2),
+        compress=true,
+      ),
+    ),
+  )
+  let big = pdf.stream_bytes(
+    "/Type /XObject /Subtype /Image /Width 120 /Height 90 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate true",
+    image_data(120, 90, 3, 3),
+    compress=true,
+  )
+  xo.push(("BIG", big))
+  let smask_same = pdf.stream_bytes(
+    "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceGray /BitsPerComponent 8",
+    image_data(7, 5, 1, 4),
+  )
+  let smask_other = pdf.stream_bytes(
+    "/Type /XObject /Subtype /Image /Width 13 /Height 11 /ColorSpace /DeviceGray /BitsPerComponent 8 /Interpolate true",
+    image_data(13, 11, 1, 5),
+  )
+  xo.push(
+    (
+      "SM",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask \{smask_same}",
+        image_data(7, 5, 3, 6),
+        compress=true,
+      ),
+    ),
+  )
+  xo.push(
+    (
+      "SMO",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 7 /Height 5 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask \{smask_other}",
+        image_data(7, 5, 3, 7),
+        compress=true,
+      ),
+    ),
+  )
+  let gsm_smask = pdf.stream_bytes(
+    "/Type /XObject /Subtype /Image /Width 31 /Height 17 /ColorSpace /DeviceGray /BitsPerComponent 8",
+    image_data(31, 17, 1, 8),
+  )
+  xo.push(
+    (
+      "GSM",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 31 /Height 17 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask \{gsm_smask}",
+        image_data(31, 17, 1, 9),
+        compress=true,
+      ),
+    ),
+  )
+  let stencil_buf = Buffer(capacity=18)
+  for y in 0..<9 {
+    let mut row = 0
+    for x in 0..<16 {
+      if (x + y) % 3 == 0 || x == y {
+        row = row | (1 << (15 - x))
+      }
+    }
+    stencil_buf.write_byte(((row >> 8) & 0xff).to_byte())
+    stencil_buf.write_byte((row & 0xff).to_byte())
+  }
+  let stencil_bits = stencil_buf.to_bytes()
+  xo.push(
+    (
+      "ST",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 16 /Height 9 /ImageMask true /BitsPerComponent 1",
+        stencil_bits,
+      ),
+    ),
+  )
+  xo.push(
+    (
+      "STI",
+      pdf.stream_bytes(
+        "/Type /XObject /Subtype /Image /Width 16 /Height 9 /ImageMask true /BitsPerComponent 1 /Interpolate true /Decode [1 0]",
+        stencil_bits,
+      ),
+    ),
+  )
+  let pattern = pdf.stream(
+    "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >>",
+    "1 0 0 rg 0 0 5 5 re f 0 0 1 rg 5 5 5 5 re f",
+  )
+  let ext = pdf.add("<< /Type /ExtGState /ca 0.5 >>")
+  let res = "<< /XObject << \{join_dict(xo)} >> /Pattern << /P \{pattern} >> /ExtGState << /H \{ext} >> >>"
+  let draws : Array[String] = []
+  let names = ["RGB", "RGBI", "GRAY", "BIG", "SM", "SMO", "GSM"]
+  for i in 0..<names.length() {
+    let n = names[i]
+    let x = 10 + i % 4 * 100
+    let y = 10 + i / 4 * 100
+    draws.push("q 80 0 0 60 \{x} \{y} cm /\{n} Do Q")
+    draws.push("q 6 0 0 3 \{x} \{y + 70} cm /\{n} Do Q")
+    draws.push("q 30 10 -8 25 \{x + 40} \{y + 65} cm /\{n} Do Q")
+  }
+  draws.push("q 0.2 0.6 0.9 rg 64 0 0 36 10 210 cm /ST Do Q")
+  draws.push("q /H gs 0.9 0.3 0.1 rg 64 0 0 36 90 210 cm /STI Do Q")
+  draws.push("q /Pattern cs /P scn 64 0 0 36 170 210 cm /ST Do Q")
+  draws.push("q 0 0.5 0 rg 7 0 0 4 250 210 cm /ST Do Q")
+  draws.push("q 0 0.5 0 rg 40 20 -10 30 300 210 cm /STI Do Q")
+  pdf.write(out_dir + "/images.pdf", [(420, 260, res, draws.join("\n"))])
+}
+
+///|
+async fn gradients(out_dir : String) -> Unit {
+  let pdf = Pdf::new()
+  let f2 = "<< /FunctionType 2 /Domain [0 1] /C0 [1 0.8 0] /C1 [0.1 0.2 0.9] /N 1 >>"
+  let f3 = "<< /FunctionType 3 /Domain [0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 1 0] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 1 0] /C1 [0 0 1] /N 1 >>] /Bounds [0.4] /Encode [0 1 0 1] >>"
+  let shadings : Array[(String, String)] = []
+  let smap : Map[String, String] = Map([])
+  let exts = ["[false false]", "[true false]", "[false true]", "[true true]"]
+  for i in 0..<exts.length() {
+    let ext = exts[i]
+    let a = pdf.add(
+      "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [10 0 70 0] /Function \{f2} /Extend \{ext} >>",
+    )
+    let c = pdf.add(
+      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [40 40 5 40 40 35] /Function \{f3} /Extend \{ext} >>",
+    )
+    let f = pdf.add(
+      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [30 35 0 45 40 35] /Function \{f3} /Extend \{ext} >>",
+    )
+    let s = pdf.add(
+      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [20 40 12 60 40 12] /Function \{f3} /Extend \{ext} >>",
+    )
+    let r = pdf.add(
+      "<< /ShadingType 3 /ColorSpace /DeviceRGB /Coords [40 40 30 50 45 5] /Function \{f3} /Extend \{ext} >>",
+    )
+    shadings.push(("A\{i}", a))
+    shadings.push(("C\{i}", c))
+    shadings.push(("F\{i}", f))
+    shadings.push(("S\{i}", s))
+    shadings.push(("R\{i}", r))
+    smap["A\{i}"] = a
+    smap["F\{i}"] = f
+  }
+  let a3_ref = smap["A3"]
+  let f1_ref = smap["F1"]
+  let patterns : Array[(String, String)] = [
+    (
+      "PA",
+      pdf.add(
+        "<< /Type /Pattern /PatternType 2 /Shading \{a3_ref} /Matrix [1 0.3 -0.2 1 5 5] >>",
+      ),
+    ),
+    ("PF", pdf.add("<< /Type /Pattern /PatternType 2 /Shading \{f1_ref} >>")),
+  ]
+  let gs = pdf.add("<< /Type /ExtGState /ca 0.6 /CA 0.6 >>")
+  let res = "<< /Shading << \{join_dict(shadings)} >> /Pattern << \{join_dict(patterns)} >> /ExtGState << /H \{gs} >> >>"
+  let content : Array[String] = []
+  let prefixes = ["A", "C", "F", "S", "R"]
+  for col in 0..<prefixes.length() {
+    let prefix = prefixes[col]
+    for row in 0..<4 {
+      content.push(
+        "q 1 0 0 1 \{10 + col * 85} \{10 + row * 85} cm 0 0 80 80 re W n /\{prefix}\{row} sh Q",
+      )
+    }
+  }
+  content.push("q /Pattern cs /PA scn 440 10 100 150 re f Q")
+  content.push(
+    "q /H gs /Pattern CS /PF SCN 12 w 1 j 450 200 m 530 260 l 470 330 l S Q",
+  )
+  content.push(
+    "q /Pattern cs /PF scn 1 0 0 1 440 0 cm 10 340 m 90 340 l 50 390 l h f Q",
+  )
+  pdf.write(out_dir + "/gradients.pdf", [(550, 400, res, content.join("\n"))])
+}
+
+///|
+async fn strokes(out_dir : String) -> Unit {
+  let pdf = Pdf::new()
+  let content : Array[String] = ["0.1 0.1 0.1 RG"]
+  let mut y = 20
+  for w in ["0", "0.05", "0.5", "1", "3", "9"] {
+    for j in 0..<3 {
+      for c in 0..<3 {
+        let x = 10 + (j * 3 + c) * 60
+        let dash = if c == 0 { "" } else { "6 3 1 3" }
+        content.push(
+          "q \{w} w \{j} j \{c} J [\{dash}] \{c} d \{x} \{y} m \{x + 20} \{y + 30} l \{x + 40} \{y} l \{x + 50} \{y + 25} \{x + 10} \{y + 40} \{x + 45} \{y + 35} c S Q",
+        )
+      }
+    }
+    y += 55
+  }
+  content.push(
+    "q 0.5 0 0.2 0.3 300 50 cm 4 w 0.8 0.2 0.2 RG 0 0 m 100 0 l 100 100 l 0 100 l h S Q",
+  )
+  content.push(
+    "q 0 0.4 0.8 rg 400 200 m 500 300 l 400 300 l 500 200 l h 420 220 30 30 re W* n 380 180 140 140 re f Q",
+  )
+  content.push(
+    "q 420 30 100 100 re W n 0.9 0.5 0 rg 470 80 m 560 80 470 170 380 80 c 380 -10 470 -10 470 80 c f Q",
+  )
+  content.push("q 2 0 0 0.5 0 0 cm 0.6 0 0.6 RG 1 w 200 700 m 280 760 l S Q")
+  pdf.write(out_dir + "/strokes.pdf", [(560, 400, "<< >>", content.join("\n"))])
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let out_dir = root + "/hayro/render/testdata/pdfs"
+  @fs.mkdir(out_dir, permission=0o755, recursive=true)
+  blend_modes(out_dir)
+  masks_and_groups(out_dir)
+  images(out_dir)
+  gradients(out_dir)
+  strokes(out_dir)
+}

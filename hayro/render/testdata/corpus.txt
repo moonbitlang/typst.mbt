@@ -362,7 +362,7 @@ target/devassets/images/base14-fonts.pdf	0
 target/devassets/images/diagrams.pdf	0
 target/devassets/images/diagrams.pdf	1
 target/devassets/images/diagrams.pdf	2
-# Synthetic PDFs (scripts/gen_hayro_render_pdfs.py).
+# Synthetic PDFs (scripts/gen_hayro_render_pdfs.mbtx).
 hayro/render/testdata/pdfs/blend_modes.pdf	*	1,0.37,1.7
 hayro/render/testdata/pdfs/masks_and_groups.pdf	*	1,0.37,1.7
 hayro/render/testdata/pdfs/images.pdf	*	1,0.37,1.7

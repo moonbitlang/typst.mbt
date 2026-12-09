@@ -1,7 +1,7 @@
 // Port of rustybuzz 0.20.1 `src/hb/aat_layout.rs`.
 //
 // The feature type/selector constants and `feature_mappings` are generated
-// into `aat_layout_gen.mbt` by scripts/gen_shape_tables.py.
+// into `aat_layout_gen.mbt` by scripts/gen_shape_tables.mbtx.
 
 ///|
 /// `hb_aat_feature_mapping_t`

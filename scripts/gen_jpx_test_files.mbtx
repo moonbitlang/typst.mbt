@@ -1,0 +1,1327 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+}
+---
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  "."
+}
+
+///|
+fn to_ascii_lower(s : String) -> String {
+  let buf = StringBuilder()
+  for ch in s {
+    if ch >= 'A' && ch <= 'Z' {
+      buf.write_char((ch.to_int() + 32).unsafe_to_char())
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+struct Rng {
+  mut s : UInt32
+}
+
+///|
+fn Rng::new(seed : Int32) -> Rng {
+  let v = seed.reinterpret_as_uint() * 2654435761U + 1U
+  { s: if v == 0U { 1U } else { v }, }
+}
+
+///|
+fn Rng::next(self : Rng) -> UInt32 {
+  let mut s = self.s
+  s = s ^ (s << 13)
+  s = s ^ (s >> 17)
+  s = s ^ (s << 5)
+  self.s = s
+  s
+}
+
+///|
+fn samples(
+  w : Int32,
+  h : Int32,
+  prec : Int32,
+  signed : Bool,
+  comp : Int32,
+  seed : Int32,
+  noise : Int32,
+) -> Array[Int32] {
+  let rng = Rng::new(seed * 131 + comp * 7 + 1)
+  let top = (1 << prec) - 1
+  let denom = if (w + h) * 16 > 1 { (w + h) * 16 } else { 1 }
+  let out : Array[Int32] = []
+  for y in 0..<h {
+    for x in 0..<w {
+      let mut v = (x * (17 + comp * 5) + y * (11 + comp * 3)) * top / denom
+      v += (x / 4 + y / 4 + comp) % 3 * top / 8
+      if (x * x + y * y + comp * 13) % 23 < 3 {
+        v += top / 3
+      }
+      v += (rng.next() % (noise + 1).reinterpret_as_uint()).reinterpret_as_int() *
+        top /
+        255
+      v = v % (top + 1)
+      if signed {
+        v -= 1 << (prec - 1)
+      }
+      out.push(v)
+    }
+  }
+  out
+}
+
+///|
+fn raw_bytes(comps : Array[Array[Int32]], prec : Int32) -> Bytes {
+  let buf = Buffer()
+  for vals in comps {
+    for v in vals {
+      if prec <= 8 {
+        buf.write_byte((v & 0xFF).to_byte())
+      } else {
+        buf.write_byte(((v >> 8) & 0xFF).to_byte())
+        buf.write_byte((v & 0xFF).to_byte())
+      }
+    }
+  }
+  buf.to_bytes()
+}
+
+///|
+fn write_u16_be(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+  buf.write_byte((v & 0xFF).to_byte())
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : UInt32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xFFU).to_byte())
+  buf.write_byte(((v >> 16) & 0xFFU).to_byte())
+  buf.write_byte(((v >> 8) & 0xFFU).to_byte())
+  buf.write_byte((v & 0xFFU).to_byte())
+}
+
+///|
+fn write_u64_be(buf : Buffer, v : UInt64) -> Unit {
+  write_u32_be(buf, (v >> 32).to_uint())
+  write_u32_be(buf, (v & 0xFFFFFFFFUL).to_uint())
+}
+
+///|
+fn cat(parts : Array[Bytes]) -> Bytes {
+  let buf = Buffer()
+  for p in parts {
+    buf.write_bytesview(p)
+  }
+  buf.to_bytes()
+}
+
+///|
+fn box_std(tag : Bytes, payload : Bytes) -> Bytes {
+  let buf = Buffer(capacity=8 + payload.length())
+  write_u32_be(buf, (8 + payload.length()).reinterpret_as_uint())
+  buf.write_bytesview(tag)
+  buf.write_bytesview(payload)
+  buf.to_bytes()
+}
+
+///|
+fn xl_box(tag : Bytes, payload : Bytes) -> Bytes {
+  let buf = Buffer(capacity=16 + payload.length())
+  write_u32_be(buf, 1U)
+  buf.write_bytesview(tag)
+  write_u64_be(buf, (16 + payload.length()).to_int64().reinterpret_as_uint64())
+  buf.write_bytesview(payload)
+  buf.to_bytes()
+}
+
+///|
+fn zero_len_box(tag : Bytes, payload : Bytes) -> Bytes {
+  let buf = Buffer(capacity=8 + payload.length())
+  write_u32_be(buf, 0U)
+  buf.write_bytesview(tag)
+  buf.write_bytesview(payload)
+  buf.to_bytes()
+}
+
+///|
+fn ihdr(w : Int32, h : Int32, nc : Int32, bpc~ : Int32 = 7) -> Bytes {
+  let buf = Buffer(capacity=14)
+  write_u32_be(buf, h.reinterpret_as_uint())
+  write_u32_be(buf, w.reinterpret_as_uint())
+  write_u16_be(buf, nc)
+  buf.write_byte(bpc.to_byte())
+  buf.write_byte(b'\x07')
+  buf.write_byte(b'\x00')
+  buf.write_byte(b'\x00')
+  box_std(b"ihdr", buf.to_bytes())
+}
+
+///|
+fn colr_enum(cs : Int32, extra~ : Bytes = b"") -> Bytes {
+  let buf = Buffer(capacity=7 + extra.length())
+  buf.write_byte(b'\x01')
+  buf.write_byte(b'\x00')
+  buf.write_byte(b'\x00')
+  write_u32_be(buf, cs.reinterpret_as_uint())
+  buf.write_bytesview(extra)
+  box_std(b"colr", buf.to_bytes())
+}
+
+///|
+fn colr_icc(profile : Bytes) -> Bytes {
+  let buf = Buffer(capacity=3 + profile.length())
+  buf.write_byte(b'\x02')
+  buf.write_byte(b'\x00')
+  buf.write_byte(b'\x00')
+  buf.write_bytesview(profile)
+  box_std(b"colr", buf.to_bytes())
+}
+
+///|
+fn icc_profile(cs_tag : Bytes) -> Bytes {
+  let header = FixedArray::make(128, b'\x00')
+  header[3] = b'\x80'
+  for i in 0..<4 {
+    header[16 + i] = cs_tag[i]
+  }
+  header[36] = b'a'
+  header[37] = b'c'
+  header[38] = b's'
+  header[39] = b'p'
+  cat([Bytes::from_array(header[:]), b"\x00\x00\x00\x00"])
+}
+
+///|
+fn pclr(entries : Array[Array[Int32]], depths : Array[Int32]) -> Bytes {
+  let buf = Buffer()
+  write_u16_be(buf, entries.length())
+  buf.write_byte(depths.length().to_byte())
+  for d in depths {
+    buf.write_byte((d - 1).to_byte())
+  }
+  for row in entries {
+    for i in 0..<depths.length() {
+      let v = row[i]
+      let d = depths[i]
+      let n = if (d + 7) / 8 > 1 { (d + 7) / 8 } else { 1 }
+      if n == 1 {
+        buf.write_byte((v & 0xFF).to_byte())
+      } else {
+        write_u16_be(buf, v)
+      }
+    }
+  }
+  box_std(b"pclr", buf.to_bytes())
+}
+
+///|
+fn cmap(entries : Array[(Int32, Int32, Int32)]) -> Bytes {
+  let buf = Buffer(capacity=entries.length() * 4)
+  for e in entries {
+    write_u16_be(buf, e.0)
+    buf.write_byte(e.1.to_byte())
+    buf.write_byte(e.2.to_byte())
+  }
+  box_std(b"cmap", buf.to_bytes())
+}
+
+///|
+fn cdef(defs : Array[(Int32, Int32, Int32)]) -> Bytes {
+  let buf = Buffer(capacity=2 + defs.length() * 6)
+  write_u16_be(buf, defs.length())
+  for d in defs {
+    write_u16_be(buf, d.0)
+    write_u16_be(buf, d.1)
+    write_u16_be(buf, d.2)
+  }
+  box_std(b"cdef", buf.to_bytes())
+}
+
+///|
+fn jp2(
+  codestream : Bytes,
+  header_boxes : Array[Bytes],
+  w : Int32,
+  h : Int32,
+  nc : Int32,
+  codestream_box~ : (Bytes, Bytes) -> Bytes = box_std,
+) -> Bytes {
+  let sig = box_std(b"jP  ", b"\r\n\x87\n")
+  let ftyp = box_std(b"ftyp", b"jp2 \x00\x00\x00\x00jp2 ")
+  let jp2h_parts : Array[Bytes] = [ihdr(w, h, nc)]
+  for hb in header_boxes {
+    jp2h_parts.push(hb)
+  }
+  let jp2h = box_std(b"jp2h", cat(jp2h_parts))
+  let jp2c = codestream_box(b"jp2c", codestream)
+  cat([sig, ftyp, jp2h, jp2c])
+}
+
+///|
+async fn encode(
+  opj : String,
+  name : String,
+  w : Int32,
+  h : Int32,
+  ncomp~ : Int32 = 1,
+  prec~ : Int32 = 8,
+  signed~ : Bool = false,
+  sub~ : Array[(Int32, Int32)] = [],
+  opts~ : Array[String] = [],
+  seed~ : Int32 = 0,
+  noise~ : Int32 = 8,
+) -> Bytes {
+  let subs : Array[(Int32, Int32)] = if sub.is_empty() {
+    Array::make(ncomp, (1, 1))
+  } else {
+    sub
+  }
+  let comps : Array[Array[Int32]] = []
+  for c in 0..<ncomp {
+    let (dx, dy) = subs[c]
+    let cw = (w + dx - 1) / dx
+    let ch = (h + dy - 1) / dy
+    comps.push(samples(cw, ch, prec, signed, c, seed, noise))
+  }
+  let ext = match name.rev_find(".") {
+    Some(dot) => name[dot:].to_owned()
+    None => ".j2k"
+  }
+  let tmp = @fs.tmpdir(prefix="jpx-enc-")
+  let out_file = join_path(tmp, "out" + ext)
+  let args : Array[String] = []
+  if prec % 2 == 1 {
+    let src = join_path(tmp, "in.pgm")
+    let maxval = (1 << prec) - 1
+    let hdr = @utf8.encode("P5\n\{w} \{h}\n\{maxval}\n")
+    @fs.write_file(
+      src,
+      cat([hdr, raw_bytes(comps, prec)]),
+      create_mode=@fs.CreateMode::CreateOrTruncate,
+    )
+    args.push("-i")
+    args.push(src)
+    args.push("-o")
+    args.push(out_file)
+  } else {
+    let src = join_path(tmp, "in.raw")
+    @fs.write_file(
+      src,
+      raw_bytes(comps, prec),
+      create_mode=@fs.CreateMode::CreateOrTruncate,
+    )
+    let sub_parts : Array[String] = []
+    for s in subs {
+      sub_parts.push("\{s.0}x\{s.1}")
+    }
+    let sign_c = if signed { "s" } else { "u" }
+    let fmt = "\{w},\{h},\{ncomp},\{prec},\{sign_c}@\{sub_parts.join(":")}"
+    args.push("-i")
+    args.push(src)
+    args.push("-o")
+    args.push(out_file)
+    args.push("-F")
+    args.push(fmt)
+  }
+  for o in opts {
+    args.push(o)
+  }
+  let (code, merged) = @process.collect_output_merged(opj, args)
+  if code != 0 || !@fs.exists(out_file) {
+    println(
+      "opj_compress failed for \{name}: \{@utf8.decode_lossy(merged.binary())}",
+    )
+    @fs.rmdir(tmp, recursive=true, allow_missing=true)
+    @env.exit(1)
+  }
+  let data = @fs.read_file(out_file).binary()
+  @fs.rmdir(tmp, recursive=true, allow_missing=true)
+  data
+}
+
+///|
+fn find_bytes2(data : Bytes, b0 : Byte, b1 : Byte) -> Int32 {
+  for i in 0..<(data.length() - 1) {
+    if data[i] == b0 && data[i + 1] == b1 {
+      return i
+    }
+  }
+  data.length()
+}
+
+///|
+async fn main {
+  let (wcode, wout) = @process.collect_stdout("which", ["opj_compress"])
+  let opj = @utf8.decode_lossy(wout.binary()).trim().to_owned()
+  if wcode != 0 || opj.is_empty() {
+    println("opj_compress not found")
+    @env.exit(1)
+  }
+  let root = find_root()
+  let out_dir = join_path(root, "hayro/jpeg2000/testdata/files")
+  @fs.mkdir(out_dir, recursive=true, allow_exist=true)
+  for f in @fs.readdir(out_dir, include_hidden=false, sort=false) {
+    @fs.remove(join_path(out_dir, f), allow_missing=true)
+  }
+
+  async fn write_out(name : String, data : Bytes) -> Unit {
+    @fs.write_file(
+      join_path(out_dir, name),
+      data,
+      create_mode=@fs.CreateMode::CreateOrTruncate,
+    )
+  }
+
+  write_out("gray8_53.j2k", encode(opj, "x.j2k", 33, 29, opts=["-n", "3"]))
+  write_out(
+    "gray8_97.j2k",
+    encode(opj, "x.j2k", 40, 40, opts=["-I", "-r", "8"]),
+  )
+  write_out(
+    "gray8_97_lossless_r.j2k",
+    encode(opj, "x.j2k", 24, 21, opts=["-I", "-n", "3"]),
+  )
+  write_out(
+    "rgb8_mct1.j2k",
+    encode(opj, "x.j2k", 37, 23, ncomp=3, opts=["-mct", "1", "-n", "3"]),
+  )
+  write_out(
+    "rgb8_mct0.j2k",
+    encode(opj, "x.j2k", 37, 23, ncomp=3, opts=["-mct", "0", "-n", "3"]),
+  )
+  write_out(
+    "rgb8_97_mct.j2k",
+    encode(opj, "x.j2k", 45, 38, ncomp=3, opts=["-I", "-mct", "1", "-r", "20,5"]),
+  )
+  write_out(
+    "rgb8_97_nomct.j2k",
+    encode(opj, "x.j2k", 45, 38, ncomp=3, opts=["-I", "-mct", "0", "-q", "35"]),
+  )
+
+  for p in ["LRCP", "RLCP", "RPCL", "PCRL", "CPRL"] {
+    let pl = to_ascii_lower(p)
+    write_out(
+      "prog_\{pl}.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        50,
+        45,
+        ncomp=3,
+        opts=[
+          "-p", p, "-r", "30,10,1", "-n", "4", "-c", "[16,16],[8,8]", "-b", "8,8",
+        ],
+        seed=3,
+      ),
+    )
+    write_out(
+      "prog_\{pl}_tiles.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        41,
+        35,
+        ncomp=3,
+        opts=[
+          "-p", p, "-r", "15,1", "-n", "3", "-t", "16,16", "-d", "3,2", "-T", "1,1",
+        ],
+        seed=4,
+      ),
+    )
+    write_out(
+      "prog_\{pl}_sub.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        34,
+        30,
+        ncomp=3,
+        sub=[(1, 1), (2, 2), (2, 2)],
+        opts=["-p", p, "-r", "10,1", "-n", "3", "-c", "[16,16]"],
+        seed=5,
+      ),
+    )
+  }
+
+  write_out(
+    "layers_q.j2k",
+    encode(opj, "x.j2k", 48, 40, opts=["-q", "30,40,50", "-I"], seed=6),
+  )
+  write_out(
+    "layers_r.j2k",
+    encode(opj, "x.j2k", 48, 40, ncomp=3, opts=["-r", "40,20,10,1"], seed=7),
+  )
+  write_out(
+    "layers_many.j2k",
+    encode(opj, "x.j2k", 32, 32, opts=["-r", "80,60,40,30,20,10,5,2,1"], seed=8),
+  )
+
+  for n in [1, 2, 4, 6] {
+    write_out(
+      "res_n\{n}.j2k",
+      encode(opj, "x.j2k", 64, 64, opts=["-n", n.to_string()], seed=9 + n),
+    )
+  }
+  write_out(
+    "res_n6_97.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      70,
+      66,
+      ncomp=3,
+      opts=["-n", "6", "-I", "-r", "12"],
+      seed=15,
+    ),
+  )
+
+  for b in ["4,4", "16,64", "64,16", "32,32", "4,64"] {
+    let bx = b.replace_all(old=",", new="x")
+    write_out(
+      "cblk_\{bx}.j2k",
+      encode(opj, "x.j2k", 50, 50, opts=["-b", b, "-n", "4"], seed=16),
+    )
+  }
+  write_out(
+    "cblk_8x4_97.j2k",
+    encode(opj, "x.j2k", 39, 27, opts=["-b", "8,4", "-I", "-n", "3"], seed=17),
+  )
+
+  write_out(
+    "prec_32_16_8.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      60,
+      52,
+      ncomp=3,
+      opts=["-c", "[32,32],[16,16],[8,8]", "-n", "5"],
+      seed=18,
+    ),
+  )
+  write_out(
+    "prec_64x16.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      60,
+      52,
+      ncomp=3,
+      opts=["-c", "[64,16]", "-n", "4", "-b", "16,8"],
+      seed=19,
+    ),
+  )
+
+  write_out(
+    "tiles_16.j2k",
+    encode(opj, "x.j2k", 50, 37, opts=["-t", "16,16", "-n", "3"], seed=20),
+  )
+  write_out(
+    "tiles_17x13_off.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      50,
+      37,
+      ncomp=3,
+      opts=["-t", "17,13", "-d", "3,5", "-T", "1,2", "-n", "2"],
+      seed=21,
+    ),
+  )
+  write_out(
+    "tiles_off_97.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      45,
+      41,
+      ncomp=3,
+      opts=["-t", "20,24", "-d", "7,3", "-T", "5,1", "-I", "-n", "3"],
+      seed=22,
+    ),
+  )
+  write_out(
+    "tiles_odd_origin.j2k",
+    encode(opj, "x.j2k", 33, 33, opts=["-d", "5,9", "-n", "4"], seed=23),
+  )
+
+  write_out(
+    "sop_eph.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      40,
+      30,
+      ncomp=3,
+      opts=["-SOP", "-EPH", "-r", "10,1", "-n", "3"],
+      seed=25,
+    ),
+  )
+  write_out(
+    "sop.j2k",
+    encode(opj, "x.j2k", 40, 30, opts=["-SOP", "-n", "3"], seed=26),
+  )
+  write_out(
+    "eph.j2k",
+    encode(opj, "x.j2k", 40, 30, opts=["-EPH", "-n", "3"], seed=27),
+  )
+  for tp in ["R", "L", "C"] {
+    write_out(
+      "tp_\{to_ascii_lower(tp)}.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        40,
+        34,
+        ncomp=3,
+        opts=["-TP", tp, "-t", "20,20", "-r", "10,1", "-n", "3"],
+        seed=28,
+      ),
+    )
+  }
+  write_out(
+    "plt_tlm.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      40,
+      34,
+      opts=["-PLT", "-TLM", "-t", "20,20", "-n", "3"],
+      seed=29,
+    ),
+  )
+
+  for m in [1, 2, 4, 8, 16, 32, 63, 5, 42, 9, 36] {
+    write_out(
+      "mode_\{m}.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        40,
+        38,
+        opts=["-M", m.to_string(), "-n", "3"],
+        seed=30 + m,
+        noise=60,
+      ),
+    )
+    write_out(
+      "mode_\{m}_97.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        40,
+        38,
+        ncomp=3,
+        opts=["-M", m.to_string(), "-I", "-r", "6", "-n", "3"],
+        seed=40 + m,
+        noise=60,
+      ),
+    )
+  }
+  write_out(
+    "mode_1_layers.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      64,
+      64,
+      opts=["-M", "1", "-r", "20,5,1", "-n", "4"],
+      seed=60,
+      noise=120,
+    ),
+  )
+  write_out(
+    "mode_5_layers.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      64,
+      64,
+      opts=["-M", "5", "-r", "20,5,1", "-n", "4"],
+      seed=61,
+      noise=120,
+    ),
+  )
+  write_out(
+    "mode_8_odd.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      37,
+      31,
+      opts=["-M", "8", "-n", "3", "-b", "8,8"],
+      seed=62,
+      noise=60,
+    ),
+  )
+
+  for p in [1, 2, 3, 4, 5, 7, 9, 10, 12, 15, 16] {
+    write_out(
+      "prec\{p}_u.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        23,
+        19,
+        prec=p,
+        opts=["-n", "3"],
+        seed=70 + p,
+        noise=40,
+      ),
+    )
+  }
+  for p in [2, 4, 6, 8, 10, 12, 14, 16] {
+    write_out(
+      "prec\{p}_s.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        23,
+        19,
+        prec=p,
+        signed=true,
+        opts=["-n", "3"],
+        seed=80 + p,
+        noise=40,
+      ),
+    )
+  }
+  write_out(
+    "prec12_97.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      30,
+      26,
+      prec=12,
+      opts=["-I", "-r", "5", "-n", "3"],
+      seed=90,
+    ),
+  )
+  write_out(
+    "prec16_rgb.j2k",
+    encode(opj, "x.j2k", 21, 17, ncomp=3, prec=16, opts=["-n", "2"], seed=91),
+  )
+  write_out(
+    "prec10_rgb_97.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      21,
+      17,
+      ncomp=3,
+      prec=10,
+      signed=true,
+      opts=["-I", "-n", "2", "-q", "45"],
+      seed=92,
+    ),
+  )
+
+  write_out(
+    "sub_420.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      35,
+      27,
+      ncomp=3,
+      sub=[(1, 1), (2, 2), (2, 2)],
+      opts=["-mct", "0", "-n", "3"],
+      seed=93,
+    ),
+  )
+  write_out(
+    "sub_422.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      35,
+      27,
+      ncomp=3,
+      sub=[(1, 1), (2, 1), (2, 1)],
+      opts=["-mct", "0", "-n", "3"],
+      seed=94,
+    ),
+  )
+  write_out(
+    "sub_all2x2.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      35,
+      27,
+      ncomp=3,
+      sub=[(2, 2), (2, 2), (2, 2)],
+      opts=["-n", "3"],
+      seed=95,
+    ),
+  )
+  write_out(
+    "sub_gray3x2.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      31,
+      20,
+      ncomp=1,
+      sub=[(3, 2)],
+      opts=["-n", "2"],
+      seed=96,
+    ),
+  )
+  write_out(
+    "sub_420_97.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      35,
+      27,
+      ncomp=3,
+      sub=[(1, 1), (2, 2), (2, 2)],
+      opts=["-mct", "0", "-I", "-r", "8", "-n", "3"],
+      seed=97,
+    ),
+  )
+
+  write_out(
+    "comp2.j2k",
+    encode(opj, "x.j2k", 30, 22, ncomp=2, opts=["-n", "3"], seed=98),
+  )
+  write_out(
+    "comp4.j2k",
+    encode(opj, "x.j2k", 30, 22, ncomp=4, opts=["-n", "3"], seed=99),
+  )
+  write_out(
+    "comp4_mct.j2k",
+    encode(
+      opj,
+      "x.j2k",
+      30,
+      22,
+      ncomp=4,
+      opts=["-n", "3", "-mct", "1"],
+      seed=100,
+    ),
+  )
+  write_out(
+    "comp5.j2k",
+    encode(opj, "x.j2k", 20, 18, ncomp=5, opts=["-n", "2"], seed=101),
+  )
+  write_out(
+    "comp2_mct_strict.j2k",
+    encode(opj, "x.j2k", 20, 18, ncomp=2, opts=["-n", "2"], seed=102),
+  )
+
+  let odd_sizes : Array[(Int32, Int32)] = [
+    (1, 1),
+    (1, 9),
+    (9, 1),
+    (7, 9),
+    (8, 8),
+    (15, 17),
+    (16, 16),
+    (31, 33),
+    (32, 32),
+    (63, 65),
+    (64, 64),
+    (65, 63),
+    (3, 70),
+  ]
+  for sz in odd_sizes {
+    let (w, h) = sz
+    let m = if w < h { w } else { h }
+    let mut n = 1
+    while n < 5 && m >> n >= 1 {
+      n += 1
+    }
+    write_out(
+      "size_\{w}x\{h}.j2k",
+      encode(opj, "x.j2k", w, h, opts=["-n", n.to_string()], seed=w * 100 + h),
+    )
+    write_out(
+      "size_\{w}x\{h}_97.j2k",
+      encode(
+        opj,
+        "x.j2k",
+        w,
+        h,
+        ncomp=3,
+        opts=["-n", n.to_string(), "-I", "-r", "4"],
+        seed=w * 100 + h + 1,
+      ),
+    )
+  }
+
+  write_out(
+    "jp2_gray.jp2",
+    encode(opj, "x.jp2", 30, 25, ncomp=1, opts=["-n", "3"], seed=110),
+  )
+  write_out(
+    "jp2_rgb.jp2",
+    encode(
+      opj,
+      "x.jp2",
+      30,
+      25,
+      ncomp=3,
+      opts=["-n", "3", "-I", "-r", "10"],
+      seed=111,
+    ),
+  )
+  write_out(
+    "jp2_rgba.jp2",
+    encode(opj, "x.jp2", 30, 25, ncomp=4, opts=["-n", "3"], seed=112),
+  )
+  write_out(
+    "jp2_gray12.jp2",
+    encode(opj, "x.jp2", 30, 25, ncomp=1, prec=12, opts=["-n", "3"], seed=113),
+  )
+
+  let w = 28
+  let h = 21
+  let gray = encode(opj, "x.j2k", w, h, ncomp=1, opts=["-n", "3"], seed=120)
+  let rgb = encode(opj, "x.j2k", w, h, ncomp=3, opts=["-n", "3"], seed=121)
+  let rgba = encode(opj, "x.j2k", w, h, ncomp=4, opts=["-n", "3"], seed=122)
+  let ga = encode(opj, "x.j2k", w, h, ncomp=2, opts=["-n", "3"], seed=123)
+  let rgb12 = encode(
+    opj,
+    "x.j2k",
+    w,
+    h,
+    ncomp=3,
+    prec=12,
+    opts=["-n", "3"],
+    seed=124,
+  )
+  let rgb_sub = encode(
+    opj,
+    "x.j2k",
+    w,
+    h,
+    ncomp=3,
+    sub=[(1, 1), (2, 2), (2, 2)],
+    opts=["-n", "3", "-mct", "0"],
+    seed=125,
+  )
+  let idx4 = encode(
+    opj,
+    "x.j2k",
+    w,
+    h,
+    ncomp=1,
+    prec=4,
+    opts=["-n", "3"],
+    seed=126,
+    noise=255,
+  )
+  let idx8 = encode(
+    opj,
+    "x.j2k",
+    w,
+    h,
+    ncomp=1,
+    prec=8,
+    opts=["-n", "3"],
+    seed=127,
+    noise=255,
+  )
+  let cmyk = encode(
+    opj,
+    "x.j2k",
+    w,
+    h,
+    ncomp=4,
+    opts=["-n", "3", "-mct", "0"],
+    seed=128,
+  )
+
+  let pal16 : Array[Array[Int32]] = []
+  let pal16_g12 : Array[Array[Int32]] = []
+  let pal16_5b : Array[Array[Int32]] = []
+  for i in 0..<16 {
+    pal16.push([(i * 16) & 0xFF, (255 - i * 16) & 0xFF, (i * 37) & 0xFF])
+    pal16_g12.push([i * 273])
+    pal16_5b.push([i * 2, 31 - i, i])
+  }
+  let pal256 : Array[Array[Int32]] = []
+  for i in 0..<256 {
+    pal256.push([i, (i * 7) & 0xFF, 255 - i])
+  }
+
+  write_out(
+    "box_pclr_rgb.jp2",
+    jp2(
+      idx4,
+      [
+        colr_enum(16),
+        pclr(pal16, [8, 8, 8]),
+        cmap([(0, 1, 0), (0, 1, 1), (0, 1, 2)]),
+      ],
+      w,
+      h,
+      1,
+    ),
+  )
+  write_out(
+    "box_pclr_nocmap.jp2",
+    jp2(idx8, [colr_enum(16), pclr(pal256, [8, 8, 8])], w, h, 1),
+  )
+  write_out(
+    "box_pclr_gray12.jp2",
+    jp2(
+      idx4,
+      [colr_enum(17), pclr(pal16_g12, [12]), cmap([(0, 1, 0)])],
+      w,
+      h,
+      1,
+    ),
+  )
+  write_out(
+    "box_pclr_short.jp2",
+    jp2(
+      idx8,
+      [
+        colr_enum(16),
+        pclr(pal16, [8, 8, 8]),
+        cmap([(0, 1, 0), (0, 1, 1), (0, 1, 2)]),
+      ],
+      w,
+      h,
+      1,
+    ),
+  )
+  write_out(
+    "box_pclr_direct.jp2",
+    jp2(
+      ga,
+      [
+        colr_enum(16),
+        pclr(pal16, [8, 8]),
+        cmap([(0, 1, 0), (0, 1, 1), (1, 0, 0)]),
+      ],
+      w,
+      h,
+      2,
+    ),
+  )
+  write_out(
+    "box_pclr_bad_cmap.jp2",
+    jp2(
+      idx4,
+      [
+        colr_enum(16),
+        pclr(pal16, [8, 8, 8]),
+        cmap([(0, 1, 0), (0, 1, 5), (3, 0, 0)]),
+      ],
+      w,
+      h,
+      1,
+    ),
+  )
+  write_out(
+    "box_pclr_5bit.jp2",
+    jp2(
+      idx4,
+      [
+        colr_enum(16),
+        pclr(pal16_5b, [5, 5, 5]),
+        cmap([(0, 1, 0), (0, 1, 1), (0, 1, 2)]),
+      ],
+      w,
+      h,
+      1,
+    ),
+  )
+
+  write_out(
+    "box_cdef_ga.jp2",
+    jp2(ga, [colr_enum(17), cdef([(0, 0, 1), (1, 1, 0)])], w, h, 2),
+  )
+  write_out(
+    "box_cdef_rgba.jp2",
+    jp2(
+      rgba,
+      [colr_enum(16), cdef([(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 1, 0)])],
+      w,
+      h,
+      4,
+    ),
+  )
+  write_out(
+    "box_cdef_bgra.jp2",
+    jp2(
+      rgba,
+      [colr_enum(16), cdef([(3, 1, 0), (2, 0, 1), (1, 0, 2), (0, 0, 3)])],
+      w,
+      h,
+      4,
+    ),
+  )
+  write_out(
+    "box_cdef_reorder.jp2",
+    jp2(rgb, [colr_enum(16), cdef([(0, 0, 3), (1, 0, 1), (2, 0, 2)])], w, h, 3),
+  )
+  write_out(
+    "box_cdef_short.jp2",
+    jp2(rgba, [colr_enum(16), cdef([(0, 0, 1), (1, 0, 2), (2, 0, 3)])], w, h, 4),
+  )
+  write_out(
+    "box_cdef_bad_type.jp2",
+    jp2(
+      rgba,
+      [colr_enum(16), cdef([(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 2, 0)])],
+      w,
+      h,
+      4,
+    ),
+  )
+  write_out(
+    "box_cdef_gap.jp2",
+    jp2(
+      rgba,
+      [colr_enum(16), cdef([(0, 0, 1), (1, 0, 2), (3, 0, 3), (4, 1, 0)])],
+      w,
+      h,
+      4,
+    ),
+  )
+
+  write_out(
+    "box_icc_rgb.jp2",
+    jp2(rgb, [colr_icc(icc_profile(b"RGB "))], w, h, 3),
+  )
+  write_out(
+    "box_icc_gray.jp2",
+    jp2(gray, [colr_icc(icc_profile(b"GRAY"))], w, h, 1),
+  )
+  write_out(
+    "box_icc_cmyk.jp2",
+    jp2(cmyk, [colr_icc(icc_profile(b"CMYK"))], w, h, 4),
+  )
+  write_out(
+    "box_icc_lab.jp2",
+    jp2(rgb, [colr_icc(icc_profile(b"Lab "))], w, h, 3),
+  )
+  write_out(
+    "box_icc_bogus.jp2",
+    jp2(rgba, [colr_icc(icc_profile(b"XXXX"))], w, h, 4),
+  )
+  write_out("box_icc_short.jp2", jp2(rgb, [colr_icc(b"abc")], w, h, 3))
+  write_out(
+    "box_icc_2clr.jp2",
+    jp2(ga, [colr_icc(icc_profile(b"2CLR"))], w, h, 2),
+  )
+
+  write_out("box_sycc.jp2", jp2(rgb, [colr_enum(18)], w, h, 3))
+  write_out("box_sycc_sub.jp2", jp2(rgb_sub, [colr_enum(18)], w, h, 3))
+  write_out("box_sycc_12.jp2", jp2(rgb12, [colr_enum(18)], w, h, 3))
+  write_out("box_sycc_gray.jp2", jp2(gray, [colr_enum(18)], w, h, 1))
+  write_out("box_cielab_default.jp2", jp2(rgb, [colr_enum(14)], w, h, 3))
+  let lab_params = {
+    let b = Buffer(capacity=28)
+    for v in [100U, 0U, 170U, 2048U, 200U, 1536U, 0x00443530U] {
+      write_u32_be(b, v)
+    }
+    b.to_bytes()
+  }
+  write_out(
+    "box_cielab_params.jp2",
+    jp2(rgb12, [colr_enum(14, extra=lab_params)], w, h, 3),
+  )
+  write_out(
+    "box_cielab_prec2.jp2",
+    jp2(
+      encode(opj, "x.j2k", w, h, ncomp=3, prec=2, opts=["-n", "3"], seed=129),
+      [colr_enum(14)],
+      w,
+      h,
+      3,
+    ),
+  )
+  write_out("box_romm.jp2", jp2(rgb, [colr_enum(21)], w, h, 3))
+  write_out("box_esrgb.jp2", jp2(rgb, [colr_enum(20)], w, h, 3))
+  write_out("box_cmyk.jp2", jp2(cmyk, [colr_enum(12)], w, h, 4))
+  write_out("box_cmyk_ycc.jp2", jp2(cmyk, [colr_enum(12)], w, h, 4))
+  write_out("box_unsupported_enum.jp2", jp2(rgb, [colr_enum(19)], w, h, 3))
+  write_out("box_bad_enum.jp2", jp2(rgb, [colr_enum(99)], w, h, 3))
+  write_out(
+    "box_colr_method3.jp2",
+    jp2(rgb, [box_std(b"colr", b"\x03\x00\x00")], w, h, 3),
+  )
+  write_out(
+    "box_colr_method3_5c.jp2",
+    jp2(
+      encode(opj, "x.j2k", 12, 10, ncomp=5, opts=["-n", "2"], seed=130),
+      [box_std(b"colr", b"\x03\x00\x00")],
+      12,
+      10,
+      5,
+    ),
+  )
+  write_out("box_no_colr.jp2", jp2(rgba, [], w, h, 4))
+  write_out(
+    "box_two_colr.jp2",
+    jp2(gray, [colr_enum(17), colr_enum(16)], w, h, 1),
+  )
+  write_out("box_gray_as_rgb.jp2", jp2(gray, [colr_enum(16)], w, h, 1))
+  write_out("box_rgb_as_gray.jp2", jp2(rgb, [colr_enum(17)], w, h, 3))
+  write_out(
+    "box_xl_codestream.jp2",
+    jp2(rgb, [colr_enum(16)], w, h, 3, codestream_box=xl_box),
+  )
+  write_out(
+    "box_zero_len_codestream.jp2",
+    jp2(rgb, [colr_enum(16)], w, h, 3, codestream_box=zero_len_box),
+  )
+  write_out(
+    "box_extra_boxes.jp2",
+    cat([
+      jp2(
+        gray,
+        [colr_enum(17), box_std(b"res ", Bytes::make(10, b'\x00'))],
+        w,
+        h,
+        1,
+      ),
+      box_std(b"xml ", b"<x/>"),
+    ]),
+  )
+  write_out(
+    "box_no_jp2h.jp2",
+    cat([
+      box_std(b"jP  ", b"\r\n\x87\n"),
+      box_std(b"ftyp", b"jp2 \x00\x00\x00\x00jp2 "),
+      box_std(b"jp2c", gray),
+    ]),
+  )
+  let no_cs_full = jp2(gray, [colr_enum(17)], w, h, 1)
+  write_out(
+    "box_no_codestream.jp2",
+    no_cs_full[:no_cs_full.length() - (gray.length() + 8)].to_owned(),
+  )
+  write_out(
+    "box_bad_ftyp.jp2",
+    cat([
+      box_std(b"jP  ", b"\r\n\x87\n"),
+      box_std(b"ftyX", b"jp2 "),
+      box_std(b"jp2c", gray),
+    ]),
+  )
+  write_out(
+    "box_trailing_garbage.jp2",
+    cat([jp2(gray, [colr_enum(17)], w, h, 1), b"\x00\x00\x00\x40abcd"]),
+  )
+
+  let full = encode(
+    opj,
+    "x.j2k",
+    40,
+    36,
+    ncomp=3,
+    opts=["-n", "3", "-r", "10,3,1"],
+    seed=131,
+    noise=80,
+  )
+  write_out("damaged_trunc_half.j2k", full[:full.length() / 2].to_owned())
+  write_out("damaged_trunc_90.j2k", full[:full.length() * 9 / 10].to_owned())
+  write_out("damaged_no_eoc.j2k", full[:full.length() - 2].to_owned())
+  let half = full.length() / 2
+  let noisy_arr = FixedArray::makei(full.length(), fn(i) {
+    if i >= half && i < full.length() - 2 && (i - half) % 97 == 0 {
+      (full[i].to_int() ^ 0x5A).to_byte()
+    } else {
+      full[i]
+    }
+  })
+  write_out("damaged_bitflips.j2k", Bytes::from_array(noisy_arr[:]))
+  write_out(
+    "damaged_bad_magic.j2k",
+    cat([b"\xff\x4f\xff\x52", full[4:].to_owned()]),
+  )
+  write_out(
+    "damaged_header_only.j2k",
+    full[:find_bytes2(full, b'\xff', b'\x90')].to_owned(),
+  )
+  let lossy = encode(
+    opj,
+    "x.j2k",
+    40,
+    36,
+    ncomp=1,
+    opts=["-n", "3", "-I", "-r", "5"],
+    seed=132,
+    noise=80,
+  )
+  write_out("damaged_trunc_97.j2k", lossy[:lossy.length() * 2 / 3].to_owned())
+  let bypass = encode(
+    opj,
+    "x.j2k",
+    40,
+    36,
+    ncomp=1,
+    opts=["-n", "3", "-M", "1"],
+    seed=133,
+    noise=200,
+  )
+  write_out(
+    "damaged_trunc_bypass.j2k",
+    bypass[:bypass.length() * 2 / 3].to_owned(),
+  )
+  let trunc_jp2 = jp2(full, [colr_enum(16)], 40, 36, 3)
+  write_out(
+    "damaged_trunc_jp2.jp2",
+    trunc_jp2[:trunc_jp2.length() - 200].to_owned(),
+  )
+
+  let final_files = @fs.readdir(out_dir, include_hidden=false, sort=true)
+  let mut total = 0L
+  for f in final_files {
+    total += @fs.file_size(join_path(out_dir, f))
+  }
+  println("\{final_files.length()} files, \{total} bytes")
+}
