@@ -1,0 +1,274 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/process",
+  "moonbitlang/async@0.22.11/stdio",
+}
+---
+
+///|
+const ORACLE : String = "target/scratch/oracle/target/release/skrifa-oracle"
+
+///|
+const OUT_DIR : String = "target/scratch/expected"
+
+///|
+fn lex_compare(a : String, b : String) -> Int32 {
+  let len_a = a.length()
+  let len_b = b.length()
+  let min_len = if len_a < len_b { len_a } else { len_b }
+  for i in 0..<min_len {
+    let ca = a.code_unit_at(i).to_int()
+    let cb = b.code_unit_at(i).to_int()
+    if ca != cb {
+      return ca - cb
+    }
+  }
+  len_a - len_b
+}
+
+///|
+fn basename(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => path[idx + 1:].to_owned()
+    None => path
+  }
+}
+
+///|
+fn fnv(data : Bytes) -> UInt64 {
+  let mut h : UInt64 = 0xcbf29ce484222325UL
+  for b in data {
+    h = h ^ b.to_uint64()
+    h = h * 0x100000001b3UL
+  }
+  h
+}
+
+///|
+fn hex16(v : UInt64) -> String {
+  let digits = "0123456789abcdef"
+  let buf = StringBuilder()
+  let mut shift = 60
+  while shift >= 0 {
+    let nibble = ((v >> shift) & 0xFUL).to_int()
+    buf.write_char(digits.code_unit_at(nibble).to_int().unsafe_to_char())
+    shift -= 4
+  }
+  buf.to_string()
+}
+
+///|
+struct CaseSpec {
+  name : String
+  kind : String
+  root : String
+  rel : String
+  slen : Int32
+  sfnv : UInt64
+  local_path : String
+}
+
+///|
+async fn glob_prefix_suffix(
+  dir : String,
+  prefix : String,
+  suffix : String,
+) -> Array[String] {
+  let out : Array[String] = []
+  if !@fs.exists(dir) {
+    return out
+  }
+  let entries = @fs.readdir(dir, include_hidden=false, sort=true)
+  entries.sort_by(lex_compare)
+  for name in entries {
+    if name.has_prefix(prefix) && name.has_suffix(suffix) {
+      out.push("\{dir}/\{name}")
+    }
+  }
+  out
+}
+
+///|
+async fn main {
+  @fs.mkdir(OUT_DIR, recursive=true, allow_exist=true)
+  let cases : Array[CaseSpec] = []
+
+  for f in glob_prefix_suffix("target/assets/fonts", "Foxit", ".pfb") {
+    let base = basename(f)
+    cases.push({
+      name: base + ".cff",
+      kind: "cff",
+      root: "assets",
+      rel: "fonts/" + base,
+      slen: -1,
+      sfnv: 0UL,
+      local_path: f,
+    })
+  }
+  for
+    f in [
+      "DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf", "LibertinusSerif-Regular.otf",
+      "NewCM10-Regular.otf",
+    ] {
+    cases.push({
+      name: f + ".otf",
+      kind: "otf",
+      root: "assets",
+      rel: "fonts/" + f,
+      slen: -1,
+      sfnv: 0UL,
+      local_path: "target/assets/fonts/" + f,
+    })
+  }
+  for f in ["DejaVuSansMono.ttf"] {
+    cases.push({
+      name: f + ".otfh",
+      kind: "otfh",
+      root: "assets",
+      rel: "fonts/" + f,
+      slen: -1,
+      sfnv: 0UL,
+      local_path: "target/assets/fonts/" + f,
+    })
+  }
+
+  let pdfs = glob_prefix_suffix(
+    "target/hayro/hayro-tests/pdfs/custom", "font_", ".pdf",
+  )
+  pdfs.push("target/hayro/hayro-tests/pdfs/custom/fonts_type1_latex.pdf")
+  pdfs.push("target/hayro/hayro-tests/pdfs/custom/pdftc_900k_0319_page_1.pdf")
+  pdfs.push("target/devassets/images/diagrams.pdf")
+
+  for pdf in pdfs {
+    let base_pdf = basename(pdf)
+    let b = base_pdf[:base_pdf.length() - 4].to_owned()
+    let (root, rel) = if pdf.has_prefix("target/hayro/") {
+      ("hayro", pdf[13:].to_owned())
+    } else {
+      ("devassets", pdf[17:].to_owned())
+    }
+    let d = "target/scratch/fonts/\{b}"
+    if !@fs.exists(d) {
+      continue
+    }
+    let files = @fs.readdir(d, include_hidden=false, sort=true)
+    files.sort_by(fn(a, b) {
+      let ia = match a.find(".") {
+        Some(idx) => @string.parse_int(a[:idx]) catch { _ => 0 }
+        None => 0
+      }
+      let ib = match b.find(".") {
+        Some(idx) => @string.parse_int(b[:idx]) catch { _ => 0 }
+        None => 0
+      }
+      ia - ib
+    })
+    for fname in files {
+      let dot = match fname.find(".") {
+        Some(idx) => idx
+        None => continue
+      }
+      let i_str = fname[:dot].to_owned()
+      let key = fname[dot + 1:].to_owned()
+      let full = "\{d}/\{fname}"
+      let data = @fs.read_file(full).binary()
+      let kinds = match key {
+        "FontFile" => ["t1", "cff"]
+        "FontFile2" => ["otf", "otfh"]
+        "FontFile3" => ["cff", "otf"]
+        _ => {
+          @stdio.stderr.write(
+            "gen_cases: unknown font stream key `\{key}` in \{full}\n",
+          )
+          @env.exit(1)
+        }
+      }
+      let slen = data.length()
+      let sfnv = fnv(data)
+      for kind in kinds {
+        cases.push({
+          name: "\{b}.\{i_str}.\{kind}",
+          kind,
+          root,
+          rel,
+          slen,
+          sfnv,
+          local_path: full,
+        })
+      }
+    }
+  }
+
+  let argv = @env.args()
+  let only : Map[String, Unit]? = if argv.length() > 1 {
+    let m : Map[String, Unit] = Map([])
+    for i in 1..<argv.length() {
+      m[argv[i]] = ()
+    }
+    Some(m)
+  } else {
+    None
+  }
+
+  let rows : Array[(CaseSpec, Int32, UInt64)] = []
+  for c in cases {
+    let out_path = "\{OUT_DIR}/\{c.name}.txt"
+    let should_run = match only {
+      None => true
+      Some(m) => m.contains(c.name) || !@fs.exists(out_path)
+    }
+    if should_run {
+      let mode = if c.kind == "otfh" { "otf-hinted" } else { c.kind }
+      let (code, stdout_data, stderr_data) = @process.collect_output(ORACLE, [
+        mode,
+        c.local_path,
+      ])
+      if code != 0 {
+        let err = @utf8.decode_lossy(stderr_data.binary())
+        let snippet = if err.length() > 300 {
+          err[:300].to_owned()
+        } else {
+          err
+        }
+        @stdio.stderr.write("oracle failed \{c.name} \{snippet}\n")
+        continue
+      }
+      @fs.write_file(
+        out_path,
+        stdout_data.binary(),
+        create_mode=@fs.CreateMode::CreateOrTruncate,
+      )
+    }
+    let out = @fs.read_file(out_path).binary()
+    rows.push((c, out.length(), fnv(out)))
+  }
+
+  let buf = StringBuilder()
+  buf.write_string(
+    "// Generated by scratch gen_cases.mbtx from the skrifa oracle. Do not edit.\n\n",
+  )
+  buf.write_string("///|\n")
+  buf.write_string(
+    "/// (name, kind, root, path, stream_len, stream_fnv, out_len, out_fnv)\n",
+  )
+  buf.write_string(
+    "let cases : Array[(String, String, String, String, Int, UInt64, Int, UInt64)] = [\n",
+  )
+  for r in rows {
+    let (c, olen, ofnv) = r
+    buf.write_string(
+      "  (\"\{c.name}\", \"\{c.kind}\", \"\{c.root}\", \"\{c.rel}\", \{c.slen}, 0x\{hex16(c.sfnv)}UL, \{olen}, 0x\{hex16(ofnv)}UL),\n",
+    )
+  }
+  buf.write_string("]\n")
+  @fs.write_file(
+    "skrifa/oracle_tests/cases_wbtest.mbt",
+    buf.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  println("\{rows.length()} cases")
+}

@@ -1,5 +1,5 @@
 // Port of `hayro-syntax/src/content/ops.rs` and `ops_generated.rs`
-// (converted from upstream by scripts/gen_hayro_ops.py): content operators.
+// (converted from upstream by scripts/gen_hayro_ops.mbtx): content operators.
 
 ///|
 /// A typed content stream instruction.

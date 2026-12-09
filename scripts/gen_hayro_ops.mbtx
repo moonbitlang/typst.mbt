@@ -1,0 +1,208 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+async fn map_type(f : String) -> String {
+  if f == "Number" {
+    return "Number"
+  }
+  if f.find("SmallVec") is Some(_) {
+    return "Array[Number]"
+  }
+  if f.find("Name") is Some(_) {
+    return "Name"
+  }
+  if f.find("Array") is Some(_) {
+    return "PdfArray"
+  }
+  if f.find("Stream") is Some(_) {
+    return "Stream"
+  }
+  if f.find("String") is Some(_) {
+    return "PdfString"
+  }
+  if f.find("Object") is Some(_) {
+    return "Object"
+  }
+  @stdio.stderr.write("gen_hayro_ops: unknown type \{f}\n")
+  @env.exit(1)
+}
+
+///|
+async fn getter_name(t : String) -> String {
+  match t {
+    "Number" => "operand_number"
+    "Name" => "operand_name"
+    "PdfArray" => "operand_array"
+    "Stream" => "operand_stream"
+    "PdfString" => "operand_string"
+    "Object" => "operand_object"
+    _ => {
+      @stdio.stderr.write("gen_hayro_ops: unknown getter for \{t}\n")
+      @env.exit(1)
+    }
+  }
+}
+
+///|
+struct OpSpec {
+  fields : Array[String]
+  macro_name : String
+  op : String
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  if argv.length() < 2 {
+    @stdio.stderr.write(
+      "Usage: moonx scripts/gen_hayro_ops.mbtx <hayro-syntax/src/content/ops_generated.rs>\n",
+    )
+    @env.exit(2)
+  }
+  let src = @utf8.decode_lossy(@fs.read_file(argv[1]).binary())
+  let structs : Map[String, OpSpec] = Map([])
+  let struct_re = @regexp.compile(
+    "pub struct (\\w+)(?:<[^>]*>)?(?:\\(((?:[^;]|; OPERANDS_THRESHOLD)*?)\\))?;\\s*\\n\\s*(op\\w+)!\\(\\w+(?:<[^>]*>)?,\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\);",
+  )
+  let mut rest : StringView = src[:]
+  while true {
+    let m = struct_re.execute(rest)
+    if !m.matched() {
+      break
+    }
+    let name = m.get(1).unwrap().to_owned()
+    let fields_raw = match m.get(2) {
+      Some(v) => v.to_owned()
+      None => ""
+    }
+    let macro_name = m.get(3).unwrap().to_owned()
+    let op = m.get(4).unwrap().to_owned().replace_all(old="\\\"", new="\"")
+    let fl : Array[String] = []
+    if !fields_raw.is_empty() {
+      for raw_f in fields_raw.split(",") {
+        let f = raw_f.trim().to_owned()
+        if f.is_empty() {
+          continue
+        }
+        fl.push(f.replace_all(old="pub ", new="").trim().to_owned())
+      }
+    }
+    structs[name] = { fields: fl, macro_name, op, }
+    rest = m.after()
+  }
+
+  let enum_marker = "pub enum TypedInstruction"
+  let enum_start = match src.find(enum_marker) {
+    Some(i) => i + enum_marker.length()
+    None => {
+      @stdio.stderr.write("gen_hayro_ops: TypedInstruction not found\n")
+      @env.exit(1)
+    }
+  }
+  let enum_end = match src[enum_start:].find("\n}") {
+    Some(rel) => enum_start + rel
+    None => src.length()
+  }
+  let enum_body = src[enum_start:enum_end].to_owned()
+  let order_re = @regexp.compile("^\\s+(\\w+)\\((?:\\w+)(?:<[^>]*>)?\\),$")
+  let order : Array[String] = []
+  for raw in enum_body.split("\n") {
+    let line = raw.to_owned()
+    let m = order_re.execute(line)
+    if m.matched() {
+      order.push(m.get(1).unwrap().to_owned())
+    }
+  }
+
+  let out : Array[String] = []
+  out.push(
+    "// Port of `hayro-syntax/src/content/ops.rs` and `ops_generated.rs`\n// (converted from upstream by scripts/gen_hayro_ops.mbtx): content operators.\n",
+  )
+  out.push(
+    "///|\n/// A typed content stream instruction.\npub(all) enum TypedInstruction {",
+  )
+  for n in order {
+    if n == "StrokeColorNamed" || n == "NonStrokeColorNamed" {
+      out.push("  \{n}(Array[Number], Name?)")
+      continue
+    }
+    let spec = structs.get(n).unwrap()
+    if !spec.fields.is_empty() {
+      let tys : Array[String] = []
+      for f in spec.fields {
+        tys.push(map_type(f))
+      }
+      out.push("  \{n}(\{tys.join(", ")})")
+    } else {
+      out.push("  \{n}")
+    }
+  }
+  out.push("  Fallback(Name)\n}\n")
+  out.push(
+    "///|\n/// Dispatch an instruction to its typed form; `None` if the operands are\n/// invalid.\npub fn TypedInstruction::dispatch(instruction : Instruction) -> TypedInstruction? {\n  let stack = instruction.operands\n  match instruction.operator.0 {",
+  )
+  for n in order {
+    if n == "StrokeColorNamed" || n == "NonStrokeColorNamed" {
+      let op = if n == "StrokeColorNamed" { "SCN" } else { "scn" }
+      out.push(
+        "    \"\{op}\" => {\n      guard parse_named_color(stack) is Some((nums, name)) else { return None }\n      Some(\{n}(nums, name))\n    }",
+      )
+      continue
+    }
+    let spec = structs.get(n).unwrap()
+    let opq = spec.op
+      .replace_all(old="\\", new="\\\\")
+      .replace_all(old="\"", new="\\\"")
+    if spec.macro_name == "op0" {
+      out.push("    \"\{opq}\" => Some(\{n})")
+    } else if spec.macro_name == "op_all" {
+      out.push(
+        "    \"\{opq}\" => {\n      guard stack_get_all_numbers(stack) is Some(nums) else { return None }\n      Some(\{n}(nums))\n    }",
+      )
+    } else {
+      let k = spec.fields.length()
+      let guards = StringBuilder()
+      let args : Array[String] = []
+      for i, f in spec.fields {
+        let g = getter_name(map_type(f))
+        guards.write_string(
+          "      guard \{g}(stack, \{i} + shift) is Some(a\{i}) else { return None }\n",
+        )
+        args.push("a\{i}")
+      }
+      out.push(
+        "    \"\{opq}\" => {\n      let shift = saturating_sub(stack.length(), \{k})\n\{guards.to_string()}      Some(\{n}(\{args.join(", ")}))\n    }",
+      )
+    }
+  }
+  out.push("    _ => Some(Fallback(instruction.operator))\n  }\n}\n")
+  out.push(
+    "///|\n/// The name of the instruction variant.\npub fn TypedInstruction::name(self : TypedInstruction) -> String {\n  match self {",
+  )
+  for n in order {
+    if n == "StrokeColorNamed" || n == "NonStrokeColorNamed" {
+      out.push("    \{n}(_, _) => \"\{n}\"")
+      continue
+    }
+    let spec = structs.get(n).unwrap()
+    if !spec.fields.is_empty() {
+      let wilds : Array[String] = []
+      for _ in spec.fields {
+        wilds.push("_")
+      }
+      out.push("    \{n}(\{wilds.join(", ")}) => \"\{n}\"")
+    } else {
+      out.push("    \{n} => \"\{n}\"")
+    }
+  }
+  out.push("    Fallback(_) => \"Fallback\"\n  }\n}\n")
+  println(out.join("\n"))
+}

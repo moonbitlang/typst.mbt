@@ -2,7 +2,7 @@
 // test corpus and of typst-dev-assets with the settings Typst uses and
 // compares the SVG with the oracle's output (by length and FNV-1a hash,
 // recorded in `testdata/expected.tsv` by
-// `scripts/gen_hayro_svg_tests.py`).
+// `scripts/gen_hayro_svg_tests.mbtx`).
 //
 // The PDFs are read through the `target/hayro` and `target/devassets`
 // symlinks of a development checkout; the test is skipped if they are
