@@ -1,0 +1,512 @@
+---
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/math",
+  "moonbitlang/async@0.22.11/fs",
+}
+---
+
+///|
+fn round_half_even(v : Double) -> Int32 {
+  let f = v.floor()
+  let diff = v - f
+  if diff > 0.5 {
+    f.to_int() + 1
+  } else if diff < 0.5 {
+    f.to_int()
+  } else {
+    let fi = f.to_int()
+    if fi % 2 == 0 {
+      fi
+    } else {
+      fi + 1
+    }
+  }
+}
+
+///|
+fn write_u16_be(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+  buf.write_byte((v & 0xFF).to_byte())
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xFF).to_byte())
+  buf.write_byte(((v >> 16) & 0xFF).to_byte())
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+  buf.write_byte((v & 0xFF).to_byte())
+}
+
+///|
+fn write_ascii(buf : Buffer, s : String) -> Unit {
+  for i in 0..<s.length() {
+    buf.write_byte(s.code_unit_at(i).to_int().to_byte())
+  }
+}
+
+///|
+fn write_zeros(buf : Buffer, n : Int32) -> Unit {
+  for _ in 0..<n {
+    buf.write_byte(b'\x00')
+  }
+}
+
+///|
+fn write_s15(buf : Buffer, v : Double) -> Unit {
+  write_u32_be(buf, round_half_even(v * 65536.0))
+}
+
+///|
+fn xyz_tag(x : Double, y : Double, z : Double) -> Bytes {
+  let buf = Buffer(capacity=20)
+  write_ascii(buf, "XYZ ")
+  write_zeros(buf, 4)
+  write_s15(buf, x)
+  write_s15(buf, y)
+  write_s15(buf, z)
+  buf.to_bytes()
+}
+
+///|
+fn curv(entries : Array[Int32]) -> Bytes {
+  let buf = Buffer(capacity=12 + entries.length() * 2)
+  write_ascii(buf, "curv")
+  write_zeros(buf, 4)
+  write_u32_be(buf, entries.length())
+  for e in entries {
+    write_u16_be(buf, e)
+  }
+  buf.to_bytes()
+}
+
+///|
+fn para(kind : Int32, params : Array[Double]) -> Bytes {
+  let buf = Buffer(capacity=12 + params.length() * 4)
+  write_ascii(buf, "para")
+  write_zeros(buf, 4)
+  write_u16_be(buf, kind)
+  write_u16_be(buf, 0)
+  for p in params {
+    write_s15(buf, p)
+  }
+  buf.to_bytes()
+}
+
+///|
+fn pad4(b : Bytes) -> Bytes {
+  let rem = (4 - b.length() % 4) % 4
+  if rem == 0 {
+    return b
+  }
+  let buf = Buffer(capacity=b.length() + rem)
+  buf.write_bytesview(b)
+  write_zeros(buf, rem)
+  buf.to_bytes()
+}
+
+///|
+fn build_profile(
+  cls : String,
+  space : String,
+  pcs : String,
+  version : Int32,
+  tags : Array[(String, Bytes)],
+) -> Bytes {
+  let n = tags.length()
+  let offset = 132 + 12 * n
+  let table = Buffer(capacity=12 * n)
+  let body = Buffer()
+  for item in tags {
+    let (sig, raw_data) = item
+    let data = pad4(raw_data)
+    write_ascii(table, sig)
+    write_u32_be(table, offset + body.length())
+    write_u32_be(table, data.length())
+    body.write_bytesview(data)
+  }
+  let body_bytes = body.to_bytes()
+  let size = 132 + 12 * n + body_bytes.length()
+  let out = Buffer(capacity=size)
+  write_u32_be(out, size)
+  write_zeros(out, 4)
+  write_u32_be(out, version)
+  write_ascii(out, cls)
+  write_ascii(out, space)
+  write_ascii(out, pcs)
+  write_zeros(out, 12)
+  write_ascii(out, "acsp")
+  write_zeros(out, 24)
+  write_u32_be(out, 0)
+  write_s15(out, 0.9642)
+  write_s15(out, 1.0)
+  write_s15(out, 0.8249)
+  write_zeros(out, 48)
+  write_u32_be(out, n)
+  out.write_bytesview(table.to_bytes())
+  out.write_bytesview(body_bytes)
+  out.to_bytes()
+}
+
+///|
+fn rgb_profile(
+  r : Bytes,
+  g : Bytes,
+  b : Bytes,
+  version~ : Int32 = 0x04300000,
+  extra~ : Array[(String, Bytes)] = [],
+) -> Bytes {
+  let tags : Array[(String, Bytes)] = [
+    ("rXYZ", xyz_tag(0.4360747, 0.2225045, 0.0139322)),
+    ("gXYZ", xyz_tag(0.3850649, 0.7168786, 0.0971045)),
+    ("bXYZ", xyz_tag(0.1430804, 0.0606169, 0.7141733)),
+    ("wtpt", xyz_tag(0.9642, 1.0, 0.8249)),
+    ("rTRC", r),
+    ("gTRC", g),
+    ("bTRC", b),
+  ]
+  for e in extra {
+    tags.push(e)
+  }
+  build_profile("mntr", "RGB ", "XYZ ", version, tags)
+}
+
+///|
+fn clamp_u16(v : Int32) -> Int32 {
+  if v < 0 {
+    0
+  } else if v > 65535 {
+    65535
+  } else {
+    v
+  }
+}
+
+///|
+fn table_curve(n : Int32, f : (Double) -> Double) -> Array[Int32] {
+  let out : Array[Int32] = []
+  let denom = (n - 1).to_double()
+  for i in 0..<n {
+    out.push(clamp_u16(round_half_even(f(i.to_double() / denom) * 65535.0)))
+  }
+  out
+}
+
+///|
+fn concat_padded(curves : Array[Bytes]) -> Bytes {
+  let buf = Buffer()
+  for c in curves {
+    buf.write_bytesview(pad4(c))
+  }
+  buf.to_bytes()
+}
+
+///|
+fn lut_ab(
+  in_ch : Int32,
+  out_ch : Int32,
+  a_curves : Array[Bytes]?,
+  clut : Array[Int32]?,
+  grid : Array[Int32],
+  m_curves : Array[Bytes]?,
+  matrix : (Array[Double], Array[Double])?,
+  b_curves : Array[Bytes]?,
+) -> Bytes {
+  let head_len = 32
+  let parts = Buffer()
+  let mut cur = head_len
+  let mut off_b = 0
+  let mut off_matrix = 0
+  let mut off_m = 0
+  let mut off_clut = 0
+  let mut off_a = 0
+  match b_curves {
+    Some(bc) => {
+      off_b = cur
+      let d = concat_padded(bc)
+      parts.write_bytesview(d)
+      cur += d.length()
+    }
+    None => ()
+  }
+  match matrix {
+    Some((m, bias)) => {
+      off_matrix = cur
+      let mb = Buffer(capacity=48)
+      for v in m {
+        write_s15(mb, v)
+      }
+      for v in bias {
+        write_s15(mb, v)
+      }
+      let d = mb.to_bytes()
+      parts.write_bytesview(d)
+      cur += d.length()
+    }
+    None => ()
+  }
+  match m_curves {
+    Some(mc) => {
+      off_m = cur
+      let d = concat_padded(mc)
+      parts.write_bytesview(d)
+      cur += d.length()
+    }
+    None => ()
+  }
+  match clut {
+    Some(cv) => {
+      off_clut = cur
+      let cb = Buffer(capacity=20 + cv.length() * 2)
+      for i in 0..<16 {
+        cb.write_byte(
+          if i < grid.length() {
+            grid[i].to_byte()
+          } else {
+            b'\x00'
+          },
+        )
+      }
+      cb.write_byte(b'\x02')
+      write_zeros(cb, 3)
+      for v in cv {
+        write_u16_be(cb, v)
+      }
+      let d = pad4(cb.to_bytes())
+      parts.write_bytesview(d)
+      cur += d.length()
+    }
+    None => ()
+  }
+  match a_curves {
+    Some(ac) => {
+      off_a = cur
+      let d = concat_padded(ac)
+      parts.write_bytesview(d)
+      cur += d.length()
+    }
+    None => ()
+  }
+  let head = Buffer(capacity=head_len)
+  write_ascii(head, "mAB ")
+  write_zeros(head, 4)
+  head.write_byte(in_ch.to_byte())
+  head.write_byte(out_ch.to_byte())
+  write_zeros(head, 2)
+  write_u32_be(head, off_b)
+  write_u32_be(head, off_matrix)
+  write_u32_be(head, off_m)
+  write_u32_be(head, off_clut)
+  write_u32_be(head, off_a)
+  head.write_bytesview(parts.to_bytes())
+  head.to_bytes()
+}
+
+///|
+fn cmyk_clut(grid : Int32, out_lab : Bool) -> Array[Int32] {
+  let vals : Array[Int32] = []
+  let denom = (grid - 1).to_double()
+  for c in 0..<grid {
+    for m in 0..<grid {
+      for y in 0..<grid {
+        for k in 0..<grid {
+          let cf = c.to_double() / denom
+          let mf = m.to_double() / denom
+          let yf = y.to_double() / denom
+          let kf = k.to_double() / denom
+          let r = (1.0 - cf) * (1.0 - kf)
+          let g = (1.0 - mf) * (1.0 - kf)
+          let b = (1.0 - yf) * (1.0 - kf)
+          let (o0, o1, o2) = if out_lab {
+            (
+              0.2 * r + 0.7 * g + 0.1 * b,
+              0.5 + 0.3 * (r - g),
+              0.5 + 0.3 * (g - b),
+            )
+          } else {
+            (
+              0.4 * r + 0.35 * g + 0.15 * b,
+              0.2 * r + 0.7 * g + 0.1 * b,
+              0.02 * r + 0.1 * g + 0.7 * b,
+            )
+          }
+          vals.push(clamp_u16(round_half_even(o0 * 65535.0)))
+          vals.push(clamp_u16(round_half_even(o1 * 65535.0)))
+          vals.push(clamp_u16(round_half_even(o2 * 65535.0)))
+        }
+      }
+    }
+  }
+  vals
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  let out_dir = if argv.length() > 1 { argv[1] } else { "moxcms/testdata" }
+  @fs.mkdir(out_dir, recursive=true, allow_exist=true)
+  let files : Array[(String, Bytes)] = []
+  let srgb_para = para(3, [
+    2.4,
+    1.0 / 1.055,
+    0.055 / 1.055,
+    1.0 / 12.92,
+    0.04045,
+  ])
+  files.push(
+    (
+      "synth_rgb_mixed_trc.icc",
+      rgb_profile(
+        srgb_para,
+        curv([0x0233]),
+        curv(table_curve(256, fn(x) { @math.pow(x, 1.8) })),
+      ),
+    ),
+  )
+  let para_specs : Array[(Int32, Array[Double])] = [
+    (0, [2.2]),
+    (1, [2.4, 1.1, -0.1]),
+    (2, [2.4, 1.1, -0.1, 0.05]),
+    (3, [2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045]),
+    (4, [2.6, 0.95, 0.05, 1.0 / 10.0, 0.08, 0.01, 0.02]),
+  ]
+  for spec in para_specs {
+    let (kind, params) = spec
+    let c = para(kind, params)
+    files.push(("synth_rgb_para\{kind}.icc", rgb_profile(c, c, c)))
+    files.push(
+      (
+        "synth_gray_para\{kind}.icc",
+        build_profile("mntr", "GRAY", "XYZ ", 0x04300000, [
+          ("kTRC", c),
+          ("wtpt", xyz_tag(0.9642, 1.0, 0.8249)),
+        ]),
+      ),
+    )
+  }
+  files.push(
+    ("synth_rgb_curv_empty.icc", rgb_profile(curv([]), curv([]), curv([]))),
+  )
+  files.push(
+    (
+      "synth_gray_gamma18.icc",
+      build_profile("mntr", "GRAY", "XYZ ", 0x02100000, [
+        ("kTRC", curv([0x01CD])),
+        ("wtpt", xyz_tag(0.9642, 1.0, 0.8249)),
+      ]),
+    ),
+  )
+  files.push(
+    (
+      "synth_gray_table.icc",
+      build_profile("mntr", "GRAY", "XYZ ", 0x02100000, [
+        (
+          "kTRC",
+          curv(
+            table_curve(1024, fn(x) {
+              if x > 0.04 {
+                @math.pow(x, 2.2)
+              } else {
+                x / 12.0
+              }
+            }),
+          ),
+        ),
+        ("wtpt", xyz_tag(0.9642, 1.0, 0.8249)),
+      ]),
+    ),
+  )
+  for tc in [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18] {
+    let cb = Buffer(capacity=12)
+    write_ascii(cb, "cicp")
+    write_zeros(cb, 4)
+    cb.write_byte(b'\x01')
+    cb.write_byte(tc.to_byte())
+    cb.write_byte(b'\x00')
+    cb.write_byte(b'\x01')
+    files.push(
+      (
+        "synth_rgb_cicp\{tc}.icc",
+        rgb_profile(srgb_para, srgb_para, srgb_para, version=0x04400000, extra=[
+          ("cicp", cb.to_bytes()),
+        ]),
+      ),
+    )
+  }
+  let grid = 5
+  let lin = curv([])
+  let a_nl : Array[Bytes] = []
+  for e in [1.2, 0.9, 1.1, 1.3] {
+    a_nl.push(curv(table_curve(64, fn(x) { @math.pow(x, e) })))
+  }
+  let m_nl = [para(0, [1.1]), para(0, [0.9]), para(0, [1.05])]
+  let b_nl = [para(0, [1.0 / 1.1]), curv([]), para(1, [1.2, 1.0, 0.0])]
+  let mat : (Array[Double], Array[Double]) = (
+    [1.0, 0.02, 0.0, 0.01, 0.98, 0.0, 0.0, 0.03, 1.0],
+    [0.0, 0.01, 0.0],
+  )
+  let cmyk_specs : Array[
+    (
+      String,
+      String,
+      Array[Bytes],
+      Array[Bytes]?,
+      Array[Bytes],
+      (Array[Double], Array[Double])?,
+    ),
+  ] = [
+    (
+      "synth_cmyk_mab_lab_linear.icc",
+      "Lab ",
+      [lin, lin, lin, lin],
+      None,
+      [lin, lin, lin],
+      None,
+    ),
+    ("synth_cmyk_mab_lab_curves.icc", "Lab ", a_nl, Some(m_nl), b_nl, Some(mat)),
+    ("synth_cmyk_mab_xyz_curves.icc", "XYZ ", a_nl, Some(m_nl), b_nl, Some(mat)),
+  ]
+  for spec in cmyk_specs {
+    let (name, pcs, a, m, b, matrix) = spec
+    let clut = cmyk_clut(grid, pcs == "Lab ")
+    let tag = lut_ab(
+      4,
+      3,
+      Some(a),
+      Some(clut),
+      [grid, grid, grid, grid],
+      m,
+      matrix,
+      Some(b),
+    )
+    files.push(
+      (
+        name,
+        build_profile("prtr", "CMYK", pcs, 0x04300000, [
+          ("A2B0", tag),
+          ("wtpt", xyz_tag(0.9642, 1.0, 0.8249)),
+        ]),
+      ),
+    )
+  }
+  for item in files {
+    let (name, data) = item
+    @fs.write_file(
+      join_path(out_dir, name),
+      data,
+      create_mode=@fs.CreateMode::CreateOrTruncate,
+    )
+  }
+  println("\{files.length()} profiles")
+}
