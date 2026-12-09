@@ -62,7 +62,7 @@ References below are to pinned revision `e58a63af09032a486b12241d08ebd0413148322
 
    | Work unit | Ownership / dependency | Reviewable completion |
    |---|---|---|
-   | A. Contracts + generator | One owner for `elemgen.py`, `typemap.py`, generated files and shared runtime signatures | Typed views, internal codecs, recorder/backend contracts, expanded `Routines` |
+   | A. Contracts + generator | One owner for `elemgen.mbtx`, `typemap.json`, generated files and shared runtime signatures | Typed views, internal codecs, recorder/backend contracts, expanded `Routines` |
    | B. Introspection | After A’s contracts; dedicated library introspection files | Locator/tag builder, selectors, recorded reads, high-level diagnostics; connect existing counter/state code and real Count hooks |
    | C. Realization | After typed APIs; `realize/*` | Full show/preparation/grouping pipeline with synthetic introspectors |
    | D. HTML foundation | Parallel with B/C; DOM/tag/attr/CSS/encode files | Exact serialization from hand-built DOM, including failure diagnostics |

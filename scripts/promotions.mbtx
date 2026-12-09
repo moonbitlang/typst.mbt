@@ -14,18 +14,34 @@ import {
 ///|
 /// Make the promotion of impl methods explicit.
 ///
+/// MoonBit is retiring the rule that makes the methods of `impl Trait for T`
+/// callable as methods of `T` (`x.m()`, `T::m()`). Every public impl, and every
+/// trait derived for a public type, needs a `pub extend T with Trait::{..}` that
+/// names its methods (the compiler reports missing ones as
+/// `implicit_impl_as_method`). The rule of this repository:
+/// - the declaration sits directly after the impl (after the type, for a
+///   derive), one declaration per trait;
+/// - if code calls a method of the impl through the type, the declaration is
+///   plain, and the methods are methods of the type;
+/// - otherwise it is `#deprecated("<MESSAGE>")` then `#doc(hidden)` before
+///   `pub extend T with Trait::{..}`, so a call through the type is a warning.
+///
 /// Usage:
 ///   moonx scripts/promotions.mbtx [--only=pkg,pkg] [--dry] [--jobs N]
 ///       [--keep] [--save FILE] [--load FILE] [--list-generated] [--root DIR]
 ///
-/// Inserts `pub extend T with Trait::{..}` declarations (plain if called
-/// through the type, `#deprecated(...)` + `#doc(hidden)` otherwise) after
-/// impls and derived types, and adds missing core package imports to moon.pkg.
+/// Works in a throwaway copy of the checkout (cleaned up on exit/error unless
+/// `--keep` is set) and inserts missing declarations + core package imports.
+
+///|
+suberror PromoErr {
+  PromoErr(String)
+}
 
 ///|
 async fn die(msg : String) -> Unit {
   @stdio.stderr.write(msg + "\n")
-  abort(msg)
+  @env.exit(1)
 }
 
 ///|
@@ -93,6 +109,8 @@ let core_methods : Map[String, Array[String]] = Map([
 ])
 
 ///|
+/// Prefer trait methods called as type methods upstream
+/// (e.g. `typst-library/src/foundations/cast.rs:38`: `T::output()` for Reflect).
 fn upstream_method(pkg : String, meth : String) -> String? {
   if pkg == "library" && meth == "output" {
     Some("Reflect")
@@ -455,14 +473,22 @@ async fn Ctx::spell(self : Ctx, trait_name : String, pkg : String) -> String {
 
 ///|
 async fn realpath_str(p : String) -> String {
-  let (code, out) = @process.collect_stdout("realpath", [p]) catch {
-    _ => return p
+  @fs.realpath(p) catch {
+    _ => p
   }
-  if code == 0 {
-    out.text().trim().to_owned()
-  } else {
-    p
+}
+
+///|
+fn strip_copy_prefix(
+  path : String,
+  copy : String,
+  copy_real : String,
+) -> String {
+  let r1 = relpath(path, copy_real)
+  if r1 != path {
+    return r1
   }
+  relpath(path, copy)
 }
 
 ///|
@@ -481,7 +507,7 @@ async fn copy_checkout(root : String, dst : String) -> Unit {
     "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
   ])
   if code != 0 {
-    die("promotions: git ls-files failed")
+    raise PromoErr("promotions: git ls-files failed")
   }
   let files = out.text().split("\u{0000}").map(fn(s) { s.to_owned() }).collect()
   files.push("typst_assets/fonts/fonts_gen.c")
@@ -494,19 +520,25 @@ async fn copy_checkout(root : String, dst : String) -> Unit {
     if !@fs.exists(src) {
       continue
     }
-    let k = @fs.kind(src, follow_symlink=false) catch { _ => continue }
+    // Follow symlinks to regular files (matching Python's shutil.copy2).
+    let k = @fs.kind(src, follow_symlink=true) catch { _ => continue }
     if !(k is Regular) {
       continue
     }
     let out_p = join_path(dst, f)
     let parent = dirname(out_p)
     if !parent.is_empty() {
-      @fs.mkdir(parent, permission=0o755, recursive=true) catch {
+      @fs.mkdir(parent, permission=0o755, recursive=true, allow_exist=true) catch {
         _ => ()
       }
     }
     let bytes = @fs.read_file(src).binary()
-    @fs.write_file(out_p, bytes)
+    @fs.write_file(out_p, bytes, create_mode=CreateOrTruncate)
+    if (@fs.can_execute(src) catch { _ => false }) {
+      @fs.chmod(out_p, 0o755) catch {
+        _ => ()
+      }
+    }
   }
 }
 
@@ -554,7 +586,7 @@ async fn run_check(copy : String, target : String, jobs : Int32) -> Array[Diag] 
     let path = if raw_path.is_empty() {
       ""
     } else {
-      relpath(realpath_str(raw_path), real)
+      strip_copy_prefix(raw_path, copy, real)
     }
     let (sl, sc) = match d.get("loc") {
       Some(Object(loc)) =>
@@ -598,7 +630,7 @@ async fn run_check(copy : String, target : String, jobs : Int32) -> Array[Diag] 
     } else {
       show_s
     }
-    die(
+    raise PromoErr(
       "promotions: `moon check --target \{target}` failed without a diagnostic:\n\{tail}",
     )
   }
@@ -627,7 +659,7 @@ async fn find_impls(ctx : Ctx, copy : String, jobs : Int32) -> Array[ImplItem] {
         } else {
           d.message
         }
-        die(
+        raise PromoErr(
           "promotions: the checkout does not check on \{target}: \{d.path}:\{d.line} \{preview}",
         )
       }
@@ -644,7 +676,7 @@ async fn find_impls(ctx : Ctx, copy : String, jobs : Int32) -> Array[ImplItem] {
         } else {
           d.message
         }
-        die("promotions: unexpected message: " + preview)
+        raise PromoErr("promotions: unexpected message: " + preview)
       }
       let key = "\{d.path}:\{d.line}:\{d.col}"
       match by_key.get(key) {
@@ -893,7 +925,7 @@ async fn find_calls(
       if it_opt is None {
         let md = re_def.execute(d.message[:])
         if md.matched() {
-          let p = relpath(realpath_str(md.get(1).unwrap().to_owned()), real)
+          let p = strip_copy_prefix(md.get(1).unwrap().to_owned(), copy, real)
           let ln = @string.parse_int(md.get(2).unwrap().to_owned()) catch {
             _ => 0
           }
@@ -934,13 +966,15 @@ async fn find_calls(
       } else {
         e0.message
       }
-      die(
+      raise PromoErr(
         "promotions: the probe declarations do not check: \{e0.path}:\{e0.line} \{preview}",
       )
     }
   }
   if !converged {
-    die("promotions: the probe declarations still clash after 12 rounds")
+    raise PromoErr(
+      "promotions: the probe declarations still clash after 12 rounds",
+    )
   }
   let by_id : Map[Int32, ImplItem] = Map([])
   for it in impls {
@@ -1469,11 +1503,38 @@ fn impl_from_json(o : Map[String, Json]) -> ImplItem {
 }
 
 ///|
+async fn default_jobs() -> Int32 {
+  try {
+    let (c1, o1) = @process.collect_stdout("nproc", [])
+    if c1 == 0 {
+      let n = @string.parse_int(o1.text().trim())
+      if n > 0 {
+        return n
+      }
+    }
+  } catch {
+    _ => ()
+  }
+  try {
+    let (c2, o2) = @process.collect_stdout("sysctl", ["-n", "hw.ncpu"])
+    if c2 == 0 {
+      let n = @string.parse_int(o2.text().trim())
+      if n > 0 {
+        return n
+      }
+    }
+  } catch {
+    _ => ()
+  }
+  4
+}
+
+///|
 async fn main {
-  let mut root = find_root()
+  let mut root_opt : String? = None
   let mut only_arg : String? = None
   let mut dry = false
-  let mut jobs = 4
+  let mut jobs = default_jobs()
   let mut keep = false
   let mut save_path : String? = None
   let mut load_path : String? = None
@@ -1519,14 +1580,18 @@ async fn main {
       i += 1
       load_path = Some(args[i])
     } else if a.has_prefix("--root=") {
-      root = realpath_str(a[7:].to_owned())
+      root_opt = Some(realpath_str(a[7:].to_owned()))
     } else if a == "--root" && i + 1 < args.length() {
       i += 1
-      root = realpath_str(args[i])
+      root_opt = Some(realpath_str(args[i]))
     } else {
       die("promotions: unknown argument: " + a)
     }
     i += 1
+  }
+  let root = match root_opt {
+    Some(r) => r
+    None => find_root()
   }
   let only : Map[String, Bool]? = match only_arg {
     Some(s) => {
@@ -1586,24 +1651,33 @@ async fn main {
       (ims, ni)
     }
     None => {
-      let (mc, mout) = @process.collect_stdout("mktemp", [
-        "-d", "/tmp/promotions-XXXXXX",
-      ])
-      if mc != 0 {
-        die("promotions: mktemp failed")
+      let copy = @fs.tmpdir(prefix="promotions-")
+      let mut failed : String? = None
+      let mut res : (Array[ImplItem], Map[String, Array[String]]) = (
+        [],
+        Map([]),
+      )
+      try {
+        copy_checkout(root, copy)
+        let ims = find_impls(ctx, copy, jobs)
+        let ni = find_calls(ctx, copy, ims, jobs)
+        res = (ims, ni)
+      } catch {
+        PromoErr(msg) => failed = Some(msg)
+        e => failed = Some("promotions: \{e}")
       }
-      let copy = mout.text().trim().to_owned()
-      copy_checkout(root, copy)
-      let ims = find_impls(ctx, copy, jobs)
-      let ni = find_calls(ctx, copy, ims, jobs)
       if keep {
         println("copy kept at " + copy)
       } else {
-        @fs.rmdir(copy, recursive=true) catch {
+        @fs.rmdir(copy, recursive=true, allow_missing=true) catch {
           _ => ()
         }
       }
-      (ims, ni)
+      match failed {
+        Some(msg) => die(msg)
+        None => ()
+      }
+      res
     }
   }
   match save_path {

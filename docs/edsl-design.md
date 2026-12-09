@@ -777,7 +777,7 @@ settable ones as optional labelled parameters with plain values — and it
 lowers by calling the function. Phase 1 writes the three gradient
 constructors by hand; phase 2 generates the function facades from the
 manifest's function metadata, as `docgen.mbtx` does for elements. The
-generator has the mechanism (`FUNCS` in `scripts/docgen.mbtx`): a function
+generator has the mechanism (`funcs_spec` in `scripts/docgen.mbtx`): a function
 that returns content becomes a content type (`Lorem(words)`,
 `PolygonRegular(vertices?, size?, fill?, stroke?)`), a function that
 returns a value a static method of its facade (`Paint::tiling(..)`). The
@@ -962,7 +962,7 @@ positional/named arguments and its functional twin. Phase-1 entries:
 | `polygon`, `curve` | `Polygon(vertices : Array[(Length, Length)], ..)`, `Curve(components, ..)` with `CurveMove`/`CurveLine`/`CurveQuad`/`CurveCubic`/`CurveClose` | a variadic parameter of values is a typed array |
 
 Each generated type's documentation carries its review note with the
-functional twin (`scripts/docgen.mbtx`, `review=`).
+functional twin (`scripts/docgen.mbtx`, `review=Some(..)`).
 
 ### 7.3 Example
 

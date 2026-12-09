@@ -357,7 +357,7 @@ As built (step 2), where the list above could not be taken literally:
   colours of `Paint` as in 0.1.4 (pinned by a test). `Gray` is a case of
   `Paint` too. The lowered values are Typst's `rgb` and `luma`.
 - `Upper`/`Lower` are generated function facades whose argument is content;
-  they are left out of the translator's table (`api=False` in
+  they are left out of the translator's table (`api=false` in
   `scripts/docgen.mbtx`), since `upper("x")` of a string literal is a string,
   not text with a case property.
 - New parameters stand where the engine's fields do, so the parameter

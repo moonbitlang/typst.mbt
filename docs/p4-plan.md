@@ -155,7 +155,7 @@ Suggested four-agent scheduling for implementation:
 - Once basic paragraphs work: **F**, **G**, **H**, **I** become separate owners.
 - Assign SVG and PDF work as lanes free up; PDF need not delay frame parity.
 
-Single-owner files: `Routines`, `World`, closed runtime variants, `typemap.py`, registration, runner and generated outputs. Regenerate after merges.
+Single-owner files: `Routines`, `World`, closed runtime variants, `typemap.json`, registration, runner and generated outputs. Regenerate after merges.
 
 Critical path:
 

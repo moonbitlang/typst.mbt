@@ -764,7 +764,7 @@ again, and neither was fixed with the stage; the first has been since):
   records the theme again, and a reference shows the same pages, so the
   stage cannot see it; it is what its list of process state turned up.
   The fix is to keep the decoded data with the value as upstream does
-  (`scripts/typemap.json`: "`Derived<S, D>` casts like its user-visible
+  (`scripts/typemap.json` maps `Derived<S, D>` to its user-visible source type,
   source"), which is not a small change.
 
 And two things that are not bugs today:
