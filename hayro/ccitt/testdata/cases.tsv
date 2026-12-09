@@ -1,4 +1,4 @@
-# file	columns	rows	k	end_of_line	byte_align	end_of_block	black_is_1 (scripts/gen_ccitt_test_files.py)
+# file	columns	rows	k	end_of_line	byte_align	end_of_block	black_is_1 (scripts/gen_ccitt_test_files.mbtx)
 c000_text_1x1_k-1.bin	1	1	-1	0	1	0	0
 c000_text_1x1_k-1.bin	2	1	-1	0	1	0	0
 c001_text_1x1_k0.bin	1	1	0	0	0	0	1

@@ -1,0 +1,929 @@
+---
+import {
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+}
+---
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  @stdio.stderr.write(
+    "gen_png_corpus: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
+  "."
+}
+
+///|
+/// Exact CPython MT19937 PRNG so generated corpora match Python byte for byte.
+struct Rng {
+  mt : Array[UInt32]
+  mut index : Int32
+}
+
+///|
+fn Rng::new(seed : Int32) -> Rng {
+  let mt : Array[UInt32] = Array::make(624, 0U)
+  let r : Rng = { mt, index: 624, }
+  let key : Array[UInt32] = if seed == 0 {
+    [0U]
+  } else {
+    [seed.reinterpret_as_uint()]
+  }
+  r.init_by_array(key)
+  r
+}
+
+///|
+fn Rng::init_genrand(self : Rng, s : UInt32) -> Unit {
+  self.mt[0] = s
+  for i in 1..<624 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = 1812433253U * (prev ^ (prev >> 30)) + i.reinterpret_as_uint()
+  }
+  self.index = 624
+}
+
+///|
+fn Rng::init_by_array(self : Rng, init_key : Array[UInt32]) -> Unit {
+  self.init_genrand(19650218U)
+  let key_len = init_key.length()
+  let mut i = 1
+  let mut j = 0
+  let mut k = if 624 > key_len { 624 } else { key_len }
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1664525U)) +
+      init_key[j] +
+      j.reinterpret_as_uint()
+    i += 1
+    j += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    if j >= key_len {
+      j = 0
+    }
+    k -= 1
+  }
+  k = 623
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941U)) -
+      i.reinterpret_as_uint()
+    i += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    k -= 1
+  }
+  self.mt[0] = 0x80000000U
+}
+
+///|
+fn Rng::genrand_u32(self : Rng) -> UInt32 {
+  if self.index >= 624 {
+    let upper = 0x80000000U
+    let lower = 0x7fffffffU
+    let matrix_a = 0x9908b0dfU
+    for kk in 0..<227 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk + 397] ^ (y >> 1) ^ mag
+    }
+    for kk in 227..<623 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk - 227] ^ (y >> 1) ^ mag
+    }
+    let y = (self.mt[623] & upper) | (self.mt[0] & lower)
+    let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+    self.mt[623] = self.mt[396] ^ (y >> 1) ^ mag
+    self.index = 0
+  }
+  let mut y = self.mt[self.index]
+  self.index += 1
+  y = y ^ (y >> 11)
+  y = y ^ ((y << 7) & 0x9d2c5680U)
+  y = y ^ ((y << 15) & 0xefc60000U)
+  y = y ^ (y >> 18)
+  y
+}
+
+///|
+fn rng_bit_length(n : Int32) -> Int32 {
+  let mut v = n
+  let mut bits = 0
+  while v > 0 {
+    bits += 1
+    v = v >> 1
+  }
+  bits
+}
+
+///|
+fn Rng::randbelow(self : Rng, n : Int32) -> Int32 {
+  if n <= 1 {
+    return 0
+  }
+  let k = rng_bit_length(n)
+  while true {
+    let r = (self.genrand_u32() >> (32 - k)).reinterpret_as_int()
+    if r < n {
+      return r
+    }
+  }
+  0
+}
+
+///|
+fn Rng::randrange(self : Rng, n : Int32) -> Int32 {
+  self.randbelow(n)
+}
+
+///|
+fn crc32(data : Bytes) -> UInt32 {
+  let mut crc = 0xFFFFFFFFU
+  for b in data {
+    crc = crc ^ b.to_uint()
+    for _ in 0..<8 {
+      if (crc & 1U) != 0U {
+        crc = (crc >> 1) ^ 0xEDB88320U
+      } else {
+        crc = crc >> 1
+      }
+    }
+  }
+  crc ^ 0xFFFFFFFFU
+}
+
+///|
+fn adler32(data : Bytes) -> UInt32 {
+  let mut s1 = 1U
+  let mut s2 = 0U
+  for b in data {
+    s1 = (s1 + b.to_uint()) % 65521U
+    s2 = (s2 + s1) % 65521U
+  }
+  (s2 << 16) | s1
+}
+
+///|
+fn write_u16_be(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+  buf.write_byte((v & 0xFF).to_byte())
+}
+
+///|
+fn write_u16_le(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte((v & 0xFF).to_byte())
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : UInt32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xFFU).to_byte())
+  buf.write_byte(((v >> 16) & 0xFFU).to_byte())
+  buf.write_byte(((v >> 8) & 0xFFU).to_byte())
+  buf.write_byte((v & 0xFFU).to_byte())
+}
+
+///|
+fn u32_be(v : Int32) -> Bytes {
+  let b = Buffer(capacity=4)
+  write_u32_be(b, v.reinterpret_as_uint())
+  b.to_bytes()
+}
+
+///|
+fn png_chunk(ty : Bytes, data : Bytes) -> Bytes {
+  let body = Buffer(capacity=4 + data.length())
+  body.write_bytesview(ty)
+  body.write_bytesview(data)
+  let body_bytes = body.to_bytes()
+  let out = Buffer(capacity=12 + data.length())
+  write_u32_be(out, data.length().reinterpret_as_uint())
+  out.write_bytesview(body_bytes)
+  write_u32_be(out, crc32(body_bytes))
+  out.to_bytes()
+}
+
+///|
+fn samples_per_pixel(color : Int32) -> Int32 {
+  match color {
+    0 => 1
+    2 => 3
+    3 => 1
+    4 => 2
+    6 => 4
+    _ => 1
+  }
+}
+
+///|
+fn pack_row(samples : Array[Int32], depth : Int32) -> Bytes {
+  if depth == 16 {
+    let out = Buffer(capacity=samples.length() * 2)
+    for s in samples {
+      write_u16_be(out, s)
+    }
+    return out.to_bytes()
+  }
+  if depth == 8 {
+    let out = Buffer(capacity=samples.length())
+    for s in samples {
+      out.write_byte(s.to_byte())
+    }
+    return out.to_bytes()
+  }
+  let out = Buffer()
+  let mut acc = 0
+  let mut n = 0
+  for s in samples {
+    acc = (acc << depth) | s
+    n += depth
+    if n == 8 {
+      out.write_byte(acc.to_byte())
+      acc = 0
+      n = 0
+    }
+  }
+  if n > 0 {
+    out.write_byte((acc << (8 - n)).to_byte())
+  }
+  out.to_bytes()
+}
+
+///|
+fn iabs(x : Int32) -> Int32 {
+  if x < 0 {
+    -x
+  } else {
+    x
+  }
+}
+
+///|
+fn paeth(a : Int32, b : Int32, c : Int32) -> Int32 {
+  let p = a + b - c
+  let pa = iabs(p - a)
+  let pb = iabs(p - b)
+  let pc = iabs(p - c)
+  if pa <= pb && pa <= pc {
+    a
+  } else if pb <= pc {
+    b
+  } else {
+    c
+  }
+}
+
+///|
+fn filter_row(kind : Int32, bpp : Int32, prev : Bytes?, row : Bytes) -> Bytes {
+  let out = Buffer(capacity=1 + row.length())
+  out.write_byte(kind.to_byte())
+  for i in 0..<row.length() {
+    let x = row[i].to_int()
+    let a = if i >= bpp { row[i - bpp].to_int() } else { 0 }
+    let b = match prev {
+      Some(p) => p[i].to_int()
+      None => 0
+    }
+    let c = match prev {
+      Some(p) if i >= bpp => p[i - bpp].to_int()
+      _ => 0
+    }
+    let pred = match kind {
+      0 => 0
+      1 => a
+      2 => b
+      3 => (a + b) / 2
+      _ => paeth(a, b, c)
+    }
+    out.write_byte(((x - pred) & 0xFF).to_byte())
+  }
+  out.to_bytes()
+}
+
+///|
+fn raw_data(
+  w : Int32,
+  h : Int32,
+  depth : Int32,
+  color : Int32,
+  interlace : Bool,
+  pixel : (Int32, Int32, Int32) -> Int32,
+  filters : Array[Int32],
+) -> Bytes {
+  let n = samples_per_pixel(color)
+  let bpp = if n * depth / 8 > 1 { n * depth / 8 } else { 1 }
+  let out = Buffer()
+  let mut count = 0
+  let passes : Array[(Int32, Int32, Int32, Int32)] = if interlace {
+    [
+      (8, 0, 8, 0),
+      (8, 4, 8, 0),
+      (4, 0, 8, 4),
+      (4, 2, 4, 0),
+      (2, 0, 4, 2),
+      (2, 1, 2, 0),
+      (1, 0, 2, 1),
+    ]
+  } else {
+    [(1, 0, 1, 0)]
+  }
+  for pass in passes {
+    let (xs, xo, ys, yo) = pass
+    let mut prev : Bytes? = None
+    let mut y = yo
+    while y < h {
+      if xo >= w {
+        break
+      }
+      let samples : Array[Int32] = []
+      let mut x = xo
+      while x < w {
+        for c in 0..<n {
+          samples.push(pixel(x, y, c))
+        }
+        x += xs
+      }
+      let row = pack_row(samples, depth)
+      out.write_bytesview(
+        filter_row(filters[count % filters.length()], bpp, prev, row),
+      )
+      count += 1
+      prev = Some(row)
+      y += ys
+    }
+  }
+  out.to_bytes()
+}
+
+///|
+fn zlib_stored(raw : Bytes) -> Bytes {
+  let out = Buffer(capacity=raw.length() + 32)
+  out.write_bytesview(b"\x78\x01")
+  let mut pos = 0
+  while true {
+    let rem = raw.length() - pos
+    let chunk_len = if rem > 65535 { 65535 } else { rem }
+    let is_final = pos + chunk_len >= raw.length()
+    out.write_byte(if is_final { b'\x01' } else { b'\x00' })
+    write_u16_le(out, chunk_len)
+    write_u16_le(out, chunk_len ^ 0xFFFF)
+    out.write_bytesview(raw[pos:pos + chunk_len])
+    pos += chunk_len
+    if is_final {
+      break
+    }
+  }
+  write_u32_be(out, adler32(raw))
+  out.to_bytes()
+}
+
+///|
+fn reverse_bits(v : Int32, bits : Int32) -> Int32 {
+  let mut r = 0
+  let mut x = v
+  for _ in 0..<bits {
+    r = (r << 1) | (x & 1)
+    x = x >> 1
+  }
+  r
+}
+
+///|
+fn zlib_fixed(raw : Bytes) -> Bytes {
+  // RFC 1951 fixed-Huffman deflate with greedy LZ77 match finding so the
+  // damage oracle exercises length/distance codes as well as literals.
+  let out = Buffer(capacity=raw.length() + 32)
+  out.write_bytesview(b"\x78\xda")
+  let mut acc = 0
+  let mut nb = 0
+  fn put_bits(val : Int32, count : Int32) -> Unit {
+    acc = acc | (val << nb)
+    nb += count
+    while nb >= 8 {
+      out.write_byte((acc & 0xFF).to_byte())
+      acc = acc >> 8
+      nb -= 8
+    }
+  }
+
+  fn put_litlen(sym : Int32) -> Unit {
+    if sym <= 143 {
+      put_bits(reverse_bits(0x30 + sym, 8), 8)
+    } else if sym <= 255 {
+      put_bits(reverse_bits(0x190 + (sym - 144), 9), 9)
+    } else if sym <= 279 {
+      put_bits(reverse_bits(sym - 256, 7), 7)
+    } else {
+      put_bits(reverse_bits(0xC0 + (sym - 280), 8), 8)
+    }
+  }
+
+  let len_base : ReadOnlyArray[Int32] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67,
+    83, 99, 115, 131, 163, 195, 227, 258,
+  ]
+  let len_extra : ReadOnlyArray[Int32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5,
+    5, 5, 0,
+  ]
+  let dist_base : ReadOnlyArray[Int32] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
+    1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+  ]
+  let dist_extra : ReadOnlyArray[Int32] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11,
+    11, 12, 12, 13, 13,
+  ]
+  // BFINAL=1, BTYPE=01 (fixed Huffman)
+  put_bits(1, 1)
+  put_bits(1, 2)
+  let n = raw.length()
+  let mut i = 0
+  while i < n {
+    let mut best_len = 0
+    let mut best_dist = 0
+    if i + 3 <= n {
+      let win_start = if i > 32768 { i - 32768 } else { 0 }
+      let max_len = if n - i < 258 { n - i } else { 258 }
+      let b0 = raw[i]
+      let b1 = raw[i + 1]
+      let b2 = raw[i + 2]
+      let mut j = i - 1
+      while j >= win_start {
+        if raw[j] == b0 && raw[j + 1] == b1 && raw[j + 2] == b2 {
+          let mut l = 3
+          while l < max_len && raw[j + l] == raw[i + l] {
+            l += 1
+          }
+          if l > best_len {
+            best_len = l
+            best_dist = i - j
+            if best_len == max_len {
+              break
+            }
+          }
+        }
+        j -= 1
+      }
+    }
+    if best_len >= 3 {
+      let mut lc = 0
+      while lc + 1 < len_base.length() && len_base[lc + 1] <= best_len {
+        lc += 1
+      }
+      put_litlen(257 + lc)
+      if len_extra[lc] > 0 {
+        put_bits(best_len - len_base[lc], len_extra[lc])
+      }
+      let mut dc = 0
+      while dc + 1 < dist_base.length() && dist_base[dc + 1] <= best_dist {
+        dc += 1
+      }
+      put_bits(reverse_bits(dc, 5), 5)
+      if dist_extra[dc] > 0 {
+        put_bits(best_dist - dist_base[dc], dist_extra[dc])
+      }
+      i += best_len
+    } else {
+      put_litlen(raw[i].to_int())
+      i += 1
+    }
+  }
+  // End-of-block symbol 256 -> 7 zero bits
+  put_litlen(256)
+  if nb > 0 {
+    out.write_byte((acc & 0xFF).to_byte())
+  }
+  write_u32_be(out, adler32(raw))
+  out.to_bytes()
+}
+
+///|
+fn deflate_mode(raw : Bytes, mode : String) -> Bytes {
+  if mode == "stored" {
+    zlib_stored(raw)
+  } else if mode == "fixed" {
+    zlib_fixed(raw)
+  } else {
+    @zlib.compress(raw[:])
+  }
+}
+
+///|
+fn build_png(
+  w : Int32,
+  h : Int32,
+  depth : Int32,
+  color : Int32,
+  pixel : (Int32, Int32, Int32) -> Int32,
+  interlace~ : Bool = false,
+  mode~ : String = "dynamic",
+  filters~ : Array[Int32] = [0, 1, 2, 3, 4],
+  before~ : Array[(Bytes, Bytes)] = [],
+  after~ : Array[(Bytes, Bytes)] = [],
+  split~ : Int32? = None,
+) -> Bytes {
+  let data = deflate_mode(
+    raw_data(w, h, depth, color, interlace, pixel, filters),
+    mode,
+  )
+  let step = match split {
+    Some(s) if s > 0 => s
+    _ => if data.length() > 0 { data.length() } else { 1 }
+  }
+  let out = Buffer()
+  out.write_bytesview(b"\x89PNG\r\n\x1a\n")
+  let ihdr = Buffer(capacity=13)
+  write_u32_be(ihdr, w.reinterpret_as_uint())
+  write_u32_be(ihdr, h.reinterpret_as_uint())
+  ihdr.write_byte(depth.to_byte())
+  ihdr.write_byte(color.to_byte())
+  ihdr.write_byte(b'\x00')
+  ihdr.write_byte(b'\x00')
+  ihdr.write_byte(if interlace { b'\x01' } else { b'\x00' })
+  out.write_bytesview(png_chunk(b"IHDR", ihdr.to_bytes()))
+  for item in before {
+    out.write_bytesview(png_chunk(item.0, item.1))
+  }
+  let mut i = 0
+  while i < data.length() {
+    let end = if i + step < data.length() { i + step } else { data.length() }
+    out.write_bytesview(png_chunk(b"IDAT", data[i:end].to_owned()))
+    i = end
+  }
+  for item in after {
+    out.write_bytesview(png_chunk(item.0, item.1))
+  }
+  out.write_bytesview(png_chunk(b"IEND", b""))
+  out.to_bytes()
+}
+
+///|
+fn make_noise(rnd : Rng, depth : Int32) -> (Int32, Int32, Int32) -> Int32 {
+  let lim = 1 << depth
+  let table = FixedArray::makei(4096, fn(_) { rnd.randrange(lim) })
+  fn(x, y, c) { table[(x * 31 + y * 17 + c * 7) % 4096] }
+}
+
+///|
+fn make_plte(rnd : Rng, n : Int32) -> Bytes {
+  let out = Buffer(capacity=3 * n)
+  for _ in 0..<(3 * n) {
+    out.write_byte(rnd.randrange(256).to_byte())
+  }
+  out.to_bytes()
+}
+
+///|
+fn phys_chunk(x : Int32, y : Int32, unit : Int32) -> Bytes {
+  let b = Buffer(capacity=9)
+  write_u32_be(b, x.reinterpret_as_uint())
+  write_u32_be(b, y.reinterpret_as_uint())
+  b.write_byte(unit.to_byte())
+  b.to_bytes()
+}
+
+///|
+fn cat(a : Bytes, b : Bytes) -> Bytes {
+  let buf = Buffer(capacity=a.length() + b.length())
+  buf.write_bytesview(a)
+  buf.write_bytesview(b)
+  buf.to_bytes()
+}
+
+///|
+fn fctl_data(seq : Int32) -> Bytes {
+  let b = Buffer(capacity=26)
+  write_u32_be(b, seq.reinterpret_as_uint())
+  write_u32_be(b, 4U)
+  write_u32_be(b, 4U)
+  write_u32_be(b, 0U)
+  write_u32_be(b, 0U)
+  write_u16_be(b, 1)
+  write_u16_be(b, 10)
+  b.write_byte(b'\x00')
+  b.write_byte(b'\x00')
+  b.to_bytes()
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let out_path = join_path(root, "oracle/src/bin/png_corpus.txt")
+  let rnd = Rng::new(7)
+  let cases : Array[(String, Bytes)] = []
+  let text_chunk : (Bytes, Bytes) = (b"tEXt", b"Title\x00damaged")
+
+  cases.push(
+    (
+      "g1",
+      build_png(13, 9, 1, 0, make_noise(rnd, 1), mode="stored", before=[
+        (b"tRNS", b"\x00\x01"),
+      ]),
+    ),
+  )
+  cases.push(
+    ("g2i", build_png(11, 10, 2, 0, make_noise(rnd, 2), interlace=true)),
+  )
+  cases.push(
+    (
+      "g4",
+      build_png(9, 7, 4, 0, make_noise(rnd, 4), mode="fixed", before=[
+        (b"gAMA", u32_be(45455)),
+        text_chunk,
+      ]),
+    ),
+  )
+  cases.push(
+    (
+      "g8i",
+      build_png(7, 9, 8, 0, make_noise(rnd, 3), interlace=true, mode="stored", before=[
+        (b"tRNS", b"\x00\x05"),
+      ]),
+    ),
+  )
+  cases.push(
+    (
+      "g16",
+      build_png(5, 6, 16, 0, make_noise(rnd, 9), before=[
+        (b"tRNS", b"\x00\x07"),
+        (b"pHYs", phys_chunk(3780, 3780, 1)),
+      ]),
+    ),
+  )
+  let icc_raw = Bytes::from_array(
+    FixedArray::makei(48, fn(i) { i.to_byte() })[:],
+  )
+  let icc = cat(b"iccp\x00\x00", @zlib.compress(icc_raw[:]))
+  cases.push(
+    (
+      "rgb8",
+      build_png(8, 8, 8, 2, make_noise(rnd, 2), mode="stored", split=Some(70), before=[
+        (b"gAMA", u32_be(45455)),
+        (b"iCCP", icc),
+        (b"eXIf", b"MM\x00*\x00\x00\x00\x08\x00\x00"),
+        text_chunk,
+        (b"tRNS", b"\x00\x01\x00\x02\x00\x03"),
+      ]),
+    ),
+  )
+  cases.push(
+    ("rgb8i", build_png(10, 6, 8, 2, make_noise(rnd, 8), interlace=true)),
+  )
+  let chrm = {
+    let b = Buffer(capacity=32)
+    for v in [31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000] {
+      write_u32_be(b, v.reinterpret_as_uint())
+    }
+    b.to_bytes()
+  }
+  cases.push(
+    (
+      "rgb16i",
+      build_png(
+        4,
+        5,
+        16,
+        2,
+        make_noise(rnd, 11),
+        interlace=true,
+        mode="fixed",
+        before=[
+          (b"sBIT", b"\x0b\x0b\x0b"),
+          (b"cHRM", chrm),
+          (b"tRNS", b"\x00\x01\x00\x02\x00\x03"),
+        ],
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "p1",
+      build_png(17, 5, 1, 3, make_noise(rnd, 1), mode="stored", before=[
+        (b"PLTE", make_plte(rnd, 2)),
+      ]),
+    ),
+  )
+  cases.push(
+    (
+      "p2i",
+      build_png(9, 9, 2, 3, make_noise(rnd, 2), interlace=true, before=[
+        (b"PLTE", make_plte(rnd, 4)),
+        (b"tRNS", b"\x10\x80\xf0"),
+      ]),
+    ),
+  )
+  cases.push(
+    (
+      "p4",
+      build_png(12, 6, 4, 3, make_noise(rnd, 4), mode="fixed", before=[
+        (b"PLTE", make_plte(rnd, 16)),
+        (b"bKGD", b"\x03"),
+        (
+          b"zTXt",
+          cat(b"Comment\x00\x00", @zlib.compress(b"compressed text"[:])),
+        ),
+      ]),
+    ),
+  )
+  let trns_p8 = Bytes::from_array(
+    FixedArray::makei(20, fn(i) { (i * 10).to_byte() })[:],
+  )
+  cases.push(
+    (
+      "p8i",
+      build_png(
+        6,
+        10,
+        8,
+        3,
+        make_noise(rnd, 5),
+        interlace=true,
+        mode="stored",
+        before=[
+          (b"PLTE", make_plte(rnd, 20)),
+          (b"tRNS", trns_p8),
+          (b"iTXt", b"Note\x00\x00\x00en\x00Notiz\x00text \xc3\xa9"),
+        ],
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "ga8",
+      build_png(6, 6, 8, 4, make_noise(rnd, 8), before=[(b"sRGB", b"\x00")]),
+    ),
+  )
+  cases.push(
+    (
+      "ga16i",
+      build_png(5, 5, 16, 4, make_noise(rnd, 16), interlace=true, mode="stored"),
+    ),
+  )
+  let time_chunk = {
+    let b = Buffer(capacity=7)
+    write_u16_be(b, 2026)
+    b.write_byte(b'\x0a')
+    b.write_byte(b'\x07')
+    b.write_byte(b'\x0c')
+    b.write_byte(b'\x00')
+    b.write_byte(b'\x00')
+    b.to_bytes()
+  }
+  cases.push(
+    (
+      "rgba8i",
+      build_png(9, 7, 8, 6, make_noise(rnd, 8), interlace=true, mode="fixed", before=[
+        (b"pHYs", phys_chunk(2835, 2835, 1)),
+        (b"tIME", time_chunk),
+      ]),
+    ),
+  )
+  let mdcv = {
+    let b = Buffer(capacity=24)
+    for v in [35400, 14600, 8500, 39850, 6550, 2300, 15635, 16450] {
+      write_u16_be(b, v)
+    }
+    write_u32_be(b, 10000000U)
+    write_u32_be(b, 1U)
+    b.to_bytes()
+  }
+  let clli = {
+    let b = Buffer(capacity=8)
+    write_u32_be(b, 10000000U)
+    write_u32_be(b, 2500000U)
+    b.to_bytes()
+  }
+  cases.push(
+    (
+      "rgba16",
+      build_png(4, 4, 16, 6, make_noise(rnd, 16), before=[
+        (b"cICP", b"\x01\x0d\x00\x01"),
+        (b"mDCV", mdcv),
+        (b"cLLI", clli),
+      ]),
+    ),
+  )
+  cases.push(
+    (
+      "big",
+      build_png(
+        300,
+        200,
+        8,
+        2,
+        fn(x, y, c) { (x / 60 * 40 + y / 25 * 9 + c * 80) & 0xFF },
+        split=Some(300),
+        filters=[4, 1, 2, 3, 0, 4],
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "bigi",
+      build_png(
+        400,
+        450,
+        8,
+        0,
+        fn(x, y, _c) { (x / 80 * 50 + y / 64 * 30) & 0xFF },
+        interlace=true,
+        split=Some(400),
+      ),
+    ),
+  )
+  let rgba = make_noise(rnd, 8)
+  let frame_data = deflate_mode(
+    raw_data(4, 4, 8, 6, false, rgba, [0, 1, 2, 3, 4]),
+    "dynamic",
+  )
+  let actl = {
+    let b = Buffer(capacity=8)
+    write_u32_be(b, 2U)
+    write_u32_be(b, 0U)
+    b.to_bytes()
+  }
+  cases.push(
+    (
+      "apng",
+      build_png(
+        4,
+        4,
+        8,
+        6,
+        rgba,
+        before=[(b"acTL", actl), (b"fcTL", fctl_data(0))],
+        after=[(b"fcTL", fctl_data(1)), (b"fdAT", cat(u32_be(2), frame_data))],
+      ),
+    ),
+  )
+
+  let out = StringBuilder()
+  let mut total = 0
+  for item in cases {
+    let (name, data) = item
+    total += data.length()
+    out.write_string("=== \{name}\n")
+    let b64 = @base64.encode(data[:])
+    let mut i = 0
+    while i < b64.length() {
+      let end = if i + 76 < b64.length() { i + 76 } else { b64.length() }
+      out.write_string(b64[i:end].to_owned() + "\n")
+      i = end
+    }
+  }
+  @fs.write_file(
+    out_path,
+    out.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  println("\{cases.length()} seeds, \{total} bytes -> \{out_path}")
+  for item in cases {
+    println("  \{item.0}: \{item.1.length()}")
+  }
+}

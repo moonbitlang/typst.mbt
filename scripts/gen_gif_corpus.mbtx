@@ -1,0 +1,716 @@
+---
+import {
+  "moonbitlang/core/encoding/base64",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+}
+---
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  @stdio.stderr.write(
+    "gen_gif_corpus: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
+  "."
+}
+
+///|
+/// Exact CPython MT19937 PRNG so generated corpora match Python byte for byte.
+struct Rng {
+  mt : Array[UInt32]
+  mut index : Int32
+}
+
+///|
+fn Rng::new(seed : Int32) -> Rng {
+  let mt : Array[UInt32] = Array::make(624, 0U)
+  let r : Rng = { mt, index: 624, }
+  let key : Array[UInt32] = if seed == 0 {
+    [0U]
+  } else {
+    [seed.reinterpret_as_uint()]
+  }
+  r.init_by_array(key)
+  r
+}
+
+///|
+fn Rng::init_genrand(self : Rng, s : UInt32) -> Unit {
+  self.mt[0] = s
+  for i in 1..<624 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = 1812433253U * (prev ^ (prev >> 30)) + i.reinterpret_as_uint()
+  }
+  self.index = 624
+}
+
+///|
+fn Rng::init_by_array(self : Rng, init_key : Array[UInt32]) -> Unit {
+  self.init_genrand(19650218U)
+  let key_len = init_key.length()
+  let mut i = 1
+  let mut j = 0
+  let mut k = if 624 > key_len { 624 } else { key_len }
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1664525U)) +
+      init_key[j] +
+      j.reinterpret_as_uint()
+    i += 1
+    j += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    if j >= key_len {
+      j = 0
+    }
+    k -= 1
+  }
+  k = 623
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941U)) -
+      i.reinterpret_as_uint()
+    i += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    k -= 1
+  }
+  self.mt[0] = 0x80000000U
+}
+
+///|
+fn Rng::genrand_u32(self : Rng) -> UInt32 {
+  if self.index >= 624 {
+    let upper = 0x80000000U
+    let lower = 0x7fffffffU
+    let matrix_a = 0x9908b0dfU
+    for kk in 0..<227 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk + 397] ^ (y >> 1) ^ mag
+    }
+    for kk in 227..<623 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk - 227] ^ (y >> 1) ^ mag
+    }
+    let y = (self.mt[623] & upper) | (self.mt[0] & lower)
+    let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+    self.mt[623] = self.mt[396] ^ (y >> 1) ^ mag
+    self.index = 0
+  }
+  let mut y = self.mt[self.index]
+  self.index += 1
+  y = y ^ (y >> 11)
+  y = y ^ ((y << 7) & 0x9d2c5680U)
+  y = y ^ ((y << 15) & 0xefc60000U)
+  y = y ^ (y >> 18)
+  y
+}
+
+///|
+fn rng_bit_length(n : Int32) -> Int32 {
+  let mut v = n
+  let mut bits = 0
+  while v > 0 {
+    bits += 1
+    v = v >> 1
+  }
+  bits
+}
+
+///|
+fn Rng::randbelow(self : Rng, n : Int32) -> Int32 {
+  if n <= 1 {
+    return 0
+  }
+  let k = rng_bit_length(n)
+  while true {
+    let r = (self.genrand_u32() >> (32 - k)).reinterpret_as_int()
+    if r < n {
+      return r
+    }
+  }
+  0
+}
+
+///|
+fn Rng::randrange(self : Rng, n : Int32) -> Int32 {
+  self.randbelow(n)
+}
+
+///|
+fn write_u16_le(buf : Buffer, v : Int32) -> Unit {
+  buf.write_byte((v & 0xFF).to_byte())
+  buf.write_byte(((v >> 8) & 0xFF).to_byte())
+}
+
+///|
+fn lzw_encode(
+  indices : Array[Int32],
+  min_code : Int32,
+  clear_when_full~ : Bool = true,
+  end_code~ : Bool = true,
+  initial_clear~ : Bool = true,
+) -> Bytes {
+  let clear = 1 << min_code
+  let end_c = clear + 1
+  let codes : Array[(Int32, Int32)] = []
+  if initial_clear {
+    codes.push((clear, min_code + 1))
+  }
+  // Key: (prefix_code, next_sym) -> code; prefix_code == -1 for single symbol
+  let mut table : Map[Int32, Int32] = Map([])
+  let mut next_code = end_c + 1
+  let mut size = min_code + 1
+  let mut w_code = -1
+  for k in indices {
+    if w_code < 0 {
+      w_code = k
+      continue
+    }
+    let key = (w_code << 12) | k
+    match table.get(key) {
+      Some(c) => w_code = c
+      None => {
+        codes.push((w_code, size))
+        if next_code < 4096 {
+          table[key] = next_code
+          next_code += 1
+          if next_code > 1 << size && size < 12 {
+            size += 1
+          }
+        } else if clear_when_full {
+          codes.push((clear, size))
+          table = Map([])
+          next_code = end_c + 1
+          size = min_code + 1
+        }
+        w_code = k
+      }
+    }
+  }
+  if w_code >= 0 {
+    codes.push((w_code, size))
+    if next_code < 4096 {
+      next_code += 1
+      if next_code > 1 << size && size < 12 {
+        size += 1
+      }
+    }
+  }
+  if end_code {
+    codes.push((end_c, size))
+  }
+  let mut acc = 0
+  let mut nb = 0
+  let data = Buffer()
+  for item in codes {
+    let (c, s) = item
+    acc = acc | (c << nb)
+    nb += s
+    while nb >= 8 {
+      data.write_byte((acc & 0xFF).to_byte())
+      acc = acc >> 8
+      nb -= 8
+    }
+  }
+  if nb > 0 {
+    data.write_byte((acc & 0xFF).to_byte())
+  }
+  data.to_bytes()
+}
+
+///|
+fn sub_blocks(data : Bytes, block~ : Int32 = 255) -> Bytes {
+  let out = Buffer()
+  let mut i = 0
+  while i < data.length() {
+    let end = if i + block < data.length() { i + block } else { data.length() }
+    out.write_byte((end - i).to_byte())
+    out.write_bytesview(data[i:end])
+    i = end
+  }
+  out.write_byte(b'\x00')
+  out.to_bytes()
+}
+
+///|
+fn gen_palette(n : Int32, rnd : Rng) -> Bytes {
+  let out = Buffer(capacity=3 * n)
+  for _ in 0..<(3 * n) {
+    out.write_byte(rnd.randrange(256).to_byte())
+  }
+  out.to_bytes()
+}
+
+///|
+fn gen_image(
+  w : Int32,
+  h : Int32,
+  n : Int32,
+  rnd : Rng,
+  kind : String,
+) -> Array[Int32] {
+  let out : Array[Int32] = []
+  if kind == "noise" {
+    for _ in 0..<(w * h) {
+      out.push(rnd.randrange(n))
+    }
+  } else if kind == "runs" {
+    for y in 0..<h {
+      for x in 0..<w {
+        out.push((x / 7 + y / 3) % n)
+      }
+    }
+  } else {
+    for y in 0..<h {
+      for x in 0..<w {
+        out.push((x * y + x / 2) % n)
+      }
+    }
+  }
+  out
+}
+
+///|
+fn build_gif(
+  w : Int32,
+  h : Int32,
+  frames : Array[Bytes],
+  gpal_bits~ : Int32? = None,
+  ver~ : Bytes = b"GIF89a",
+  ext~ : Bytes = b"",
+  trailer~ : Bool = true,
+  bg~ : Int32 = 0,
+) -> Bytes {
+  let out = Buffer()
+  out.write_bytesview(ver)
+  write_u16_le(out, w)
+  write_u16_le(out, h)
+  match gpal_bits {
+    Some(bits) => {
+      let rnd = Rng::new(w * 31 + h)
+      out.write_byte((0x80 | 0x70 | (bits - 1)).to_byte())
+      out.write_byte(bg.to_byte())
+      out.write_byte(b'\x00')
+      out.write_bytesview(gen_palette(1 << bits, rnd))
+    }
+    None => {
+      out.write_byte(b'\x70')
+      out.write_byte(bg.to_byte())
+      out.write_byte(b'\x00')
+    }
+  }
+  out.write_bytesview(ext)
+  for f in frames {
+    out.write_bytesview(f)
+  }
+  if trailer {
+    out.write_byte(b'\x3b')
+  }
+  out.to_bytes()
+}
+
+///|
+fn build_frame(
+  x : Int32,
+  y : Int32,
+  w : Int32,
+  h : Int32,
+  indices : Array[Int32],
+  min_code : Int32,
+  lpal_bits~ : Int32? = None,
+  interlace~ : Bool = false,
+  transparent~ : Int32? = None,
+  control~ : Bool = true,
+  rnd~ : Rng? = None,
+  clear_when_full~ : Bool = true,
+  end_code~ : Bool = true,
+  initial_clear~ : Bool = true,
+) -> Bytes {
+  let out = Buffer()
+  if control {
+    let flags = (2 << 2) | (if transparent is Some(_) { 1 } else { 0 })
+    out.write_bytesview(b"\x21\xf9\x04")
+    out.write_byte(flags.to_byte())
+    write_u16_le(out, 5)
+    out.write_byte(transparent.unwrap_or(0).to_byte())
+    out.write_byte(b'\x00')
+  }
+  let mut flags = if interlace { 0x40 } else { 0 }
+  match lpal_bits {
+    Some(bits) => flags = flags | 0x80 | (bits - 1)
+    None => ()
+  }
+  out.write_byte(b'\x2c')
+  write_u16_le(out, x)
+  write_u16_le(out, y)
+  write_u16_le(out, w)
+  write_u16_le(out, h)
+  out.write_byte(flags.to_byte())
+  match lpal_bits {
+    Some(bits) => out.write_bytesview(gen_palette(1 << bits, rnd.unwrap()))
+    None => ()
+  }
+  out.write_byte(min_code.to_byte())
+  out.write_bytesview(
+    sub_blocks(
+      lzw_encode(indices, min_code, clear_when_full~, end_code~, initial_clear~),
+    ),
+  )
+  out.to_bytes()
+}
+
+///|
+fn cat(a : Bytes, b : Bytes) -> Bytes {
+  let buf = Buffer(capacity=a.length() + b.length())
+  buf.write_bytesview(a)
+  buf.write_bytesview(b)
+  buf.to_bytes()
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let out_path = join_path(root, "oracle/src/bin/gif_corpus.txt")
+  let cases : Array[(String, Bytes)] = []
+  let rnd = Rng::new(42)
+
+  let basics : Array[(Int32, Int32, Int32, String)] = [
+    (1, 1, 1, "noise"),
+    (5, 3, 2, "noise"),
+    (19, 12, 4, "runs"),
+    (64, 64, 8, "noise"),
+    (100, 80, 8, "runs"),
+    (33, 7, 3, "mod"),
+    (90, 50, 8, "mod"),
+  ]
+  for spec in basics {
+    let (w, h, bits, kind) = spec
+    let n = 1 << bits
+    let idx = gen_image(w, h, n, rnd, kind)
+    let min_code = if bits > 2 { bits } else { 2 }
+    cases.push(
+      (
+        "basic-\{w}x\{h}-\{bits}bit-\{kind}",
+        build_gif(
+          w,
+          h,
+          [build_frame(0, 0, w, h, idx, min_code)],
+          gpal_bits=Some(bits),
+        ),
+      ),
+    )
+  }
+  let idx_dc = gen_image(80, 80, 256, rnd, "noise")
+  cases.push(
+    (
+      "deferred-clear",
+      build_gif(
+        80,
+        80,
+        [build_frame(0, 0, 80, 80, idx_dc, 8, clear_when_full=false)],
+        gpal_bits=Some(8),
+      ),
+    ),
+  )
+  let idx_40 = gen_image(40, 30, 16, rnd, "runs")
+  cases.push(
+    (
+      "no-end-code",
+      build_gif(
+        40,
+        30,
+        [build_frame(0, 0, 40, 30, idx_40, 4, end_code=false)],
+        gpal_bits=Some(4),
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "no-initial-clear",
+      build_gif(
+        40,
+        30,
+        [build_frame(0, 0, 40, 30, idx_40, 4, initial_clear=false)],
+        gpal_bits=Some(4),
+      ),
+    ),
+  )
+  let idx = gen_image(23, 17, 8, rnd, "mod")
+  cases.push(
+    (
+      "transparent",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3, transparent=Some(3))],
+        gpal_bits=Some(3),
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "local-palette",
+      build_gif(23, 17, [
+        build_frame(0, 0, 23, 17, idx, 3, lpal_bits=Some(3), rnd=Some(rnd)),
+      ]),
+    ),
+  )
+  cases.push(
+    (
+      "local-small-palette",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3, lpal_bits=Some(2), rnd=Some(rnd))],
+        gpal_bits=Some(3),
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "interlaced",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3, interlace=true)],
+        gpal_bits=Some(3),
+      ),
+    ),
+  )
+  let idx2 = gen_image(10, 9, 8, rnd, "noise")
+  cases.push(
+    (
+      "offset-frame",
+      build_gif(23, 17, [build_frame(4, 5, 10, 9, idx2, 3)], gpal_bits=Some(3)),
+    ),
+  )
+  cases.push(
+    (
+      "frame-outside-screen",
+      build_gif(10, 10, [build_frame(6, 6, 10, 9, idx2, 3)], gpal_bits=Some(3)),
+    ),
+  )
+  cases.push(
+    (
+      "no-control",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3, control=false)],
+        gpal_bits=Some(3),
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "multi-frame",
+      build_gif(
+        23,
+        17,
+        [
+          build_frame(0, 0, 23, 17, idx, 3),
+          build_frame(2, 2, 10, 9, idx2, 3, transparent=Some(0)),
+        ],
+        gpal_bits=Some(3),
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "gif87a",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3, control=false)],
+        gpal_bits=Some(3),
+        ver=b"GIF87a",
+      ),
+    ),
+  )
+  let app = b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
+  let hello30 = Buffer()
+  for _ in 0..<30 {
+    hello30.write_bytesview(b"hello world")
+  }
+  let comment = cat(b"\x21\xfe", sub_blocks(hello30.to_bytes(), block=100))
+  let text = cat(
+    cat(b"\x21\x01\x0c", Bytes::make(12, b'\x00')),
+    sub_blocks(b"plain"),
+  )
+  cases.push(
+    (
+      "extensions",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3)],
+        gpal_bits=Some(3),
+        ext=cat(cat(app, comment), text),
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "unknown-extension",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3)],
+        gpal_bits=Some(3),
+        ext=b"\x21\x77\x01\x00\x00",
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "bad-control-length",
+      build_gif(
+        23,
+        17,
+        [
+          cat(
+            b"\x21\xf9\x03\x00\x00\x00\x00",
+            build_frame(0, 0, 23, 17, idx, 3, control=false),
+          ),
+        ],
+        gpal_bits=Some(3),
+      ),
+    ),
+  )
+  let good = build_gif(
+    64,
+    64,
+    [build_frame(0, 0, 64, 64, gen_image(64, 64, 256, rnd, "noise"), 8)],
+    gpal_bits=Some(8),
+  )
+  cases.push(("truncated-data", good[:good.length() * 2 / 3].to_owned()))
+  cases.push(("truncated-header", good[:20].to_owned()))
+  cases.push(
+    ("no-palette", build_gif(23, 17, [build_frame(0, 0, 23, 17, idx, 3)])),
+  )
+  cases.push(("no-image", build_gif(23, 17, [], gpal_bits=Some(3))))
+  cases.push(
+    (
+      "no-trailer",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, idx, 3)],
+        gpal_bits=Some(3),
+        trailer=false,
+      ),
+    ),
+  )
+  let short_full = gen_image(23, 17, 8, rnd, "mod")
+  let short_idx : Array[Int32] = []
+  for i in 0..<200 {
+    short_idx.push(short_full[i])
+  }
+  cases.push(
+    (
+      "short-data",
+      build_gif(
+        23,
+        17,
+        [build_frame(0, 0, 23, 17, short_idx, 3)],
+        gpal_bits=Some(3),
+      ),
+    ),
+  )
+  cases.push(
+    (
+      "long-data",
+      build_gif(10, 10, [build_frame(0, 0, 10, 10, idx, 3)], gpal_bits=Some(3)),
+    ),
+  )
+  cases.push(
+    (
+      "bad-min-code-size",
+      build_gif(23, 17, [build_frame(0, 0, 23, 17, idx, 12)], gpal_bits=Some(3)),
+    ),
+  )
+  cases.push(
+    (
+      "zero-size-frame",
+      build_gif(23, 17, [build_frame(0, 0, 0, 0, [], 3)], gpal_bits=Some(3)),
+    ),
+  )
+  let bad_src = build_gif(
+    23,
+    17,
+    [build_frame(0, 0, 23, 17, idx, 3)],
+    gpal_bits=Some(3),
+  )
+  let bad_arr = FixedArray::makei(bad_src.length(), fn(i) {
+    if i == 50 {
+      (bad_src[i].to_int() ^ 0xFF).to_byte()
+    } else {
+      bad_src[i]
+    }
+  })
+  cases.push(("bad-code", Bytes::from_array(bad_arr[:])))
+  cases.push(("bad-magic", cat(b"GIF88a", good[6:].to_owned())))
+
+  let out = StringBuilder()
+  for item in cases {
+    let (name, data) = item
+    out.write_string("=== \{name}\n")
+    let b64 = @base64.encode(data[:])
+    let mut i = 0
+    while i < b64.length() {
+      let end = if i + 76 < b64.length() { i + 76 } else { b64.length() }
+      out.write_string(b64[i:end].to_owned() + "\n")
+      i = end
+    }
+  }
+  @fs.write_file(
+    out_path,
+    out.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  println("\{cases.length()} cases -> \{out_path}")
+}

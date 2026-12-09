@@ -346,7 +346,7 @@ let expected : Array[(String, Int32, String, String)] = [
   ("star_typst_v4.icc", 3, "f32", "OK count=54981 hash=0xca4a50b12de45b21"),
   ("star_typst_v4.icc", 4, "u8", "OK count=133521 hash=0xf11a0a348819e417"),
   ("star_typst_v4.icc", 4, "f32", "OK count=56646 hash=0xc697cac5dd0b3760"),
-  // Synthetic profiles (testdata/gen_synthetic.py).
+  // Synthetic profiles (testdata/gen_synthetic.mbtx).
   (
     "synth_cmyk_mab_lab_curves.icc", 4, "u8", "OK count=133521 hash=0x4d4b78b37db0990d",
   ),

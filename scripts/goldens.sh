@@ -40,10 +40,10 @@
 # scripts/gen_{webp,gif}_corpus.py) decoded with image-webp and gif
 # (oracle/src/bin/gen_raster_golden.rs), codecs/image_oracle_test.mbt:
 # those corpora and oracle/src/bin/image_corpus.txt (made by
-# scripts/gen_image_corpus.py) decoded with the `image` crate like upstream
+# scripts/gen_image_corpus.mbtx) decoded with the `image` crate like upstream
 # `RasterImage::new` (oracle/src/bin/gen_image_golden.rs), and
 # codecs/png_oracle_test.mbt: the PNGs of oracle/src/bin/png_corpus.txt
-# (made by scripts/gen_png_corpus.py) damaged in some thirty thousand ways
+# (made by scripts/gen_png_corpus.mbtx) damaged in some thirty thousand ways
 # and decoded with the `image` and `png` crates
 # (oracle/src/bin/gen_png_golden.rs; half a minute, since upstream is run in
 # a process of its own where it may abort).

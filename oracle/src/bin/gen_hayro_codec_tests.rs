@@ -17,7 +17,7 @@
 //!   `hayro/jpeg2000/oracle_test.mbt` (`testdata/oracle.tsv`).
 //!
 //! - `ccitt <cases.tsv>`: decodes the CCITT streams listed in `cases.tsv`
-//!   (written by `scripts/gen_ccitt_test_files.py`; files relative to its
+//!   (written by `scripts/gen_ccitt_test_files.mbtx`; files relative to its
 //!   `files/` directory) with `hayro_ccitt::decode` and the listed settings;
 //!   one line per case: `file<TAB>case index<TAB>result<TAB>pixels`, where the
 //!   result is `ok <bytes read>` or `E <error>` and `pixels` is

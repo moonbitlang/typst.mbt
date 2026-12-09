@@ -1,0 +1,538 @@
+---
+import {
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+}
+---
+
+///|
+fn crc32(data : Bytes) -> UInt32 {
+  let mut crc = 0xFFFFFFFFU
+  for b in data {
+    crc = crc ^ b.to_uint()
+    for _ in 0..<8 {
+      if (crc & 1U) != 0U {
+        crc = (crc >> 1) ^ 0xEDB88320U
+      } else {
+        crc = crc >> 1
+      }
+    }
+  }
+  crc ^ 0xFFFFFFFFU
+}
+
+///|
+fn write_u32_be(buf : Buffer, v : UInt32) -> Unit {
+  buf.write_byte(((v >> 24) & 0xFFU).to_byte())
+  buf.write_byte(((v >> 16) & 0xFFU).to_byte())
+  buf.write_byte(((v >> 8) & 0xFFU).to_byte())
+  buf.write_byte((v & 0xFFU).to_byte())
+}
+
+///|
+fn png_chunk(kind : Bytes, data : Bytes) -> Bytes {
+  let body = Buffer(capacity=4 + data.length())
+  body.write_bytesview(kind)
+  body.write_bytesview(data)
+  let body_bytes = body.to_bytes()
+  let out = Buffer(capacity=12 + data.length())
+  write_u32_be(out, data.length().reinterpret_as_uint())
+  out.write_bytesview(body_bytes)
+  write_u32_be(out, crc32(body_bytes))
+  out.to_bytes()
+}
+
+///|
+fn encode_png(
+  width : Int32,
+  height : Int32,
+  channels : Int32,
+  rows : Array[Bytes],
+) -> Bytes {
+  let raw = Buffer(capacity=height * (1 + width * channels))
+  for row in rows {
+    raw.write_byte(b'\x00')
+    raw.write_bytesview(row)
+  }
+  let hdr = Buffer(capacity=13)
+  write_u32_be(hdr, width.reinterpret_as_uint())
+  write_u32_be(hdr, height.reinterpret_as_uint())
+  hdr.write_byte(b'\x08')
+  hdr.write_byte(if channels == 3 { b'\x02' } else { b'\x06' })
+  hdr.write_byte(b'\x00')
+  hdr.write_byte(b'\x00')
+  hdr.write_byte(b'\x00')
+  let compressed = @zlib.compress(raw.to_bytes()[:])
+  let out = Buffer(capacity=compressed.length() + 128)
+  out.write_bytesview(b"\x89PNG\r\n\x1a\n")
+  out.write_bytesview(png_chunk(b"IHDR", hdr.to_bytes()))
+  out.write_bytesview(png_chunk(b"IDAT", compressed))
+  out.write_bytesview(png_chunk(b"IEND", b""))
+  out.to_bytes()
+}
+
+///|
+/// Exact CPython MT19937 PRNG so generated corpora match Python byte for byte.
+struct Rng {
+  mt : Array[UInt32]
+  mut index : Int32
+}
+
+///|
+fn Rng::new(seed : Int32) -> Rng {
+  let mt : Array[UInt32] = Array::make(624, 0U)
+  let r : Rng = { mt, index: 624, }
+  let key : Array[UInt32] = if seed == 0 {
+    [0U]
+  } else {
+    [seed.reinterpret_as_uint()]
+  }
+  r.init_by_array(key)
+  r
+}
+
+///|
+fn Rng::init_genrand(self : Rng, s : UInt32) -> Unit {
+  self.mt[0] = s
+  for i in 1..<624 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = 1812433253U * (prev ^ (prev >> 30)) + i.reinterpret_as_uint()
+  }
+  self.index = 624
+}
+
+///|
+fn Rng::init_by_array(self : Rng, init_key : Array[UInt32]) -> Unit {
+  self.init_genrand(19650218U)
+  let key_len = init_key.length()
+  let mut i = 1
+  let mut j = 0
+  let mut k = if 624 > key_len { 624 } else { key_len }
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1664525U)) +
+      init_key[j] +
+      j.reinterpret_as_uint()
+    i += 1
+    j += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    if j >= key_len {
+      j = 0
+    }
+    k -= 1
+  }
+  k = 623
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941U)) -
+      i.reinterpret_as_uint()
+    i += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    k -= 1
+  }
+  self.mt[0] = 0x80000000U
+}
+
+///|
+fn Rng::genrand_u32(self : Rng) -> UInt32 {
+  if self.index >= 624 {
+    let upper = 0x80000000U
+    let lower = 0x7fffffffU
+    let matrix_a = 0x9908b0dfU
+    for kk in 0..<227 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk + 397] ^ (y >> 1) ^ mag
+    }
+    for kk in 227..<623 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk - 227] ^ (y >> 1) ^ mag
+    }
+    let y = (self.mt[623] & upper) | (self.mt[0] & lower)
+    let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+    self.mt[623] = self.mt[396] ^ (y >> 1) ^ mag
+    self.index = 0
+  }
+  let mut y = self.mt[self.index]
+  self.index += 1
+  y = y ^ (y >> 11)
+  y = y ^ ((y << 7) & 0x9d2c5680U)
+  y = y ^ ((y << 15) & 0xefc60000U)
+  y = y ^ (y >> 18)
+  y
+}
+
+///|
+fn rng_bit_length(n : Int32) -> Int32 {
+  let mut v = n
+  let mut bits = 0
+  while v > 0 {
+    bits += 1
+    v = v >> 1
+  }
+  bits
+}
+
+///|
+fn Rng::randbelow(self : Rng, n : Int32) -> Int32 {
+  if n <= 1 {
+    return 0
+  }
+  let k = rng_bit_length(n)
+  while true {
+    let r = (self.genrand_u32() >> (32 - k)).reinterpret_as_int()
+    if r < n {
+      return r
+    }
+  }
+  0
+}
+
+///|
+fn Rng::random(self : Rng) -> Double {
+  let a = self.genrand_u32() >> 5
+  let b = self.genrand_u32() >> 6
+  (a.to_double() * 67108864.0 + b.to_double()) * (1.0 / 9007199254740992.0)
+}
+
+///|
+fn Rng::randrange(self : Rng, lo : Int32, hi : Int32) -> Int32 {
+  lo + self.randbelow(hi - lo)
+}
+
+///|
+fn Rng::random_below(self : Rng, threshold : Double) -> Bool {
+  self.random() < threshold
+}
+
+///|
+fn Rng::randbytes(self : Rng, n : Int32) -> Bytes {
+  let buf = Buffer(capacity=n)
+  let full = n / 4
+  for _ in 0..<full {
+    let w = self.genrand_u32()
+    buf.write_byte((w & 0xFFU).to_byte())
+    buf.write_byte(((w >> 8) & 0xFFU).to_byte())
+    buf.write_byte(((w >> 16) & 0xFFU).to_byte())
+    buf.write_byte(((w >> 24) & 0xFFU).to_byte())
+  }
+  let rem = n % 4
+  if rem > 0 {
+    let mut w = self.genrand_u32() >> (32 - rem * 8)
+    for _ in 0..<rem {
+      buf.write_byte((w & 0xFFU).to_byte())
+      w = w >> 8
+    }
+  }
+  buf.to_bytes()
+}
+
+///|
+fn min_int(a : Int32, b : Int32) -> Int32 {
+  if a < b {
+    a
+  } else {
+    b
+  }
+}
+
+///|
+fn screenshot(
+  index : Int32,
+  width : Int32,
+  height : Int32,
+  alpha : Bool,
+) -> Bytes {
+  let rng = Rng::new(1000 + index)
+  let channels = if alpha { 4 } else { 3 }
+  let acc0 = rng.randrange(40, 220)
+  let acc1 = rng.randrange(40, 220)
+  let acc2 = rng.randrange(40, 220)
+  let pap0 = 250 - index % 7
+  let pap1 = 250 - index % 5
+  let pap2 = 248 - index % 3
+  let ink0 = 30 + index % 11
+  let ink1 = 30 + index % 13
+  let ink2 = 40 + index % 17
+  let margin = width / 18
+  let bar = height / 14
+  let line_height = if height / 50 > 6 { height / 50 } else { 6 }
+  let photo_w = width / 4
+  let photo_h = height / 3
+  let photo_x = width - margin - photo_w
+  let photo_y = bar + 2 * line_height
+  let text_right = photo_x - margin / 2
+  let rows : Array[Bytes] = []
+  let mut text_row : Array[(Int32, Int32, Bool)]? = None
+  for y in 0..<height {
+    if y < bar {
+      let row = FixedArray::make(width * channels, b'\x00')
+      for x in 0..<width {
+        let t = x * 96 / width
+        let base = x * channels
+        row[base] = min_int(acc0 + t, 255).to_byte()
+        row[base + 1] = min_int(acc1 + t / 2, 255).to_byte()
+        row[base + 2] = acc2.to_byte()
+        if alpha {
+          row[base + 3] = b'\xff'
+        }
+      }
+      rows.push(Bytes::from_array(row[:]))
+      continue
+    }
+    let edge = if alpha && y >= height - margin / 2 {
+      255 * (height - y) / (margin / 2)
+    } else {
+      255
+    }
+    let band = (y - bar) / line_height
+    let in_line = band % 2 == 1 && (y - bar) % line_height < line_height - 2
+    if in_line {
+      if (y - bar) % line_height == 0 || text_row is None {
+        let tr : Array[(Int32, Int32, Bool)] = []
+        let mut x = margin
+        let end = text_right - rng.randrange(0, width / 6)
+        while x < end {
+          let run = rng.randrange(2, 9)
+          tr.push((x, min_int(x + run, end), rng.random_below(0.55)))
+          x += run
+        }
+        text_row = Some(tr)
+      }
+    } else {
+      text_row = None
+    }
+    let row = FixedArray::make(width * channels, b'\x00')
+    let p0 = pap0.to_byte()
+    let p1 = pap1.to_byte()
+    let p2 = pap2.to_byte()
+    let pe = edge.to_byte()
+    for x in 0..<width {
+      let base = x * channels
+      row[base] = p0
+      row[base + 1] = p1
+      row[base + 2] = p2
+      if alpha {
+        row[base + 3] = pe
+      }
+    }
+    match text_row {
+      Some(tr) => {
+        let i0 = ink0.to_byte()
+        let i1 = ink1.to_byte()
+        let i2 = ink2.to_byte()
+        for seg in tr {
+          let (start, stop, on) = seg
+          if on {
+            for x in start..<stop {
+              let base = x * channels
+              row[base] = i0
+              row[base + 1] = i1
+              row[base + 2] = i2
+              if alpha {
+                row[base + 3] = pe
+              }
+            }
+          }
+        }
+      }
+      None => ()
+    }
+    if photo_y <= y && y < photo_y + photo_h {
+      let noise = rng.randbytes(photo_w * 3)
+      for x in 0..<photo_w {
+        let base = (photo_x + x) * channels
+        row[base] = noise[x * 3]
+        row[base + 1] = noise[x * 3 + 1]
+        row[base + 2] = noise[x * 3 + 2]
+        if alpha {
+          let a = min_int(255, 510 * (photo_w - x) / photo_w) * edge / 255
+          row[base + 3] = a.to_byte()
+        }
+      }
+    }
+    rows.push(Bytes::from_array(row[:]))
+  }
+  encode_png(width, height, channels, rows)
+}
+
+///|
+fn build_deck(images : Array[String]) -> String {
+  let out : Array[String] = [
+    "// Generated by bench/mkdeck.mbtx.",
+    "#set page(width: 841.89pt, height: 473.56pt, margin: 28pt)",
+    "#set text(size: 16pt, font: \"Libertinus Serif\")",
+    "#let shot(name, width: 100%) = image(name, width: width)",
+    "#let slide(title, body) = [",
+    "  #pagebreak(weak: true)",
+    "  #text(size: 24pt, weight: \"bold\", title)",
+    "  #v(6pt)",
+    "  #body",
+    "]",
+    "",
+    "#align(center + horizon)[",
+    "  #text(size: 34pt, weight: \"bold\")[A deck of screenshots]",
+    "",
+    "  \{images.length()} images, each on two or three pages",
+    "  #grid(columns: 2, gutter: 12pt,",
+    "    shot(\"\{images[0]}\", width: 200pt), shot(\"\{images[1]}\", width: 200pt))",
+    "]",
+  ]
+  let pairs = images.length() / 2
+  for pair in 0..<pairs {
+    let first = images[2 * pair]
+    let second = images[2 * pair + 1]
+    let title = "Result \{pair + 1}"
+    out.push("")
+    out.push("#slide[\{title}][")
+    out.push(
+      "  #grid(columns: (1fr, 1fr), gutter: 14pt, shot(\"\{first}\"), [])",
+    )
+    out.push("]")
+    out.push("#slide[\{title}][")
+    out.push(
+      "  #grid(columns: (1fr, 1fr), gutter: 14pt, shot(\"\{first}\"), shot(\"\{second}\"))",
+    )
+    out.push("]")
+    out.push("#slide[\{title}][")
+    out.push(
+      "  #grid(columns: (1fr, 1fr), gutter: 14pt, shot(\"\{first}\"), shot(\"\{second}\"))",
+    )
+    out.push(
+      "  The run on the left is the baseline, the one on the right has the",
+    )
+    out.push("  change; step \{pair + 1} of \{pairs}.")
+    out.push("]")
+  }
+  out.join("\n") + "\n"
+}
+
+///|
+fn pad2(n : Int32) -> String {
+  if n < 10 {
+    "0\{n}"
+  } else {
+    n.to_string()
+  }
+}
+
+///|
+fn format_mb(total : Int32) -> String {
+  let tenths = (total.to_double() / 100_000.0 + 0.5).to_int()
+  "\{tenths / 10}.\{tenths % 10}"
+}
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+async fn parse_flag_int(flag : String, raw : String) -> Int32 {
+  @string.parse_int(raw) catch {
+    _ => {
+      @stdio.stderr.write("mkdeck: invalid integer for \{flag}: \{raw}\n")
+      @env.exit(2)
+      0
+    }
+  }
+}
+
+///|
+async fn main {
+  let argv = @env.args()
+  let mut dir : String? = None
+  let mut images = 28
+  let mut width = 1440
+  let mut height = 900
+  let mut i = 1
+  while i < argv.length() {
+    let a = argv[i]
+    if a == "--images" || a == "--width" || a == "--height" {
+      if i + 1 >= argv.length() {
+        @stdio.stderr.write("mkdeck: \{a} requires a value\n")
+        @env.exit(2)
+      }
+      i += 1
+      let v = parse_flag_int(a, argv[i])
+      if a == "--images" {
+        images = v
+      } else if a == "--width" {
+        width = v
+      } else {
+        height = v
+      }
+    } else if a.has_prefix("--images=") {
+      images = parse_flag_int("--images", a[9:].to_owned())
+    } else if a.has_prefix("--width=") {
+      width = parse_flag_int("--width", a[8:].to_owned())
+    } else if a.has_prefix("--height=") {
+      height = parse_flag_int("--height", a[9:].to_owned())
+    } else if a == "-h" || a == "--help" {
+      println(
+        "Usage: moonx bench/mkdeck.mbtx DIR [--images 28] [--width 1440] [--height 900]",
+      )
+      @env.exit(0)
+    } else if a.has_prefix("-") {
+      @stdio.stderr.write("mkdeck: unrecognized argument: \{a}\n")
+      @env.exit(2)
+    } else if dir is None {
+      dir = Some(a)
+    } else {
+      @stdio.stderr.write("mkdeck: unexpected extra argument: \{a}\n")
+      @env.exit(2)
+    }
+    i += 1
+  }
+  let out_dir = match dir {
+    Some(d) => d
+    None => {
+      @stdio.stderr.write("mkdeck: DIR is required\n")
+      @env.exit(2)
+    }
+  }
+  if images < 2 || images % 2 != 0 {
+    @stdio.stderr.write("mkdeck: --images must be even and at least 2\n")
+    @env.exit(2)
+  }
+  @fs.mkdir(out_dir, recursive=true, allow_exist=true)
+  let names : Array[String] = []
+  let mut total = 0
+  for idx in 0..<images {
+    let name = "shot-\{pad2(idx)}.png"
+    let data = screenshot(idx, width, height, idx % 2 == 1)
+    @fs.write_file(
+      join_path(out_dir, name),
+      data,
+      create_mode=@fs.CreateMode::CreateOrTruncate,
+    )
+    names.push(name)
+    total += data.length()
+  }
+  let deck_path = join_path(out_dir, "deck.typ")
+  @fs.write_file(
+    deck_path,
+    build_deck(names),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  let pages = 1 + 3 * (images / 2)
+  println(
+    "\{deck_path}: \{pages} pages, \{images} images (\{format_mb(total)} MB of PNG files)",
+  )
+}

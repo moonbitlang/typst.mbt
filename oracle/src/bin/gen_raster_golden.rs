@@ -3,11 +3,11 @@
 //! `decode_webp`/`decode_gif`:
 //!
 //! - `codecs/webp_oracle_test.mbt`: the cases of `webp_corpus.txt`
-//!   (`scripts/gen_webp_corpus.py`) decoded with `image-webp`
+//!   (`scripts/gen_webp_corpus.mbtx`) decoded with `image-webp`
 //!   (`WebPDecoder::new` + `read_image` into `output_buffer_size()` bytes):
 //!   dimensions, alpha flag and FNV-1a hash of the buffer, or `error`.
 //! - `codecs/gif_oracle_test.mbt`: the cases of `gif_corpus.txt`
-//!   (`scripts/gen_gif_corpus.py`): the first frame decoded with the `gif`
+//!   (`scripts/gen_gif_corpus.mbtx`): the first frame decoded with the `gif`
 //!   crate (`ColorOutput::RGBA`): frame size and position and FNV-1a hash of
 //!   the RGBA buffer, `none` (no frame) or `error`.
 //!

@@ -1,0 +1,674 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/regexp@0.3.7",
+}
+---
+
+///|
+const EOL : String = "000000000001"
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  @stdio.stderr.write(
+    "gen_ccitt_test_files: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
+  "."
+}
+
+///|
+/// Exact CPython MT19937 PRNG so generated corpora match Python byte for byte.
+struct Rng {
+  mt : Array[UInt32]
+  mut index : Int32
+}
+
+///|
+fn Rng::new(seed : Int32) -> Rng {
+  let mt : Array[UInt32] = Array::make(624, 0U)
+  let r : Rng = { mt, index: 624, }
+  let key : Array[UInt32] = if seed == 0 {
+    [0U]
+  } else {
+    [seed.reinterpret_as_uint()]
+  }
+  r.init_by_array(key)
+  r
+}
+
+///|
+fn Rng::init_genrand(self : Rng, s : UInt32) -> Unit {
+  self.mt[0] = s
+  for i in 1..<624 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = 1812433253U * (prev ^ (prev >> 30)) + i.reinterpret_as_uint()
+  }
+  self.index = 624
+}
+
+///|
+fn Rng::init_by_array(self : Rng, init_key : Array[UInt32]) -> Unit {
+  self.init_genrand(19650218U)
+  let key_len = init_key.length()
+  let mut i = 1
+  let mut j = 0
+  let mut k = if 624 > key_len { 624 } else { key_len }
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1664525U)) +
+      init_key[j] +
+      j.reinterpret_as_uint()
+    i += 1
+    j += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    if j >= key_len {
+      j = 0
+    }
+    k -= 1
+  }
+  k = 623
+  while k > 0 {
+    let prev = self.mt[i - 1]
+    self.mt[i] = (self.mt[i] ^ ((prev ^ (prev >> 30)) * 1566083941U)) -
+      i.reinterpret_as_uint()
+    i += 1
+    if i >= 624 {
+      self.mt[0] = self.mt[623]
+      i = 1
+    }
+    k -= 1
+  }
+  self.mt[0] = 0x80000000U
+}
+
+///|
+fn Rng::genrand_u32(self : Rng) -> UInt32 {
+  if self.index >= 624 {
+    let upper = 0x80000000U
+    let lower = 0x7fffffffU
+    let matrix_a = 0x9908b0dfU
+    for kk in 0..<227 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk + 397] ^ (y >> 1) ^ mag
+    }
+    for kk in 227..<623 {
+      let y = (self.mt[kk] & upper) | (self.mt[kk + 1] & lower)
+      let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+      self.mt[kk] = self.mt[kk - 227] ^ (y >> 1) ^ mag
+    }
+    let y = (self.mt[623] & upper) | (self.mt[0] & lower)
+    let mag = if (y & 1U) != 0U { matrix_a } else { 0U }
+    self.mt[623] = self.mt[396] ^ (y >> 1) ^ mag
+    self.index = 0
+  }
+  let mut y = self.mt[self.index]
+  self.index += 1
+  y = y ^ (y >> 11)
+  y = y ^ ((y << 7) & 0x9d2c5680U)
+  y = y ^ ((y << 15) & 0xefc60000U)
+  y = y ^ (y >> 18)
+  y
+}
+
+///|
+fn rng_bit_length(n : Int32) -> Int32 {
+  let mut v = n
+  let mut bits = 0
+  while v > 0 {
+    bits += 1
+    v = v >> 1
+  }
+  bits
+}
+
+///|
+fn Rng::randbelow(self : Rng, n : Int32) -> Int32 {
+  if n <= 1 {
+    return 0
+  }
+  let k = rng_bit_length(n)
+  while true {
+    let r = (self.genrand_u32() >> (32 - k)).reinterpret_as_int()
+    if r < n {
+      return r
+    }
+  }
+  0
+}
+
+///|
+fn Rng::random(self : Rng) -> Double {
+  let a = self.genrand_u32() >> 5
+  let b = self.genrand_u32() >> 6
+  (a.to_double() * 67108864.0 + b.to_double()) * (1.0 / 9007199254740992.0)
+}
+
+///|
+fn Rng::randrange(self : Rng, lo : Int32, hi : Int32) -> Int32 {
+  lo + self.randbelow(hi - lo)
+}
+
+///|
+struct Tables {
+  white_term : Map[Int32, (Int32, Int32)]
+  white_makeup : Map[Int32, (Int32, Int32)]
+  black_term : Map[Int32, (Int32, Int32)]
+  black_makeup : Map[Int32, (Int32, Int32)]
+}
+
+///|
+fn parse_bin(s : StringView) -> Int32 {
+  let mut v = 0
+  for i in 0..<s.length() {
+    v = (v << 1) | (if s.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+  }
+  v
+}
+
+///|
+async fn load_tables(root : String) -> Tables {
+  let src = @utf8.decode_lossy(
+    @fs.read_file(join_path(root, "hayro/ccitt/state_machine.mbt")).binary(),
+  )
+  let tuple_re = @regexp.compile("\\((\\d+), (\\d+), 0b([01]+)\\)")
+  fn parse_table(name : String) -> Map[Int32, (Int32, Int32)] raise {
+    let header_re = @regexp.compile("let \{name}\\b[^=]*=\\s*\\[")
+    let hm = header_re.execute(src)
+    if !hm.matched() {
+      abort("gen_ccitt_test_files: table \{name} not found")
+    }
+    let after = hm.after()
+    let end = match after.find("]") {
+      Some(rel) => rel
+      None => after.length()
+    }
+    let out : Map[Int32, (Int32, Int32)] = Map([])
+    let mut rest : StringView = after[:end]
+    while true {
+      let m = tuple_re.execute(rest)
+      if !m.matched() {
+        break
+      }
+      let r = @string.parse_int(m.get(1).unwrap()) catch { _ => 0 }
+      let l = @string.parse_int(m.get(2).unwrap()) catch { _ => 0 }
+      let c = parse_bin(m.get(3).unwrap())
+      out[r] = (l, c)
+      rest = m.after()
+    }
+    out
+  }
+
+  let wt = parse_table("white_terminating")
+  let wm = parse_table("white_makeup")
+  let bt = parse_table("black_terminating")
+  let bm = parse_table("black_makeup")
+  let cm = parse_table("common_makeup")
+  for k, v in cm {
+    wm[k] = v
+    bm[k] = v
+  }
+  { white_term: wt, white_makeup: wm, black_term: bt, black_makeup: bm, }
+}
+
+///|
+struct Bits {
+  bits : Array[Int32]
+}
+
+///|
+fn Bits::new() -> Bits {
+  { bits: [], }
+}
+
+///|
+fn Bits::put(self : Bits, length : Int32, code : Int32) -> Unit {
+  let mut i = length - 1
+  while i >= 0 {
+    self.bits.push((code >> i) & 1)
+    i -= 1
+  }
+}
+
+///|
+fn Bits::put_str(self : Bits, s : String) -> Unit {
+  for i in 0..<s.length() {
+    self.bits.push(if s.code_unit_at(i).to_int() == 49 { 1 } else { 0 })
+  }
+}
+
+///|
+fn Bits::align(self : Bits) -> Unit {
+  while self.bits.length() % 8 != 0 {
+    self.bits.push(0)
+  }
+}
+
+///|
+fn Bits::to_bytes(self : Bits) -> Bytes {
+  let total = self.bits.length()
+  let pad = (8 - total % 8) % 8
+  let padded_len = total + pad
+  let out = Buffer(capacity=padded_len / 8)
+  let mut i = 0
+  while i < padded_len {
+    let mut b = 0
+    for j in 0..<8 {
+      let bit = if i + j < total { self.bits[i + j] } else { 0 }
+      b = (b << 1) | bit
+    }
+    out.write_byte(b.to_byte())
+    i += 8
+  }
+  out.to_bytes()
+}
+
+///|
+fn put_run(t : Tables, bits : Bits, run_in : Int32, white : Bool) -> Unit {
+  let term = if white { t.white_term } else { t.black_term }
+  let makeup = if white { t.white_makeup } else { t.black_makeup }
+  let mut run = run_in
+  while run >= 64 {
+    let raw = run - run % 64
+    let m = if raw < 2560 { raw } else { 2560 }
+    let (l, c) = makeup.get(m).unwrap()
+    bits.put(l, c)
+    run -= m
+  }
+  let (l, c) = term.get(run).unwrap()
+  bits.put(l, c)
+}
+
+///|
+fn changes(line : Array[Int32]) -> Array[Int32] {
+  let mut prev = 0
+  let out : Array[Int32] = []
+  for i, p in line {
+    if p != prev {
+      out.push(i)
+    }
+    prev = p
+  }
+  out
+}
+
+///|
+fn encode_1d(t : Tables, bits : Bits, line : Array[Int32]) -> Unit {
+  let w = line.length()
+  let mut pos = 0
+  let mut white = true
+  while pos < w {
+    let mut end = pos
+    let color = if white { 0 } else { 1 }
+    while end < w && line[end] == color {
+      end += 1
+    }
+    put_run(t, bits, end - pos, white)
+    pos = end
+    white = !white
+  }
+}
+
+///|
+fn next_change(chs : Array[Int32], after : Int32, w : Int32) -> Int32 {
+  for c in chs {
+    if c > after {
+      return c
+    }
+  }
+  w
+}
+
+///|
+fn iabs(x : Int32) -> Int32 {
+  if x < 0 {
+    -x
+  } else {
+    x
+  }
+}
+
+///|
+fn encode_2d(
+  t : Tables,
+  bits : Bits,
+  line : Array[Int32],
+  ref_line : Array[Int32],
+) -> Unit {
+  let w = line.length()
+  let cl = changes(line)
+  let rl = changes(ref_line)
+  let mut a0 = -1
+  let mut color = 0
+  while true {
+    let a1 = next_change(cl, a0, w)
+    let mut b1 = w
+    for c in rl {
+      let rc = if c >= 0 && c < w { ref_line[c] } else { 0 }
+      if c > a0 && rc != color {
+        b1 = c
+        break
+      }
+    }
+    let b2 = next_change(rl, b1, w)
+    if b2 < a1 {
+      bits.put_str("0001")
+      a0 = b2
+    } else if iabs(a1 - b1) <= 3 {
+      let code = match a1 - b1 {
+        0 => "1"
+        1 => "011"
+        2 => "000011"
+        3 => "0000011"
+        -1 => "010"
+        -2 => "000010"
+        _ => "0000010"
+      }
+      bits.put_str(code)
+      a0 = a1
+      color = 1 - color
+    } else {
+      let a2 = next_change(cl, a1, w)
+      bits.put_str("001")
+      let a0_pos = if a0 > 0 { a0 } else { 0 }
+      put_run(t, bits, a1 - a0_pos, color == 0)
+      put_run(t, bits, a2 - a1, color != 0)
+      a0 = a2
+    }
+    if a0 >= w {
+      break
+    }
+  }
+}
+
+///|
+fn encode_image(
+  t : Tables,
+  img : Array[Array[Int32]],
+  k : Int32,
+  eol : Bool,
+  byte_align : Bool,
+  eob : Bool,
+) -> Bytes {
+  let bits = Bits::new()
+  let mut ref_line = Array::make(img[0].length(), 0)
+  for y, line in img {
+    if k < 0 {
+      encode_2d(t, bits, line, ref_line)
+    } else {
+      if eol {
+        bits.put_str(EOL)
+      }
+      if k > 0 {
+        let one_d = y % k == 0
+        bits.put(1, if one_d { 1 } else { 0 })
+        if one_d {
+          encode_1d(t, bits, line)
+        } else {
+          encode_2d(t, bits, line, ref_line)
+        }
+      } else {
+        encode_1d(t, bits, line)
+      }
+    }
+    if byte_align {
+      bits.align()
+    }
+    ref_line = line
+  }
+  if eob {
+    if k < 0 {
+      bits.put_str(EOL + EOL)
+    } else {
+      for _ in 0..<6 {
+        bits.put_str(EOL)
+        if k > 0 {
+          bits.put(1, 1)
+        }
+      }
+    }
+  }
+  bits.to_bytes()
+}
+
+///|
+fn gen_bilevel(
+  rng : Rng,
+  w : Int32,
+  h : Int32,
+  kind : String,
+) -> Array[Array[Int32]] {
+  let img : Array[Array[Int32]] = []
+  for y in 0..<h {
+    let line = Array::make(w, 0)
+    if kind == "noise" {
+      for x in 0..<w {
+        line[x] = if rng.random() < 0.3 { 1 } else { 0 }
+      }
+    } else if kind == "text" {
+      if y % 12 < 9 {
+        let mut x = rng.randrange(0, 8)
+        while x < w {
+          let gw = rng.randrange(2, 9)
+          let stop = if x + gw < w { x + gw } else { w }
+          for i in x..<stop {
+            line[i] = if (i * 7 + y * 3) % 11 < 6 { 1 } else { 0 }
+          }
+          x += gw + rng.randrange(1, 6)
+        }
+      }
+    } else if kind == "stripes" {
+      for x in 0..<w {
+        line[x] = if (x + y / 3) / 5 % 2 != 0 { 1 } else { 0 }
+      }
+    } else if kind == "long" {
+      let split = y * 997 % w
+      for x in split..<w {
+        line[x] = 1
+      }
+    } else if kind == "white" {
+      ()
+    } else {
+      for x in 0..<w {
+        line[x] = 1
+      }
+    }
+    img.push(line)
+  }
+  if kind == "text" {
+    for y in 1..<h {
+      if rng.random() < 0.5 {
+        let s = rng.randrange(-2, 3)
+        let prev = img[y - 1]
+        let cur = Array::make(w, 0)
+        for x in 0..<w {
+          let src_x = if x - s < 0 {
+            0
+          } else if x - s >= w {
+            w - 1
+          } else {
+            x - s
+          }
+          cur[x] = prev[src_x]
+        }
+        img[y] = cur
+      }
+    }
+  }
+  img
+}
+
+///|
+fn pad3(n : Int32) -> String {
+  if n < 10 {
+    "00\{n}"
+  } else if n < 100 {
+    "0\{n}"
+  } else {
+    n.to_string()
+  }
+}
+
+///|
+fn b2i(b : Bool) -> Int32 {
+  if b {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let t = load_tables(root)
+  let out_dir = join_path(root, "hayro/ccitt/testdata")
+  let files_dir = join_path(out_dir, "files")
+  @fs.mkdir(files_dir, recursive=true, allow_exist=true)
+  for f in @fs.readdir(files_dir, include_hidden=true, sort=false) {
+    @fs.remove(join_path(files_dir, f), allow_missing=true)
+  }
+
+  let rng = Rng::new(1234)
+  let cases : Array[(String, Int32, Int32, Int32, Bool, Bool, Bool, Bool)] = []
+  let sizes : Array[(Int32, Int32)] = [
+    (1, 1),
+    (7, 3),
+    (8, 4),
+    (9, 5),
+    (31, 17),
+    (64, 8),
+    (100, 30),
+    (1728, 6),
+    (3000, 4),
+  ]
+  let kinds = ["text", "noise", "stripes", "long", "white", "black"]
+  let modes : Array[(Int32, Bool, Bool, Bool)] = [
+    (-1, false, false, true),
+    (-1, false, false, false),
+    (-1, false, true, false),
+    (0, false, false, false),
+    (0, true, false, true),
+    (0, true, true, true),
+    (0, false, true, false),
+    (2, true, false, true),
+    (4, true, false, false),
+    (2, false, false, false),
+    (3, true, true, true),
+  ]
+  let mut n = 0
+  for sz in sizes {
+    let (w, h) = sz
+    for kind in kinds {
+      if kind == "long" && w < 100 {
+        continue
+      }
+      let img = gen_bilevel(rng, w, h, kind)
+      for mode in modes {
+        let (k, eol, align, eob) = mode
+        if rng.random() < 0.45 && !(kind == "text" && w == 100) {
+          continue
+        }
+        let data = encode_image(t, img, k, eol, align, eob)
+        let black1 = rng.random() < 0.2
+        let name = "c\{pad3(n)}_\{kind}_\{w}x\{h}_k\{k}.bin"
+        n += 1
+        @fs.write_file(
+          join_path(files_dir, name),
+          data,
+          create_mode=@fs.CreateMode::CreateOrTruncate,
+        )
+        let rows = if rng.random() < 0.8 { h } else { 0 }
+        cases.push((name, w, rows, k, eol, align, eob, black1))
+        if rng.random() < 0.3 {
+          cases.push((name, w, h + 3, k, !eol, align, !eob, black1))
+        }
+        if rng.random() < 0.3 && data.length() > 4 {
+          let tname = name.replace_all(old=".bin", new="_trunc.bin")
+          @fs.write_file(
+            join_path(files_dir, tname),
+            data[:data.length() * 2 / 3].to_owned(),
+            create_mode=@fs.CreateMode::CreateOrTruncate,
+          )
+          cases.push((tname, w, h, k, eol, align, eob, black1))
+        }
+        if rng.random() < 0.3 && data.length() > 4 {
+          let cname = name.replace_all(old=".bin", new="_corrupt.bin")
+          let d = FixedArray::makei(data.length(), fn(i) { data[i] })
+          for _ in 0..<3 {
+            let i = rng.randrange(0, d.length())
+            let bit = 1 << rng.randrange(0, 8)
+            d[i] = (d[i].to_int() ^ bit).to_byte()
+          }
+          @fs.write_file(
+            join_path(files_dir, cname),
+            Bytes::from_array(d[:]),
+            create_mode=@fs.CreateMode::CreateOrTruncate,
+          )
+          cases.push((cname, w, h, k, eol, align, eob, black1))
+        }
+        if rng.random() < 0.15 {
+          cases.push((name, w + 1, h, k, eol, align, eob, black1))
+        }
+      }
+    }
+  }
+  let buf = StringBuilder()
+  buf.write_string(
+    "# file\tcolumns\trows\tk\tend_of_line\tbyte_align\tend_of_block\tblack_is_1 (scripts/gen_ccitt_test_files.mbtx)\n",
+  )
+  for c in cases {
+    buf.write_string(
+      "\{c.0}\t\{c.1}\t\{c.2}\t\{c.3}\t\{b2i(c.4)}\t\{b2i(c.5)}\t\{b2i(c.6)}\t\{b2i(c.7)}\n",
+    )
+  }
+  @fs.write_file(
+    join_path(out_dir, "cases.tsv"),
+    buf.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  println("\{cases.length()} cases, \{n} files")
+}

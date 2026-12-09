@@ -1,5 +1,5 @@
 // Differential test against the real hayro-ccitt: decodes the streams of
-// `testdata/files` (written by `scripts/gen_ccitt_test_files.py`) with the
+// `testdata/files` (written by `scripts/gen_ccitt_test_files.mbtx`) with the
 // settings of `testdata/cases.tsv` and compares the result and the pushed
 // pixels with `testdata/oracle.tsv` (`gen_hayro_codec_tests ccitt`).
 

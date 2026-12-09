@@ -1,0 +1,835 @@
+---
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/async@0.22.11/fs",
+  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/async@0.22.11/process",
+}
+---
+
+///|
+const HDR : Bytes = b"\x00asm\x01\x00\x00\x00"
+
+///|
+const I32 : Byte = b'\x7f'
+
+///|
+fn join_path(a : String, b : String) -> String {
+  if a.is_empty() || a == "." {
+    b
+  } else if b.is_empty() {
+    a
+  } else if a.has_suffix("/") {
+    a + b
+  } else {
+    a + "/" + b
+  }
+}
+
+///|
+fn dirname(path : String) -> String {
+  match path.rev_find("/") {
+    Some(idx) => if idx == 0 { "/" } else { path[:idx].to_owned() }
+    None => ""
+  }
+}
+
+///|
+async fn find_root() -> String {
+  let mut cur = match @env.current_dir() {
+    Some(d) => d
+    None => "."
+  }
+  for _ in 0..<20 {
+    if @fs.exists(join_path(cur, "moon.mod")) {
+      return cur
+    }
+    let parent = dirname(cur)
+    if parent.is_empty() || parent == cur {
+      break
+    }
+    cur = parent
+  }
+  @stdio.stderr.write(
+    "gen_validator_test: could not locate repository root (moon.mod)\n",
+  )
+  @env.exit(1)
+  "."
+}
+
+///|
+fn cat(parts : Array[Bytes]) -> Bytes {
+  let buf = Buffer()
+  for p in parts {
+    buf.write_bytesview(p)
+  }
+  buf.to_bytes()
+}
+
+///|
+fn leb(n_in : UInt64) -> Bytes {
+  let buf = Buffer()
+  let mut n = n_in
+  while true {
+    let b = (n & 0x7FUL).to_int()
+    n = n >> 7
+    if n != 0UL {
+      buf.write_byte((b | 0x80).to_byte())
+    } else {
+      buf.write_byte(b.to_byte())
+      break
+    }
+  }
+  buf.to_bytes()
+}
+
+///|
+fn leb_i(n : Int32) -> Bytes {
+  leb(n.to_int64().reinterpret_as_uint64())
+}
+
+///|
+fn sec(id : Int32, body : Bytes) -> Bytes {
+  let buf = Buffer(capacity=body.length() + 8)
+  buf.write_byte(id.to_byte())
+  buf.write_bytesview(leb_i(body.length()))
+  buf.write_bytesview(body)
+  buf.to_bytes()
+}
+
+///|
+fn vec(items : Array[Bytes]) -> Bytes {
+  let buf = Buffer()
+  buf.write_bytesview(leb_i(items.length()))
+  for item in items {
+    buf.write_bytesview(item)
+  }
+  buf.to_bytes()
+}
+
+///|
+fn byte1(b : Byte) -> Bytes {
+  Bytes::make(1, b)
+}
+
+///|
+fn func_type(params : Array[Byte], results : Array[Byte]) -> Bytes {
+  let ps : Array[Bytes] = []
+  for p in params {
+    ps.push(byte1(p))
+  }
+  let rs : Array[Bytes] = []
+  for r in results {
+    rs.push(byte1(r))
+  }
+  cat([b"\x60", vec(ps), vec(rs)])
+}
+
+///|
+fn code_entry(locals : Array[Bytes], body : Bytes) -> Bytes {
+  let f = cat([vec(locals), body])
+  cat([leb_i(f.length()), f])
+}
+
+///|
+fn zeros(n : Int32) -> Bytes {
+  Bytes::make(n, b'\x00')
+}
+
+///|
+fn hex2(b : Byte) -> String {
+  let digits = "0123456789abcdef"
+  let v = b.to_int()
+  let hi = digits.code_unit_at((v >> 4) & 0xF).to_int().unsafe_to_char()
+  let lo = digits.code_unit_at(v & 0xF).to_int().unsafe_to_char()
+  let buf = StringBuilder()
+  buf.write_char(hi)
+  buf.write_char(lo)
+  buf.to_string()
+}
+
+///|
+fn mbt_bytes(b : Bytes) -> String {
+  let buf = StringBuilder()
+  buf.write_string("b\"")
+  for x in b {
+    buf.write_string("\\x" + hex2(x))
+  }
+  buf.write_char('"')
+  buf.to_string()
+}
+
+///|
+fn mbt_str(s : String) -> String {
+  "\"" +
+  s
+  .replace_all(old="\\", new="\\\\")
+  .replace_all(old="\"", new="\\\"")
+  .replace_all(old="\n", new="\\n") +
+  "\""
+}
+
+///|
+async fn main {
+  let root = find_root()
+  let tmp = @fs.tmpdir(prefix="wasmparser-val-")
+  let d = join_path(tmp, "unit")
+  @fs.mkdir(d, recursive=true, allow_exist=true)
+
+  let t1 = sec(1, vec([func_type([I32], [I32])]))
+  let f1 = sec(3, vec([leb_i(0)]))
+  let mem = sec(5, vec([b"\x00\x01"]))
+  let t0 = sec(1, vec([func_type([], [])]))
+  let f0 = sec(3, vec([leb_i(0)]))
+  let t_i32 = sec(
+    1,
+    vec([func_type([], []), func_type([], [I32]), func_type([I32], [])]),
+  )
+
+  let shuffle_bad_lanes = {
+    let b = Buffer(capacity=16)
+    b.write_byte(b'\x20')
+    for _ in 0..<15 {
+      b.write_byte(b'\x00')
+    }
+    b.to_bytes()
+  }
+  let shuffle_ok_lanes = {
+    let b = Buffer(capacity=16)
+    for i in 0..<16 {
+      b.write_byte(i.to_byte())
+    }
+    b.to_bytes()
+  }
+
+  let cases : Array[(String, Bytes)] = [
+    ("empty", HDR),
+    ("bad_magic", b"\x00asn\x01\x00\x00\x00"),
+    ("version2", b"\x00asm\x02\x00\x00\x00"),
+    ("component", b"\x00asm\x0d\x00\x01\x00"),
+    ("truncated_header", b"\x00asm\x01\x00"),
+    (
+      "add",
+      cat([
+        HDR,
+        t1,
+        f1,
+        sec(10, vec([code_entry([], b"\x20\x00\x41\x01\x6a\x0b")])),
+      ]),
+    ),
+    (
+      "type_mismatch",
+      cat([
+        HDR,
+        t1,
+        f1,
+        sec(10, vec([code_entry([], b"\x20\x00\x43\x00\x00\x80\x3f\x6a\x0b")])),
+      ]),
+    ),
+    ("no_end", cat([HDR, t1, f1, sec(10, vec([code_entry([], b"\x20\x00")]))])),
+    (
+      "align",
+      cat([
+        HDR,
+        t0,
+        f0,
+        mem,
+        sec(10, vec([code_entry([], b"\x41\x00\x28\x03\x00\x1a\x0b")])),
+      ]),
+    ),
+    ("order", cat([HDR, f0, t0])),
+    (
+      "leb_long",
+      cat([HDR, t0, sec(3, cat([b"\x81\x80\x80\x80\x80\x00", leb_i(0)]))]),
+    ),
+    (
+      "leb_large",
+      cat([HDR, t0, sec(3, cat([b"\xff\xff\xff\xff\x1f", leb_i(0)]))]),
+    ),
+    (
+      "shuffle_lane",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([
+            code_entry(
+              [],
+              cat([
+                b"\xfd\x0c",
+                zeros(16),
+                b"\xfd\x0c",
+                zeros(16),
+                b"\xfd\x0d",
+                shuffle_bad_lanes,
+                b"\x1a\x0b",
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    (
+      "shuffle_ok",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([
+            code_entry(
+              [],
+              cat([
+                b"\xfd\x0c",
+                zeros(16),
+                b"\xfd\x0c",
+                zeros(16),
+                b"\xfd\x0d",
+                shuffle_ok_lanes,
+                b"\x1a\x0b",
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    (
+      "threads",
+      cat([
+        HDR,
+        t0,
+        f0,
+        mem,
+        sec(
+          10,
+          vec([code_entry([], b"\x41\x00\x41\x00\xfe\x00\x02\x00\x1a\x0b")]),
+        ),
+      ]),
+    ),
+    (
+      "relaxed",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([
+            code_entry(
+              [],
+              cat([
+                b"\xfd\x0c",
+                zeros(16),
+                b"\xfd\x0c",
+                zeros(16),
+                b"\xfd\x80\x02\x1a\x0b",
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    ("unknown_section", cat([HDR, sec(14, b"")])),
+    (
+      "bad_utf8",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(7, vec([cat([leb_i(2), b"\xc3\x28\x00\x00"])])),
+        sec(10, vec([code_entry([], b"\x0b")])),
+      ]),
+    ),
+    (
+      "dup_export",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          7,
+          vec([cat([leb_i(1), b"a\x00\x00"]), cat([leb_i(1), b"a\x00\x00"])]),
+        ),
+        sec(10, vec([code_entry([], b"\x0b")])),
+      ]),
+    ),
+    (
+      "br_table",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([code_entry([], b"\x02\x40\x41\x00\x0e\x02\x00\x00\x00\x0b\x0b")]),
+        ),
+      ]),
+    ),
+    (
+      "global_const",
+      cat([HDR, sec(6, vec([b"\x7f\x01\x41\x00\x0b", b"\x7f\x00\x23\x00\x0b"]))]),
+    ),
+    ("custom", cat([HDR, sec(0, cat([leb_i(4), b"name\x00\x01\x02"]))])),
+    (
+      "data_count",
+      cat([
+        HDR,
+        mem,
+        sec(12, leb_i(2)),
+        sec(11, vec([cat([b"\x00\x41\x00\x0b", leb_i(1), b"x"])])),
+      ]),
+    ),
+    (
+      "locals",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(10, vec([code_entry([cat([leb_i(50001), byte1(I32)])], b"\x0b")])),
+      ]),
+    ),
+    (
+      "select_arity",
+      cat([HDR, t0, f0, sec(10, vec([code_entry([], b"\x1c\x02\x7f\x7f\x0b")]))]),
+    ),
+    (
+      "code_trailing",
+      cat([HDR, t0, f0, sec(10, cat([vec([code_entry([], b"\x0b")]), b"\x00"]))]),
+    ),
+    (
+      "body_size",
+      cat([HDR, t0, f0, b"\x0a", leb_i(4), leb_i(1), leb_i(10), b"\x00\x0b"]),
+    ),
+    (
+      "start_extra",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(8, cat([leb_i(0), b"\x00"])),
+        sec(10, vec([code_entry([], b"\x0b")])),
+      ]),
+    ),
+    ("empty_code", cat([HDR, sec(10, vec([]))])),
+    ("code_no_func", cat([HDR, t0, sec(10, vec([code_entry([], b"\x0b")]))])),
+    (
+      "elems",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(4, vec([b"\x70\x00\x01"])),
+        sec(
+          9,
+          vec([
+            cat([b"\x05\x70", vec([b"\xd2\x00\x0b", b"\xd0\x70\x0b"])]),
+            cat([b"\x03\x00", vec([leb_i(0)])]),
+            cat([b"\x00\x41\x00\x0b", vec([leb_i(0)])]),
+          ]),
+        ),
+        sec(10, vec([code_entry([], b"\xd2\x00\x1a\x0b")])),
+      ]),
+    ),
+    (
+      "ref_func_undeclared",
+      cat([HDR, t0, f0, sec(10, vec([code_entry([], b"\xd2\x00\x1a\x0b")]))]),
+    ),
+    (
+      "table_init_expr",
+      cat([HDR, sec(4, vec([b"\x40\x00\x70\x00\x01\xd0\x70\x0b"]))]),
+    ),
+    (
+      "data_mem_index",
+      cat([HDR, mem, sec(11, vec([cat([b"\x02\x01\x41\x00\x0b", leb_i(0)])]))]),
+    ),
+    ("mem64_large", cat([HDR, sec(5, vec([cat([b"\x04", leb(1UL << 49)])]))])),
+    ("tag_section", cat([HDR, t0, sec(13, vec([b"\x00\x00"]))])),
+    (
+      "tag_import",
+      cat([
+        HDR,
+        t0,
+        sec(2, vec([cat([leb_i(1), b"m", leb_i(1), b"n\x04\x00\x00"])])),
+      ]),
+    ),
+    (
+      "global_mut",
+      cat([
+        HDR,
+        sec(2, vec([cat([leb_i(1), b"m", leb_i(1), b"g\x03\x7f\x01"])])),
+        sec(7, vec([cat([leb_i(1), b"g\x03\x00"])])),
+      ]),
+    ),
+    (
+      "call_indirect_extern",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(4, vec([b"\x6f\x00\x01"])),
+        sec(10, vec([code_entry([], b"\x41\x00\x11\x00\x00\x0b")])),
+      ]),
+    ),
+    (
+      "return_call_mismatch",
+      cat([
+        HDR,
+        t_i32,
+        sec(3, vec([leb_i(1), leb_i(0)])),
+        sec(
+          10,
+          vec([code_entry([], b"\x12\x01\x0b"), code_entry([], b"\x41\x00\x0b")]),
+        ),
+      ]),
+    ),
+    (
+      "memory_init_no_count",
+      cat([
+        HDR,
+        t0,
+        f0,
+        mem,
+        sec(
+          10,
+          vec([code_entry([], b"\x41\x00\x41\x00\x41\x00\xfc\x08\x00\x00\x0b")]),
+        ),
+        sec(11, vec([cat([b"\x01", leb_i(0)])])),
+      ]),
+    ),
+    (
+      "select_ref",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(10, vec([code_entry([], b"\xd0\x6f\xd0\x6f\x41\x00\x1b\x1a\x0b")])),
+      ]),
+    ),
+    (
+      "typed_select_v128",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([
+            code_entry(
+              [],
+              cat([
+                b"\xfd\x0c",
+                zeros(16),
+                b"\xfd\x0c",
+                zeros(16),
+                b"\x41\x00\x1c\x01\x7b\x1a\x0b",
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    (
+      "br_table_arity",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([
+            code_entry(
+              [],
+              b"\x02\x7f\x02\x40\x41\x00\x0e\x01\x00\x01\x0b\x41\x00\x0b\x1a\x0b",
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    (
+      "wide",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([
+            code_entry(
+              [],
+              b"\x42\x00\x42\x00\x42\x00\x42\x00\xfc\x13\x1a\x1a\x0b",
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    (
+      "try_table",
+      cat([HDR, t0, f0, sec(10, vec([code_entry([], b"\x1f\x40\x00\x0b\x0b")]))]),
+    ),
+    (
+      "gc_op",
+      cat([HDR, t0, f0, sec(10, vec([code_entry([], b"\xfb\x1c\x1a\x0b")]))]),
+    ),
+    (
+      "fc_unknown",
+      cat([HDR, t0, f0, sec(10, vec([code_entry([], b"\xfc\x20\x0b")]))]),
+    ),
+    (
+      "locals_overflow",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(
+          10,
+          vec([code_entry([b"\xff\xff\xff\xff\x0f\x7f", b"\x02\x7f"], b"\x0b")]),
+        ),
+      ]),
+    ),
+    (
+      "data_after_code_err",
+      cat([
+        HDR,
+        t0,
+        f0,
+        mem,
+        sec(10, vec([code_entry([], b"\x0b")])),
+        sec(11, vec([cat([b"\x00\x42\x00\x0b", leb_i(0)])])),
+      ]),
+    ),
+    (
+      "data_no_code_err",
+      cat([HDR, mem, sec(11, vec([cat([b"\x00\x42\x00\x0b", leb_i(0)])]))]),
+    ),
+    (
+      "custom_after_data",
+      cat([
+        HDR,
+        mem,
+        sec(11, vec([cat([b"\x00\x41\x00\x0b", leb_i(0)])])),
+        sec(0, cat([leb_i(1), b"x"])),
+      ]),
+    ),
+    (
+      "type_after_code",
+      cat([HDR, t0, f0, sec(10, vec([code_entry([], b"\x0b")])), t0]),
+    ),
+    (
+      "block_params",
+      cat([
+        HDR,
+        sec(1, vec([func_type([], []), func_type([I32], [I32])])),
+        f0,
+        sec(10, vec([code_entry([], b"\x41\x00\x02\x01\x0b\x1a\x0b")])),
+      ]),
+    ),
+    (
+      "mem64_load",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(5, vec([b"\x04\x01", b"\x00\x01"])),
+        sec(10, vec([code_entry([], b"\x42\x00\x28\x42\x01\x00\x1a\x0b")])),
+      ]),
+    ),
+    (
+      "extended_const",
+      cat([
+        HDR,
+        sec(2, vec([cat([leb_i(1), b"m", leb_i(1), b"g\x03\x7f\x00"])])),
+        sec(6, vec([b"\x7f\x00\x23\x00\x41\x01\x6a\x0b"])),
+      ]),
+    ),
+    (
+      "fence",
+      cat([HDR, t0, f0, sec(10, vec([code_entry([], b"\xfe\x03\x01\x0b")]))]),
+    ),
+    (
+      "cast_flags",
+      cat([
+        HDR,
+        t0,
+        f0,
+        sec(10, vec([code_entry([], b"\xfb\x18\x04\x00\x70\x70\x0b")])),
+      ]),
+    ),
+  ]
+
+  for item in cases {
+    let (k, v) = item
+    @fs.write_file(
+      join_path(d, "\{k}.wasm"),
+      v,
+      create_mode=@fs.CreateMode::CreateOrTruncate,
+    )
+  }
+  let no_plugins = join_path(tmp, "no_plugins")
+  @fs.mkdir(no_plugins, recursive=true, allow_exist=true)
+  let (code, stdout_data, stderr_data) = @process.collect_output(
+    join_path(root, "oracle/target/release/gen_wasmparser_tests"),
+    [d, no_plugins],
+  )
+  if code != 0 {
+    println(
+      "gen_validator_test: oracle exited with \{code}: \{@utf8.decode_lossy(stderr_data.binary())}",
+    )
+    @fs.rmdir(tmp, recursive=true, allow_missing=true)
+    @env.exit(1)
+  }
+  let out_text = @utf8.decode_lossy(stdout_data.binary())
+  let lines : Array[String] = []
+  for raw in out_text.split("\n") {
+    let l = raw.to_owned()
+    if !l.is_empty() && l.find("@") is None {
+      lines.push(l)
+    }
+  }
+
+  let res = StringBuilder()
+  res.write_string(
+    (
+      #|// Validation of hand-written modules. The expected outcomes are those of
+      #|// wasmparser 0.228.0 driven like wasmi 1.0.9 loads a module
+      #|// (`oracle/src/bin/gen_wasmparser_tests.rs`); generated by
+      #|// `wasmparser/testdata/gen_validator_test.mbtx`. `wasmi_outcome` is the same
+      #|// driver as the runner's `wasm-validate` stage.
+      #|
+      #|///|
+      #|fn wasmi_test_features() -> @wasmparser.WasmFeatures {
+      #|  @wasmparser.WasmFeatures::empty()
+      #|  .set(@wasmparser.MUTABLE_GLOBAL, true)
+      #|  .set(@wasmparser.MULTI_VALUE, true)
+      #|  .set(@wasmparser.MULTI_MEMORY, true)
+      #|  .set(@wasmparser.SATURATING_FLOAT_TO_INT, true)
+      #|  .set(@wasmparser.SIGN_EXTENSION, true)
+      #|  .set(@wasmparser.BULK_MEMORY, true)
+      #|  .set(@wasmparser.REFERENCE_TYPES, true)
+      #|  .set(@wasmparser.GC_TYPES, true)
+      #|  .set(@wasmparser.TAIL_CALL, true)
+      #|  .set(@wasmparser.EXTENDED_CONST, true)
+      #|  .set(@wasmparser.FLOATS, true)
+      #|  .set(@wasmparser.MEMORY64, true)
+      #|  .set(@wasmparser.SIMD, true)
+      #|}
+      #|
+      #|///|
+      #|/// wasmi's `ModuleParser::parse_buffered`: note that it re-parses the
+      #|/// payload which ends a phase (a data section or the end in the header
+      #|/// phase, anything but a code entry in the code phase) without consuming
+      #|/// it, which shifts the offsets of everything after it.
+      #|fn wasmi_run(bytes : Bytes) -> Unit raise @wasmparser.BinaryReaderError {
+      #|  let features = wasmi_test_features()
+      #|  let parser = @wasmparser.Parser::new(0)
+      #|  parser.set_features(features)
+      #|  let v = @wasmparser.Validator::new_with_features(features)
+      #|  let mut buffer = bytes[:]
+      #|  fn next(
+      #|    buffer : BytesView,
+      #|  ) -> (Int, @wasmparser.Payload) raise @wasmparser.BinaryReaderError {
+      #|    match parser.parse(buffer, true) {
+      #|      Parsed(consumed~, payload~) => (consumed, payload)
+      #|      NeedMoreData(_) => abort("unreachable")
+      #|    }
+      #|  }
+      #|  while true {
+      #|    let (consumed, payload) = next(buffer)
+      #|    match payload {
+      #|      CodeSectionStart(count~, range~, ..) => {
+      #|        v.code_section_start(count, range)
+      #|        buffer = buffer[consumed:]
+      #|        break
+      #|      }
+      #|      DataSection(_) | End(_) => break
+      #|      CustomSection(_) => ()
+      #|      payload => v.payload(payload) |> ignore
+      #|    }
+      #|    buffer = buffer[consumed:]
+      #|  }
+      #|  while true {
+      #|    let (consumed, payload) = next(buffer)
+      #|    guard payload is CodeSectionEntry(body) else { break }
+      #|    buffer = buffer[consumed:]
+      #|    let func = v.code_section_entry(body)
+      #|    let validator = func.into_validator(
+      #|      @wasmparser.FuncValidatorAllocations::default(),
+      #|    )
+      #|    let body = @wasmparser.FunctionBody::new(
+      #|      @wasmparser.BinaryReader::new_features(
+      #|        body.as_bytes(),
+      #|        body.get_binary_reader().original_position(),
+      #|        features,
+      #|      ),
+      #|    )
+      #|    let locals = body.get_locals_reader()
+      #|    for _ in 0U..<locals.get_count() {
+      #|      let offset = locals.original_position()
+      #|      let (amount, ty) = locals.read()
+      #|      validator.define_locals(offset, amount, ty)
+      #|    }
+      #|    let reader = body.get_operators_reader()
+      #|    while !reader.eof() {
+      #|      let pos = reader.original_position()
+      #|      validator.op(pos, reader.read())
+      #|    }
+      #|    reader.ensure_end()
+      #|    validator.finish(reader.original_position())
+      #|  }
+      #|  while true {
+      #|    let (consumed, payload) = next(buffer)
+      #|    match payload {
+      #|      End(offset) => {
+      #|        v.end(offset) |> ignore
+      #|        break
+      #|      }
+      #|      CustomSection(_) => ()
+      #|      payload => v.payload(payload) |> ignore
+      #|    }
+      #|    buffer = buffer[consumed:]
+      #|  }
+      #|}
+      #|
+      #|///|
+      #|fn wasmi_outcome(bytes : Bytes) -> String {
+      #|  try wasmi_run(bytes) catch {
+      #|    e => e.to_string()
+      #|  } noraise {
+      #|    _ => "ok"
+      #|  }
+      #|}
+      #|
+    ),
+  )
+  for l in lines {
+    let parts : Array[String] = []
+    for p in l.split("\t") {
+      parts.push(p.to_owned())
+    }
+    let name = parts[0]
+    let outcome = parts[1]
+    let exp = if outcome == "ok" {
+      "ok"
+    } else {
+      parts[2]
+      .replace_all(old="\\n", new="\n")
+      .replace_all(old="\\t", new="\t")
+      .replace_all(old="\\\\", new="\\")
+    }
+    let data = @fs.read_file(join_path(d, name)).binary()
+    let stem = name[:name.length() - 5].to_owned()
+    res.write_string(
+      "\n///|\ntest \"wasmi validate \{stem}\" {\n  assert_eq(\n    wasmi_outcome(\{mbt_bytes(data)}),\n    \{mbt_str(exp)},\n  )\n}\n",
+    )
+  }
+  @fs.write_file(
+    join_path(root, "wasmparser/validator_test.mbt"),
+    res.to_string(),
+    create_mode=@fs.CreateMode::CreateOrTruncate,
+  )
+  println(lines.length())
+  @fs.rmdir(tmp, recursive=true, allow_missing=true)
+}
