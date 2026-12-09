@@ -141,8 +141,8 @@ fn zeros(n : Int32) -> Bytes {
 fn hex2(b : Byte) -> String {
   let digits = "0123456789abcdef"
   let v = b.to_int()
-  let hi = digits.code_unit_at((v >> 4) & 0xF).to_int().unsafe_to_char()
-  let lo = digits.code_unit_at(v & 0xF).to_int().unsafe_to_char()
+  let hi = digits[(v >> 4) & 0xF].to_int().unsafe_to_char()
+  let lo = digits[v & 0xF].to_int().unsafe_to_char()
   let buf = StringBuilder()
   buf.write_char(hi)
   buf.write_char(lo)
@@ -662,11 +662,7 @@ async fn main {
 
   for item in cases {
     let (k, v) = item
-    @fs.write_file(
-      join_path(d, "\{k}.wasm"),
-      v,
-      create_mode=@fs.CreateMode::CreateOrTruncate,
-    )
+    @fs.write_file(join_path(d, "\{k}.wasm"), v, create_mode=CreateOrTruncate)
   }
   let no_plugins = join_path(tmp, "no_plugins")
   @fs.mkdir(no_plugins, recursive=true, allow_exist=true)
@@ -685,7 +681,7 @@ async fn main {
   let lines : Array[String] = []
   for raw in out_text.split("\n") {
     let l = raw.to_owned()
-    if !l.is_empty() && l.find("@") is None {
+    if !l.is_empty() && !l.contains("@") {
       lines.push(l)
     }
   }
@@ -828,7 +824,7 @@ async fn main {
   @fs.write_file(
     join_path(root, "wasmparser/validator_test.mbt"),
     res.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
   println(lines.length())
   @fs.rmdir(tmp, recursive=true, allow_missing=true)

@@ -22,8 +22,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -97,7 +97,7 @@ fn to_lower_hex(v : Int32) -> String {
   let chars : Array[Char] = []
   let mut n = v
   while n > 0 {
-    chars.push(digits.code_unit_at(n & 0xF).to_int().unsafe_to_char())
+    chars.push(digits[n & 0xF].to_int().unsafe_to_char())
     n = n >> 4
   }
   let buf = StringBuilder()
@@ -181,9 +181,9 @@ fn rust_str(lit : String) -> String raise {
   let mut i = 0
   let n = body.length()
   while i < n {
-    let cu = body.code_unit_at(i).to_int()
+    let cu = body[i].to_int()
     if cu == 92 {
-      let next = body.code_unit_at(i + 1).to_int()
+      let next = body[i + 1].to_int()
       if next == 117 {
         let j = match body[i:].find("}") {
           Some(rel) => i + rel
@@ -268,7 +268,7 @@ fn parse_f32_val(lit : String) -> String {
   } else {
     lit
   }
-  if s.find(".") is Some(_) {
+  if s.contains(".") {
     s
   } else {
     s + ".0"
@@ -279,7 +279,7 @@ fn parse_f32_val(lit : String) -> String {
 fn parse_leading_int(s : String) -> Int32 raise {
   let mut i = 0
   while i < s.length() {
-    let c = s.code_unit_at(i).to_int()
+    let c = s[i].to_int()
     if c >= 48 && c <= 57 {
       i += 1
     } else {
@@ -443,7 +443,7 @@ async fn gen_tables(root : String, hayro : String) -> Unit {
   @fs.write_file(
     join_path(root, "hayro/interpret/font_generated_gen.mbt"),
     out.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
 }
 
@@ -476,7 +476,7 @@ async fn gen_assets(root : String, hayro : String) -> Unit {
   @fs.write_file(
     join_path(root, "hayro/interpret/assets_gen.mbt"),
     out.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
 }
 
@@ -535,11 +535,7 @@ async fn gen_pdf_fonts(root : String) -> Unit {
   }
   let path = join_path(root, "typst_assets/pdf/fonts_gen.mbt")
   @fs.mkdir(dirname(path), recursive=true, allow_exist=true)
-  @fs.write_file(
-    path,
-    out.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(path, out.to_string(), create_mode=CreateOrTruncate)
 }
 
 ///|

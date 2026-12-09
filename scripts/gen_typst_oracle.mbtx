@@ -40,7 +40,7 @@ async fn find_root() -> String {
     }
     let mut slash = -1
     for i in 0..<dir.length() {
-      if dir[i].to_int() == '/'.to_int() {
+      if dir[i] == '/' {
         slash = i
       }
     }

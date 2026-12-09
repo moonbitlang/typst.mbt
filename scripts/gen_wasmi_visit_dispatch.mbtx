@@ -56,7 +56,7 @@ async fn find_root() -> String {
 fn count_char(s : String, target : Int32) -> Int32 {
   let mut n = 0
   for i in 0..<s.length() {
-    if s.code_unit_at(i).to_int() == target {
+    if s[i].to_int() == target {
       n += 1
     }
   }
@@ -230,11 +230,7 @@ async fn main {
   out.push("  }")
   out.push("}")
   out.push("")
-  @fs.write_file(
-    out_path,
-    out.join("\n"),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(out_path, out.join("\n"), create_mode=CreateOrTruncate)
   println(
     "wrote \{out_path}: \{variants.length()} operators, \{missing} unsupported",
   )

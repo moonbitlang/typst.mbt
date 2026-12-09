@@ -20,7 +20,7 @@ fn strip_trailing_cr(s : String) -> String {
 fn parse_uint_prefix(s : StringView) -> (Int32, Int32)? {
   let mut i = 0
   while i < s.length() {
-    let cu = s.code_unit_at(i).to_int()
+    let cu = s[i].to_int()
     if cu >= 48 && cu <= 57 {
       i += 1
     } else {
@@ -206,7 +206,7 @@ async fn main {
       failed_path,
       buf.to_string(),
       append=true,
-      create_mode=@fs.CreateMode::OpenOrCreate,
+      create_mode=OpenOrCreate,
     )
   }
   println(new_nums.length())

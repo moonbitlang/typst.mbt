@@ -13,22 +13,22 @@ async fn map_type(f : String) -> String {
   if f == "Number" {
     return "Number"
   }
-  if f.find("SmallVec") is Some(_) {
+  if f.contains("SmallVec") {
     return "Array[Number]"
   }
-  if f.find("Name") is Some(_) {
+  if f.contains("Name") {
     return "Name"
   }
-  if f.find("Array") is Some(_) {
+  if f.contains("Array") {
     return "PdfArray"
   }
-  if f.find("Stream") is Some(_) {
+  if f.contains("Stream") {
     return "Stream"
   }
-  if f.find("String") is Some(_) {
+  if f.contains("String") {
     return "PdfString"
   }
-  if f.find("Object") is Some(_) {
+  if f.contains("Object") {
     return "Object"
   }
   @stdio.stderr.write("gen_hayro_ops: unknown type \{f}\n")

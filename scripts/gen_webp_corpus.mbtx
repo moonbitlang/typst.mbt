@@ -266,11 +266,7 @@ async fn write_png(
   out.write_bytesview(png_chunk(b"IHDR", ihdr.to_bytes()))
   out.write_bytesview(png_chunk(b"IDAT", @zlib.compress(raw.to_bytes()[:])))
   out.write_bytesview(png_chunk(b"IEND", b""))
-  @fs.write_file(
-    path,
-    out.to_bytes(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(path, out.to_bytes(), create_mode=CreateOrTruncate)
 }
 
 ///|
@@ -530,11 +526,7 @@ async fn write_gif(
     out.write_byte(b'\x00')
   }
   out.write_byte(b'\x3b')
-  @fs.write_file(
-    path,
-    out.to_bytes(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(path, out.to_bytes(), create_mode=CreateOrTruncate)
 }
 
 ///|
@@ -696,7 +688,7 @@ async fn main {
     @fs.write_file(
       dst,
       data[:data.length() * 2 / 3].to_owned(),
-      create_mode=@fs.CreateMode::CreateOrTruncate,
+      create_mode=CreateOrTruncate,
     )
     cases.push((spec.0, dst))
   }
@@ -712,7 +704,7 @@ async fn main {
   @fs.write_file(
     corrupt_dst,
     Bytes::from_array(corrupt_arr[:]),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
   cases.push(("corrupt-lossless", corrupt_dst))
 
@@ -729,11 +721,7 @@ async fn main {
       i = end
     }
   }
-  @fs.write_file(
-    out_path,
-    out.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(out_path, out.to_string(), create_mode=CreateOrTruncate)
   @fs.rmdir(tmp, recursive=true, allow_missing=true)
   println("\{cases.length()} cases -> \{out_path}")
 }

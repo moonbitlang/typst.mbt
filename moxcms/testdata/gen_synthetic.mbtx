@@ -42,7 +42,7 @@ fn write_u32_be(buf : Buffer, v : Int32) -> Unit {
 ///|
 fn write_ascii(buf : Buffer, s : String) -> Unit {
   for i in 0..<s.length() {
-    buf.write_byte(s.code_unit_at(i).to_int().to_byte())
+    buf.write_byte(s[i].to_int().to_byte())
   }
 }
 
@@ -538,11 +538,7 @@ async fn main {
   }
   for item in files {
     let (name, data) = item
-    @fs.write_file(
-      join_path(out_dir, name),
-      data,
-      create_mode=@fs.CreateMode::CreateOrTruncate,
-    )
+    @fs.write_file(join_path(out_dir, name), data, create_mode=CreateOrTruncate)
   }
   println("\{files.length()} profiles")
 }

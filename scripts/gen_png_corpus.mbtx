@@ -917,11 +917,7 @@ async fn main {
       i = end
     }
   }
-  @fs.write_file(
-    out_path,
-    out.to_string(),
-    create_mode=@fs.CreateMode::CreateOrTruncate,
-  )
+  @fs.write_file(out_path, out.to_string(), create_mode=CreateOrTruncate)
   println("\{cases.length()} seeds, \{total} bytes -> \{out_path}")
   for item in cases {
     println("  \{item.0}: \{item.1.length()}")

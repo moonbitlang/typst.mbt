@@ -32,8 +32,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -159,7 +159,7 @@ fn split_ws(s : String) -> Array[String] {
   let n = s.length()
   while i < n {
     while i < n {
-      let c = s.code_unit_at(i).to_int()
+      let c = s[i].to_int()
       if c == 32 || c == 9 || c == 10 || c == 13 {
         i += 1
       } else {
@@ -171,7 +171,7 @@ fn split_ws(s : String) -> Array[String] {
     }
     let start = i
     while i < n {
-      let c = s.code_unit_at(i).to_int()
+      let c = s[i].to_int()
       if c == 32 || c == 9 || c == 10 || c == 13 {
         break
       }
@@ -273,7 +273,7 @@ fn is_label_char(cu : Int32) -> Bool {
 fn parse_uint_prefix(s : StringView) -> (Int32, Int32)? {
   let mut i = 0
   while i < s.length() {
-    let cu = s.code_unit_at(i).to_int()
+    let cu = s[i].to_int()
     if cu >= 48 && cu <= 57 {
       i += 1
     } else {
@@ -289,11 +289,11 @@ fn parse_uint_prefix(s : StringView) -> (Int32, Int32)? {
 
 ///|
 fn parse_label_prefix(line : String) -> (String, StringView)? {
-  if line.is_empty() || !is_ascii_alpha(line.code_unit_at(0).to_int()) {
+  if line.is_empty() || !is_ascii_alpha(line[0].to_int()) {
     return None
   }
   let mut i = 1
-  while i < line.length() && is_label_char(line.code_unit_at(i).to_int()) {
+  while i < line.length() && is_label_char(line[i].to_int()) {
     i += 1
   }
   if i + 2 > line.length() || !line[i:].has_prefix(": ") {
@@ -413,7 +413,7 @@ async fn run_stage(
   let start = @async.now()
   let out = @process.redirect_to_file(
     log,
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
     shared=true,
   )
   let code = @process.run(
@@ -671,7 +671,7 @@ fn parse_fail_case(line : String) -> (String, String, Bool)? {
   match rest.find(" :: ") {
     Some(sep) => {
       let rel = rest[:sep].to_owned()
-      let has_space = rel.find(" ") is Some(_) || rel.find("\t") is Some(_)
+      let has_space = rel.contains(" ") || rel.contains("\t")
       if !rel.is_empty() && !has_space {
         let name = rest[sep + 4:].to_owned()
         return Some((rel, name, false))
@@ -683,7 +683,7 @@ fn parse_fail_case(line : String) -> (String, String, Bool)? {
     let after = rest[5:]
     let mut end = 0
     while end < after.length() {
-      let c = after.code_unit_at(end).to_int()
+      let c = after[end].to_int()
       if c == 32 || c == 9 || c == 10 || c == 13 {
         break
       }
@@ -767,7 +767,7 @@ async fn write_diffs(
     @fs.write_file(
       path,
       diff_lines.join("\n") + "\n",
-      create_mode=@fs.CreateMode::CreateOrTruncate,
+      create_mode=CreateOrTruncate,
     )
     written += 1
   }
@@ -1015,16 +1015,10 @@ async fn main {
   @fs.write_file(
     join_path(out_dir, "summary.md"),
     text,
-    create_mode=@fs.CreateMode::CreateOrTruncate,
+    create_mode=CreateOrTruncate,
   )
   match args.summary {
-    Some(sp) =>
-      @fs.write_file(
-        sp,
-        text,
-        append=true,
-        create_mode=@fs.CreateMode::OpenOrCreate,
-      )
+    Some(sp) => @fs.write_file(sp, text, append=true, create_mode=OpenOrCreate)
     None => ()
   }
   match key_problem {

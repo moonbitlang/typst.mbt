@@ -147,7 +147,7 @@ fn dec_parse(s : String) -> Dec raise SkipErr {
   }
   let mut dot = -1
   for i in 0..<mant.length() {
-    if mant[i].to_int() == '.'.to_int() {
+    if mant[i] == '.' {
       dot = i
       break
     }
@@ -548,7 +548,7 @@ fn tokenize(src : String) -> Array[(String, String)] raise SkipErr {
         pos += 1
       }
       if pos < n &&
-        src[pos].to_int() == '.'.to_int() &&
+        src[pos] == '.' &&
         pos + 1 < n &&
         is_digit(src[pos + 1].to_int()) {
         pos += 1
@@ -564,9 +564,7 @@ fn tokenize(src : String) -> Array[(String, String)] raise SkipErr {
       while pos < n && is_alpha(src[pos].to_int()) {
         pos += 1
       }
-      while pos + 1 < n &&
-            src[pos].to_int() == '.'.to_int() &&
-            is_alpha(src[pos + 1].to_int()) {
+      while pos + 1 < n && src[pos] == '.' && is_alpha(src[pos + 1].to_int()) {
         pos += 1
         while pos < n && is_alpha(src[pos].to_int()) {
           pos += 1
@@ -582,7 +580,7 @@ fn tokenize(src : String) -> Array[(String, String)] raise SkipErr {
     if c == '"'.to_int() {
       let start = pos
       pos += 1
-      while pos < n && src[pos].to_int() != '"'.to_int() {
+      while pos < n && src[pos] != '"' {
         pos += 1
       }
       if pos >= n {
@@ -1139,7 +1137,7 @@ async fn main {
     }
     let mut tab = -1
     for i in 0..<row.length() {
-      if row[i].to_int() == '\t'.to_int() {
+      if row[i] == '\t' {
         tab = i
         break
       }

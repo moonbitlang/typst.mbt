@@ -13,8 +13,8 @@ fn lex_compare(a : String, b : String) -> Int32 {
   let len_b = b.length()
   let min_len = if len_a < len_b { len_a } else { len_b }
   for i in 0..<min_len {
-    let ca = a.code_unit_at(i).to_int()
-    let cb = b.code_unit_at(i).to_int()
+    let ca = a[i].to_int()
+    let cb = b[i].to_int()
     if ca != cb {
       return ca - cb
     }
@@ -98,7 +98,7 @@ fn find_known_error_msg(line : String) -> String? {
     let body = line[q1 + 1:q2].to_owned()
     if body.has_prefix("unknown variable `") && body.has_suffix("`") {
       let inner = body[18:body.length() - 1]
-      if inner.find("`") is None {
+      if !inner.contains("`") {
         return Some(body)
       }
     }
@@ -107,7 +107,7 @@ fn find_known_error_msg(line : String) -> String? {
         Some(idx) if body.has_suffix("`") => {
           let ty_part = body[5:idx]
           let meth_part = body[idx + 16:body.length() - 1]
-          let mut ok = !ty_part.is_empty() && meth_part.find("`") is None
+          let mut ok = !ty_part.is_empty() && !meth_part.contains("`")
           for ch in ty_part {
             if !is_lower_or_space(ch) {
               ok = false
@@ -121,8 +121,7 @@ fn find_known_error_msg(line : String) -> String? {
         _ => ()
       }
     }
-    if body.find("not ported") is Some(_) ||
-      body.find("not yet ported") is Some(_) {
+    if body.contains("not ported") || body.contains("not yet ported") {
       return Some(body)
     }
     if body.has_prefix("cannot access fields on type ") {
@@ -180,23 +179,19 @@ fn replace_ranges_with_nn(s : String) -> String {
   let mut i = 0
   let n = s.length()
   while i < n {
-    let cu = s.code_unit_at(i).to_int()
+    let cu = s[i].to_int()
     if cu >= 48 && cu <= 57 {
       let mut j = i
-      while j < n &&
-            s.code_unit_at(j).to_int() >= 48 &&
-            s.code_unit_at(j).to_int() <= 57 {
+      while j < n && s[j].to_int() >= 48 && s[j].to_int() <= 57 {
         j += 1
       }
       if j + 2 < n &&
-        s.code_unit_at(j).to_int() == 46 &&
-        s.code_unit_at(j + 1).to_int() == 46 &&
-        s.code_unit_at(j + 2).to_int() >= 48 &&
-        s.code_unit_at(j + 2).to_int() <= 57 {
+        s[j] == '.' &&
+        s[j + 1] == '.' &&
+        s[j + 2].to_int() >= 48 &&
+        s[j + 2].to_int() <= 57 {
         let mut k = j + 2
-        while k < n &&
-              s.code_unit_at(k).to_int() >= 48 &&
-              s.code_unit_at(k).to_int() <= 57 {
+        while k < n && s[k].to_int() >= 48 && s[k].to_int() <= 57 {
           k += 1
         }
         buf.write_string("N..N")
@@ -244,11 +239,9 @@ async fn walk_files(root : String, rel : String, out : Array[String]) -> Unit {
   let dirs : Array[String] = []
   for name in entries {
     let full = join_path(dir, name)
-    let k = @fs.kind(full, follow_symlink=true) catch {
-      _ => @fs.FileKind::Unknown
-    }
+    let k = @fs.kind(full, follow_symlink=true) catch { _ => Unknown }
     match k {
-      @fs.FileKind::Directory => dirs.push(name)
+      Directory => dirs.push(name)
       _ => files.push(name)
     }
   }
