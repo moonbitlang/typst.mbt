@@ -11,6 +11,7 @@ import {
   "moonbitlang/typst/bundle",
   "moonbitlang/typst/layout",
   "moonbitlang/typst/kit",
+  "moonbitlang/typst/kit/platform",
   "moonbitlang/typst/svg",
   "moonbitlang/typst/render",
   "moonbitlang/typst/skia",
@@ -36,7 +37,7 @@ import {
   "moonbitlang/typst/bidi",
   "moonbitlang/typst/linebreak",
   "moonbitlang/typst/hypher",
-  "moonbitlang/x/fs",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/typst/wasmparser",
@@ -67,3 +68,7 @@ import {
 supported_targets = "native"
 
 pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"

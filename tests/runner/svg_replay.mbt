@@ -13,7 +13,7 @@
 
 ///|
 /// Decode a document from its `typst-frame-v1` records and export it.
-fn svg_replay_report(rel : String, tc : TestCase) -> String {
+async fn svg_replay_report(rel : String, tc : TestCase) -> String {
   let golden = paged_golden(rel).get(tc.name).unwrap_or("")
   let records = []
   for line in golden.split("\n") {
@@ -28,6 +28,7 @@ fn svg_replay_report(rel : String, tc : TestCase) -> String {
     }
     records.push(fields)
   }
+  ignore(load_image_assets())
   let decoder = FrameDecoder::new()
   for rec in records {
     if rec[0] is String("diagnostics") && rec[1] is String("err") {
@@ -49,7 +50,7 @@ fn svg_replay_report(rel : String, tc : TestCase) -> String {
 
 ///|
 /// The parsed `paged` golden of a test file, cached per file.
-fn paged_golden(rel : String) -> Map[String, String] {
+async fn paged_golden(rel : String) -> Map[String, String] {
   if paged_golden_cache.get(rel) is Some(m) {
     return m
   }
@@ -600,20 +601,20 @@ fn decode_font(rec : Array[Json]) -> @library.FontInstance raise Unsupported {
 ///|
 /// The files of `typst-dev-assets` that tests embed as images, by the
 /// SHA-256 of their data.
-fn image_assets() -> Map[String, Bytes] {
+async fn load_image_assets() -> Map[String, Bytes] {
   if image_assets_cell.val is Some(m) {
     return m
   }
   let m = Map([])
-  fn walk(dir : String, rel : String) {
-    let entries = (@fs.read_dir(dir) catch { _ => [][:] }).to_owned()
+  async fn walk(dir : String, rel : String) {
+    let entries = @fs.readdir(dir) catch { _ => [] }
     for entry in entries {
       let path = dir + "/" + entry
-      let is_dir = @fs.is_dir(path) catch { _ => false }
+      let is_dir = (@fs.kind(path) == @fs.Directory) catch { _ => false }
       if is_dir {
         walk(path, rel + "/" + entry)
       } else {
-        let data = @fs.read_file_to_bytes(path) catch { _ => continue }
+        let data = @fs.read_binary(path) catch { _ => continue }
         let sha = sha256_hex(data[:])
         m[sha] = data
         // The first file with the data wins (like the `paged` dump, which
@@ -631,6 +632,14 @@ fn image_assets() -> Map[String, Bytes] {
   }
   image_assets_cell.val = Some(m)
   m
+}
+
+///|
+fn image_assets() -> Map[String, Bytes] {
+  guard image_assets_cell.val is Some(assets) else {
+    abort("image assets have not been loaded")
+  }
+  assets
 }
 
 ///|
