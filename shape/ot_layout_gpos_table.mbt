@@ -359,9 +359,9 @@ fn pair_pos_apply(this : @otf.PairAdjustment, ctx : ApplyContext) -> Unit? {
   guard this.coverage().get(first_glyph) is Some(first_glyph_coverage_index) else {
     return None
   }
-  let iter = SkippingIterator::new(ctx, ctx.buffer.idx, false)
+  let iter = ctx.reset_iter(ctx.buffer.idx, false)
   let unsafe_to = out_cell(unsafe_cell)
-  if !iter.next(Some(unsafe_to)) {
+  if !iter.next(ctx, Some(unsafe_to)) {
     ctx.buffer.unsafe_to_concat(Some(ctx.buffer.idx), Some(unsafe_to.val))
     return None
   }
@@ -472,9 +472,9 @@ fn cursive_pos_apply(
   let this_glyph = ctx.buffer.cur(0).as_glyph()
   guard this.coverage.get(this_glyph) is Some(index_this) else { return None }
   guard this.sets.entry(index_this) is Some(entry_this) else { return None }
-  let iter = SkippingIterator::new(ctx, ctx.buffer.idx, false)
+  let iter = ctx.reset_iter(ctx.buffer.idx, false)
   let unsafe_from = out_cell(unsafe_cell)
-  if !iter.prev(Some(unsafe_from)) {
+  if !iter.prev(ctx, Some(unsafe_from)) {
     ctx.buffer.unsafe_to_concat_from_outbuffer(
       Some(unsafe_from.val),
       Some(ctx.buffer.idx + 1),
@@ -675,11 +675,11 @@ fn mark_base_pos_apply(
 
   // Now we search backwards for a non-mark glyph
   // We don't use skippy_iter.prev() to avoid O(n^2) behavior.
-  let iter = SkippingIterator::new(ctx, 0, false)
+  let iter = ctx.reset_iter(0, false)
   iter.set_lookup_props(LOOKUP_FLAG_IGNORE_MARKS.reinterpret_as_uint())
   let mut j = buffer.idx
   while j > ctx.last_base_until {
-    let mut match_ = iter.match_(buffer.info[j - 1])
+    let mut match_ = iter.match_(ctx, buffer.info[j - 1])
     if match_ == Match {
       // https://github.com/harfbuzz/harfbuzz/issues/4124
       if !mark_base_accept(buffer, j - 1) &&
@@ -747,11 +747,11 @@ fn mark_lig_pos_apply(
   }
 
   // Now we search backwards for a non-mark glyph
-  let iter = SkippingIterator::new(ctx, 0, false)
+  let iter = ctx.reset_iter(0, false)
   iter.set_lookup_props(LOOKUP_FLAG_IGNORE_MARKS.reinterpret_as_uint())
   let mut j = buffer.idx
   while j > ctx.last_base_until {
-    let match_ = iter.match_(buffer.info[j - 1])
+    let match_ = iter.match_(ctx, buffer.info[j - 1])
     if match_ == Match {
       ctx.last_base = j - 1
       break
@@ -821,13 +821,13 @@ fn mark_mark_pos_apply(
   }
 
   // Now we search backwards for a suitable mark glyph until a non-mark glyph
-  let iter = SkippingIterator::new(ctx, buffer.idx, false)
+  let iter = ctx.reset_iter(buffer.idx, false)
   iter.set_lookup_props(
     ctx.lookup_props &
     (LOOKUP_FLAG_IGNORE_FLAGS.reinterpret_as_uint() ^ 0xFFFFFFFF),
   )
   let unsafe_from = out_cell(unsafe_cell)
-  if !iter.prev(Some(unsafe_from)) {
+  if !iter.prev(ctx, Some(unsafe_from)) {
     ctx.buffer.unsafe_to_concat_from_outbuffer(
       Some(unsafe_from.val),
       Some(ctx.buffer.idx + 1),

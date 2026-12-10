@@ -63,9 +63,8 @@ fn machine_kern(
       i += 1
       continue
     }
-    let iter = SkippingIterator::new(ctx, i, false)
-    let unsafe_to = Ref(0)
-    if !iter.next(Some(unsafe_to)) {
+    let iter = ctx.reset_iter(i, false)
+    if !iter.next(ctx, None) {
       i += 1
       continue
     }

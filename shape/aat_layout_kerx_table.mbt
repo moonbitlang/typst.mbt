@@ -108,9 +108,9 @@ fn kerx_apply_simple_kerning(
       i += 1
       continue
     }
-    let iter = SkippingIterator::new(ctx, i, false)
-    let unsafe_to = Ref(0)
-    if !iter.next(Some(unsafe_to)) {
+    let iter = ctx.reset_iter(i, false)
+    let unsafe_to = out_cell(unsafe_cell)
+    if !iter.next(ctx, Some(unsafe_to)) {
       ctx.buffer.unsafe_to_concat(Some(i), Some(unsafe_to.val))
       i += 1
       continue

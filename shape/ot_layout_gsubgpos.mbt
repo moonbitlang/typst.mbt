@@ -38,6 +38,46 @@ fn match_input(
   match_positions : Array[Int32],
   p_total_component_count : Ref[Int32]?,
 ) -> Bool {
+  match_input_inner(
+    ctx,
+    input_len,
+    Some(match_func),
+    None,
+    end_position,
+    match_positions,
+    p_total_component_count,
+  )
+}
+
+///|
+fn match_input_ligature(
+  ctx : ApplyContext,
+  components : @otf.LazyArray16[@otf.GlyphId],
+  end_position : Ref[Int32],
+  match_positions : Array[Int32],
+  p_total_component_count : Ref[Int32]?,
+) -> Bool {
+  match_input_inner(
+    ctx,
+    components.len().to_int(),
+    None,
+    Some(components),
+    end_position,
+    match_positions,
+    p_total_component_count,
+  )
+}
+
+///|
+fn match_input_inner(
+  ctx : ApplyContext,
+  input_len : Int32,
+  match_func : MatchFunc?,
+  match_glyphs : @otf.LazyArray16[@otf.GlyphId]?,
+  end_position : Ref[Int32],
+  match_positions : Array[Int32],
+  p_total_component_count : Ref[Int32]?,
+) -> Bool {
   // This is perhaps the trickiest part of OpenType...  Remarks:
   //
   // - If all components of the ligature were marks, we call this a mark ligature.
@@ -67,9 +107,10 @@ fn match_input(
   while count > match_positions.length() {
     match_positions.push(0)
   }
-  let iter = SkippingIterator::new(ctx, ctx.buffer.idx, false)
+  let iter = ctx.reset_iter(ctx.buffer.idx, false)
   iter.set_glyph_data(0)
-  iter.enable_matching(match_func)
+  iter.matching = match_func
+  iter.match_glyphs = match_glyphs
   let first = ctx.buffer.cur(0)
   let first_lig_id = first.get_lig_id()
   let first_lig_comp = first.get_lig_comp()
@@ -77,7 +118,7 @@ fn match_input(
   let mut ligbase = NotChecked
   for position in 1..<count {
     let unsafe_to = out_cell(unsafe_cell)
-    if !iter.next(Some(unsafe_to)) {
+    if !iter.next(ctx, Some(unsafe_to)) {
       end_position.val = unsafe_to.val
       return false
     }
@@ -104,7 +145,7 @@ fn match_input(
             }
             j -= 1
           }
-          ligbase = if found && iter.may_skip(out[j]) == SkipYes {
+          ligbase = if found && iter.may_skip(ctx, out[j]) == SkipYes {
             MaySkip
           } else {
             MayNotSkip
@@ -142,12 +183,12 @@ fn match_backtrack(
   match_func : MatchFunc,
   match_start : Ref[Int32],
 ) -> Bool {
-  let iter = SkippingIterator::new(ctx, ctx.buffer.backtrack_len(), true)
+  let iter = ctx.reset_iter(ctx.buffer.backtrack_len(), true)
   iter.set_glyph_data(0)
   iter.enable_matching(match_func)
   for _ in 0..<backtrack_len {
     let unsafe_from = out_cell(unsafe_cell)
-    if !iter.prev(Some(unsafe_from)) {
+    if !iter.prev(ctx, Some(unsafe_from)) {
       match_start.val = unsafe_from.val
       return false
     }
@@ -167,12 +208,12 @@ fn match_lookahead(
   // Function should always be called with a non-zero starting index
   // c.f. https://github.com/harfbuzz/rustybuzz/issues/142
   guard! start_index >= 1
-  let iter = SkippingIterator::new(ctx, start_index - 1, true)
+  let iter = ctx.reset_iter(start_index - 1, true)
   iter.set_glyph_data(0)
   iter.enable_matching(match_func)
   for _ in 0..<lookahead_len {
     let unsafe_to = out_cell(unsafe_cell)
-    if !iter.next(Some(unsafe_to)) {
+    if !iter.next(ctx, Some(unsafe_to)) {
       end_index.val = unsafe_to.val
       return false
     }
@@ -208,21 +249,66 @@ fn out_cell(cell : Ref[Int32]) -> Ref[Int32] {
 }
 
 ///|
-/// In harfbuzz, skipping iterator works quite differently than it works
-/// here: a new skipping iterator is created when needed (no `reset` and
-/// `init`).
+/// Reused on `ApplyContext` via `ApplyContext::reset_iter` (without a
+/// back-pointer to `ApplyContext` to avoid RC cycles).
 priv struct SkippingIterator {
-  ctx : ApplyContext
   mut lookup_props : UInt32
-  ignore_zwnj : Bool
-  ignore_zwj : Bool
-  ignore_hidden : Bool
-  mask : UInt32
-  syllable : Int32
+  mut ignore_zwnj : Bool
+  mut ignore_zwj : Bool
+  mut ignore_hidden : Bool
+  mut mask : UInt32
+  mut syllable : Int32
   mut matching : MatchFunc?
-  buf_len : Int32
+  mut match_glyphs : @otf.LazyArray16[@otf.GlyphId]?
+  mut buf_len : Int32
   mut glyph_data : Int32
   mut buf_idx : Int32
+}
+
+///|
+fn SkippingIterator::empty() -> SkippingIterator {
+  {
+    lookup_props: 0,
+    ignore_zwnj: false,
+    ignore_zwj: false,
+    ignore_hidden: false,
+    mask: 0,
+    syllable: 0,
+    matching: None,
+    match_glyphs: None,
+    buf_len: 0,
+    glyph_data: 0,
+    buf_idx: 0,
+  }
+}
+
+///|
+fn ApplyContext::reset_iter(
+  self : ApplyContext,
+  start_buf_index : Int32,
+  context_match : Bool,
+) -> SkippingIterator {
+  let iter = self.iter
+  iter.lookup_props = self.lookup_props
+  // Ignore ZWNJ if we are matching GPOS, or matching GSUB context and asked to.
+  iter.ignore_zwnj = self.table_index == GPOS ||
+    (context_match && self.auto_zwnj)
+  // Ignore ZWJ if we are matching context, or asked to.
+  iter.ignore_zwj = context_match || self.auto_zwj
+  // Ignore hidden glyphs (like CGJ) during GPOS.
+  iter.ignore_hidden = self.table_index == GPOS
+  iter.mask = if context_match { 0xFFFFFFFF } else { self.lookup_mask() }
+  iter.syllable = if self.buffer.idx == start_buf_index && self.per_syllable {
+    self.buffer.cur(0).syllable()
+  } else {
+    0
+  }
+  iter.glyph_data = 0
+  iter.matching = None
+  iter.match_glyphs = None
+  iter.buf_len = self.buffer.len
+  iter.buf_idx = start_buf_index
+  iter
 }
 
 ///|
@@ -247,38 +333,6 @@ priv enum MaySkipT {
   SkipNo
   SkipYes
   SkipMaybe
-}
-
-///|
-fn SkippingIterator::new(
-  ctx : ApplyContext,
-  start_buf_index : Int32,
-  context_match : Bool,
-) -> SkippingIterator {
-  {
-    ctx,
-    lookup_props: ctx.lookup_props,
-    // Ignore ZWNJ if we are matching GPOS, or matching GSUB context and asked to.
-    ignore_zwnj: ctx.table_index == GPOS || (context_match && ctx.auto_zwnj),
-    // Ignore ZWJ if we are matching context, or asked to.
-    ignore_zwj: context_match || ctx.auto_zwj,
-    // Ignore hidden glyphs (like CGJ) during GPOS.
-    ignore_hidden: ctx.table_index == GPOS,
-    mask: if context_match {
-      0xFFFFFFFF
-    } else {
-      ctx.lookup_mask()
-    },
-    syllable: if ctx.buffer.idx == start_buf_index && ctx.per_syllable {
-      ctx.buffer.cur(0).syllable()
-    } else {
-      0
-    },
-    glyph_data: 0,
-    matching: None,
-    buf_len: ctx.buffer.len,
-    buf_idx: start_buf_index,
-  }
 }
 
 ///|
@@ -308,6 +362,7 @@ fn SkippingIterator::enable_matching(
   func : MatchFunc,
 ) -> Unit {
   self.matching = Some(func)
+  self.match_glyphs = None
 }
 
 ///|
@@ -318,13 +373,14 @@ fn SkippingIterator::index(self : SkippingIterator) -> Int32 {
 ///|
 fn SkippingIterator::next(
   self : SkippingIterator,
+  ctx : ApplyContext,
   unsafe_to : Ref[Int32]?,
 ) -> Bool {
   let stop = self.buf_len - 1
   while self.buf_idx < stop {
     self.buf_idx += 1
-    let info = self.ctx.buffer.info[self.buf_idx]
-    match self.match_(info) {
+    let info = ctx.buffer.info[self.buf_idx]
+    match self.match_(ctx, info) {
       Match => {
         self.advance_glyph_data()
         return true
@@ -347,13 +403,14 @@ fn SkippingIterator::next(
 ///|
 fn SkippingIterator::prev(
   self : SkippingIterator,
+  ctx : ApplyContext,
   unsafe_from : Ref[Int32]?,
 ) -> Bool {
   let stop = 0
   while self.buf_idx > stop {
     self.buf_idx -= 1
-    let info = self.ctx.buffer.out_info()[self.buf_idx]
-    match self.match_(info) {
+    let info = ctx.buffer.out_info()[self.buf_idx]
+    match self.match_(ctx, info) {
       Match => {
         self.advance_glyph_data()
         return true
@@ -376,9 +433,10 @@ fn SkippingIterator::prev(
 ///|
 fn SkippingIterator::match_(
   self : SkippingIterator,
+  ctx : ApplyContext,
   info : GlyphInfo,
 ) -> MatchT {
-  let skip = self.may_skip(info)
+  let skip = self.may_skip(ctx, info)
   if skip == SkipYes {
     return Skip
   }
@@ -401,6 +459,14 @@ fn SkippingIterator::may_match(
     (self.syllable != 0 && self.syllable != info.syllable()) {
     return MatchNo
   }
+  if self.match_glyphs is Some(components) {
+    let value = components.get(self.glyph_data.to_uint16()).unwrap()
+    return if match_glyph(info.as_glyph(), value.0.to_int()) {
+      MatchYes
+    } else {
+      MatchNo
+    }
+  }
   if self.matching is Some(match_func) {
     return if match_func(info.as_glyph(), self.glyph_data) {
       MatchYes
@@ -414,9 +480,10 @@ fn SkippingIterator::may_match(
 ///|
 fn SkippingIterator::may_skip(
   self : SkippingIterator,
+  ctx : ApplyContext,
   info : GlyphInfo,
 ) -> MaySkipT {
-  if !self.ctx.check_glyph_property(info, self.lookup_props) {
+  if !ctx.check_glyph_property(info, self.lookup_props) {
     return SkipYes
   }
   if info.is_default_ignorable() &&
@@ -1041,6 +1108,8 @@ priv struct ApplyContext {
   mut last_base : Int32
   mut last_base_until : Int32
   mut digest : SetDigest
+  iter : SkippingIterator
+  ligature_match_positions : Array[Int32]
 }
 
 ///|
@@ -1066,6 +1135,8 @@ fn ApplyContext::new(
     last_base: -1,
     last_base_until: 0,
     digest: buffer_digest,
+    iter: SkippingIterator::empty(),
+    ligature_match_positions: [0, 0, 0, 0],
   }
 }
 
