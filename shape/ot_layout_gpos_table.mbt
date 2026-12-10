@@ -40,30 +40,49 @@ fn value_record_apply(
 }
 
 ///|
+fn simple_value_apply(
+  v : @otf.SimpleValue,
+  horizontal : Bool,
+  pos : GlyphPosition,
+) -> Bool {
+  let mut worked = false
+  if v.x_placement != 0 {
+    pos.x_offset += v.x_placement.to_int()
+    worked = true
+  }
+  if v.y_placement != 0 {
+    pos.y_offset += v.y_placement.to_int()
+    worked = true
+  }
+  if v.x_advance != 0 && horizontal {
+    pos.x_advance += v.x_advance.to_int()
+    worked = true
+  }
+  if v.y_advance != 0 && !horizontal {
+    // y_advance values grow downward but font-space grows upward, hence negation
+    pos.y_advance -= v.y_advance.to_int()
+    worked = true
+  }
+  worked
+}
+
+///|
 fn value_record_apply_to_pos(
   this : @otf.ValueRecord,
   ctx : ApplyContext,
   pos : GlyphPosition,
 ) -> Bool {
   let horizontal = ctx.buffer.direction.is_horizontal()
-  let mut worked = false
-  if this.x_placement != 0 {
-    pos.x_offset += this.x_placement.to_int()
-    worked = true
-  }
-  if this.y_placement != 0 {
-    pos.y_offset += this.y_placement.to_int()
-    worked = true
-  }
-  if this.x_advance != 0 && horizontal {
-    pos.x_advance += this.x_advance.to_int()
-    worked = true
-  }
-  if this.y_advance != 0 && !horizontal {
-    // y_advance values grow downward but font-space grows upward, hence negation
-    pos.y_advance -= this.y_advance.to_int()
-    worked = true
-  }
+  let mut worked = simple_value_apply(
+    {
+      x_placement: this.x_placement,
+      y_placement: this.y_placement,
+      x_advance: this.x_advance,
+      y_advance: this.y_advance,
+    },
+    horizontal,
+    pos,
+  )
   {
     let (ppem_x, ppem_y) = ctx.face.pixels_per_em.unwrap_or((0, 0))
     let coords = ctx.face.variation_coordinates().length()
@@ -376,8 +395,27 @@ fn pair_pos_apply(this : @otf.PairAdjustment, ctx : ApplyContext) -> Unit? {
       v
     }
     Format2(classes~, matrix~, ..) => {
-      let classes = (classes.0.get(first_glyph), classes.1.get(second_glyph))
-      let records = match matrix.get(classes) {
+      let c0 = classes.0.get(first_glyph)
+      let c1 = classes.1.get(second_glyph)
+      if matrix.get_simple(c0, c1) is Pair(first, second) {
+        let horizontal = ctx.buffer.direction.is_horizontal()
+        let flag1 = simple_value_apply(
+          first,
+          horizontal,
+          ctx.buffer.pos[ctx.buffer.idx],
+        )
+        let has_record2 = !second.is_empty()
+        let flag2 = has_record2 &&
+          simple_value_apply(
+            second,
+            horizontal,
+            ctx.buffer.pos[second_glyph_index],
+          )
+        return pair_pos_success(
+          ctx, iter, second_glyph_index, flag1, flag2, has_record2,
+        )
+      }
+      let records = match matrix.get((c0, c1)) {
         Some(v) => v
         None => {
           ctx.buffer.unsafe_to_concat(

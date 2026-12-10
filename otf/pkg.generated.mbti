@@ -279,6 +279,7 @@ pub fn ClassDefinition::parse(BytesView) -> Self?
 
 type ClassMatrix
 pub fn ClassMatrix::get(Self, (UInt16, UInt16)) -> (ValueRecord, ValueRecord)?
+pub fn ClassMatrix::get_simple(Self, UInt16, UInt16) -> SimpleValuePair
 pub impl @debug.Debug for ClassMatrix
 
 pub(all) enum CmapFormat {
@@ -1909,6 +1910,19 @@ pub(all) struct SettingName {
   name_index : UInt16
 }
 pub impl FromData for SettingName
+
+pub(all) struct SimpleValue {
+  x_placement : Int16
+  y_placement : Int16
+  x_advance : Int16
+  y_advance : Int16
+}
+pub fn SimpleValue::is_empty(Self) -> Bool
+
+pub(all) enum SimpleValuePair {
+  Missing
+  Pair(SimpleValue, SimpleValue)
+}
 
 pub(all) enum SingleAdjustment {
   Format1(coverage~ : Coverage, value~ : ValueRecord)
