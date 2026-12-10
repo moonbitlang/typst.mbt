@@ -38,7 +38,8 @@ import {
 import {
   "moonbitlang/core/double",
   "moonbitlang/core/env",
-  "moonbitlang/x/fs",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/debug",
 } for "test"
 
