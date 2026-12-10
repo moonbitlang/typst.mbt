@@ -1,9 +1,10 @@
 ---
 import {
-  "moonbitlang/async@0.22.11",
-  "moonbitlang/async@0.22.11/fs",
-  "moonbitlang/async@0.22.11/process",
-  "moonbitlang/async@0.22.11/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
@@ -40,7 +41,7 @@ suberror PromoErr {
 
 ///|
 async fn die(msg : String) -> Unit {
-  @stdio.stderr.write(msg + "\n")
+  @stdio.stderr.text.write(msg + "\n")
   @env.exit(1)
 }
 
@@ -265,9 +266,7 @@ async fn Ctx::package_source(self : Ctx, pkg : String) -> Map[String, String] {
     }
     for f in entries {
       if f.has_suffix(".mbt") && !f.has_prefix("zz_promotion_probe") {
-        let content = @fs.read_file(join_path(d, f)).text() catch {
-          _ => continue
-        }
+        let content = @fs.read_text(join_path(d, f)) catch { _ => continue }
         out[f] = content
       }
     }
@@ -284,7 +283,7 @@ async fn Ctx::pkg_aliases(self : Ctx, pkg : String) -> Map[String, String] {
   }
   let out : Map[String, String] = Map([])
   let p = join_path(join_path(self.root, pkg), "moon.pkg")
-  let text = @fs.read_file(p).text() catch { _ => "" }
+  let text = @fs.read_text(p) catch { _ => "" }
   let re_imp = @regexp.compile("\"([^\"]+)\"(?:\\s+@(\\w+))?") catch {
     _ => panic()
   }
@@ -503,13 +502,24 @@ fn relpath(path : String, base : String) -> String {
 
 ///|
 async fn copy_checkout(root : String, dst : String) -> Unit {
-  let (code, out) = @process.collect_stdout("git", [
-    "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-  ])
+  let (code, out) = {
+    let result = @process.run(
+      "git",
+      [
+        "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+      ],
+      stdout=Collect,
+      accepted_exit_code=_ => true,
+    )
+    (result.exit_code, result.stdout_binary())
+  }
   if code != 0 {
     raise PromoErr("promotions: git ls-files failed")
   }
-  let files = out.text().split("\u{0000}").map(fn(s) { s.to_owned() }).collect()
+  let files = @utf8.decode(out)
+    .split("\u{0000}")
+    .map(fn(s) { s.to_owned() })
+    .collect()
   files.push("typst_assets/fonts/fonts_gen.c")
   files.push("typst_assets/fonts/fonts_wasm_gen.mbt")
   for f in files {
@@ -528,12 +538,12 @@ async fn copy_checkout(root : String, dst : String) -> Unit {
     let out_p = join_path(dst, f)
     let parent = dirname(out_p)
     if !parent.is_empty() {
-      @fs.mkdir(parent, permission=0o755, recursive=true, allow_exist=true) catch {
+      @fs.mkdir(parent, permission=0o755, recursive=true, allow_existing=true) catch {
         _ => ()
       }
     }
-    let bytes = @fs.read_file(src).binary()
-    @fs.write_file(out_p, bytes, create_mode=CreateOrTruncate)
+    let bytes = @fs.read_binary(src)
+    @fs.write_binary(out_p, bytes, create_mode=CreateOrTruncate)
     if (@fs.can_execute(src) catch { _ => false }) {
       @fs.chmod(out_p, 0o755) catch {
         _ => ()
@@ -560,16 +570,22 @@ fn j_int(obj : Map[String, Json], key : String) -> Int32 {
 
 ///|
 async fn run_check(copy : String, target : String, jobs : Int32) -> Array[Diag] {
-  let (code, stdout, stderr) = @process.collect_output(
-    "moon",
-    ["check", "--target", target, "-j", jobs.to_string(), "--output-json"],
-    cwd=copy[:],
-  )
+  let (code, stdout, stderr) = {
+    let result = @process.run(
+      "moon",
+      ["check", "--target", target, "-j", jobs.to_string(), "--output-json"],
+      cwd=copy[:],
+      stdout=Collect,
+      stderr=Collect,
+      accepted_exit_code=_ => true,
+    )
+    (result.exit_code, result.stdout_binary(), result.stderr_binary())
+  }
   let out : Array[Diag] = []
   let seen : Map[String, Bool] = Map([])
   let real = realpath_str(copy)
   let mut has_error = false
-  for line_v in stdout.text().split("\n") {
+  for line_v in @utf8.decode(stdout).split("\n") {
     let line = line_v.trim().to_owned()
     if !line.has_prefix("{") {
       continue
@@ -623,8 +639,12 @@ async fn run_check(copy : String, target : String, jobs : Int32) -> Array[Diag] 
     out.push({ path, line: sl, col: sc, code: err_code, level, message: msg, })
   }
   if code != 0 && !has_error {
-    let err_text = stderr.text()
-    let show_s = if err_text.is_empty() { stdout.text() } else { err_text }
+    let err_text = @utf8.decode(stderr)
+    let show_s = if err_text.is_empty() {
+      @utf8.decode(stdout)
+    } else {
+      err_text
+    }
     let tail = if show_s.length() > 2000 {
       show_s[show_s.length() - 2000:].to_owned()
     } else {
@@ -865,7 +885,7 @@ async fn write_probes(copy : String, impls : Array[ImplItem]) -> Unit {
       lines.push("pub extend \{it.ty} with \{it.probe_trait}::{\{mlist}}")
       lines.push("")
     }
-    @fs.write_file(join_path(copy, rel), lines.join("\n") + "\n")
+    @fs.write_text(join_path(copy, rel), lines.join("\n") + "\n")
   }
 }
 
@@ -1243,8 +1263,7 @@ async fn insert_decls(
   for f in fkeys {
     let items = todo[f]
     let path = join_path(root, f)
-    let mut lines = @fs.read_file(path)
-      .text()
+    let mut lines = @fs.read_text(path)
       .split("\n")
       .map(fn(s) { s.to_owned() })
       .collect()
@@ -1352,7 +1371,7 @@ async fn insert_decls(
     }
     lines = order_derive_groups(lines)
     if !dry {
-      @fs.write_file(path, lines.join("\n"))
+      @fs.write_text(path, lines.join("\n"))
     }
   }
   (n_plain, n_dep, n_meth, generated)
@@ -1377,7 +1396,7 @@ async fn add_imports(
       _ => ()
     }
     let p = join_path(join_path(root, pkg), "moon.pkg")
-    let mut s = @fs.read_file(p).text() catch { _ => "" }
+    let mut s = @fs.read_text(p) catch { _ => "" }
     let names = need_import[pkg].copy()
     names.sort_by(lex_compare)
     for name in names {
@@ -1420,7 +1439,7 @@ async fn add_imports(
       done.push((pkg, name))
     }
     if !dry {
-      @fs.write_file(p, s)
+      @fs.write_text(p, s)
     }
   }
   done
@@ -1505,9 +1524,14 @@ fn impl_from_json(o : Map[String, Json]) -> ImplItem {
 ///|
 async fn default_jobs() -> Int32 {
   try {
-    let (c1, o1) = @process.collect_stdout("nproc", [])
+    let (c1, o1) = {
+      let result = @process.run("nproc", [], stdout=Collect, accepted_exit_code=_ => {
+        true
+      })
+      (result.exit_code, result.stdout_binary())
+    }
     if c1 == 0 {
-      let n = @string.parse_int(o1.text().trim())
+      let n = @string.parse_int(@utf8.decode(o1).trim())
       if n > 0 {
         return n
       }
@@ -1516,9 +1540,14 @@ async fn default_jobs() -> Int32 {
     _ => ()
   }
   try {
-    let (c2, o2) = @process.collect_stdout("sysctl", ["-n", "hw.ncpu"])
+    let (c2, o2) = {
+      let result = @process.run("sysctl", ["-n", "hw.ncpu"], stdout=Collect, accepted_exit_code=_ => {
+        true
+      })
+      (result.exit_code, result.stdout_binary())
+    }
     if c2 == 0 {
-      let n = @string.parse_int(o2.text().trim())
+      let n = @string.parse_int(@utf8.decode(o2).trim())
       if n > 0 {
         return n
       }
@@ -1606,7 +1635,7 @@ async fn main {
   let ctx : Ctx = { root, sources: Map([]), aliases: Map([]), }
   let (impls, need_import) = match load_path {
     Some(lp) => {
-      let saved_text = @fs.read_file(lp).text()
+      let saved_text = @fs.read_text(lp)
       let parsed = @json.parse(saved_text) catch {
         e => {
           die("promotions: failed to parse saved JSON: \{e}")
@@ -1669,7 +1698,7 @@ async fn main {
       if keep {
         println("copy kept at " + copy)
       } else {
-        @fs.rmdir(copy, recursive=true, allow_missing=true) catch {
+        @fs.remove(copy, recursive=true, allow_missing=true) catch {
           _ => ()
         }
       }
@@ -1694,7 +1723,7 @@ async fn main {
           ("need_import", Json::object(ni_obj)),
         ]),
       )
-      @fs.write_file(sp, payload.stringify(indent=1))
+      @fs.write_text(sp, payload.stringify(indent=1))
     }
     None => ()
   }
