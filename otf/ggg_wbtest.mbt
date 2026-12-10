@@ -97,3 +97,66 @@ test "class definition and lookup flags" {
   inspect(flags.ignore_ligatures(), content="false")
   @test.assert_eq(flags.mark_attachment_type(), b'\x03')
 }
+
+///|
+test "ClassMatrix::get_simple parity and edge cases" {
+  // 2x2 matrix: f0 = all 4 scalars (0x0F), f1 = x_advance + y_advance (0x0C)
+  let raw = ggg_test_bytes([
+    // (0,0): (-10, 20, -30, 40) | (-50, 60)
+    0xFFF6, 20, 0xFFE2, 40, 0xFFCE, 60,
+    // (0,1): (0, 0, 0, 0) | (0, 0)
+     0, 0, 0, 0, 0, 0,
+    // (1,0): (1, -2, 3, -4) | (5, -6)
+     1, 0xFFFE, 3, 0xFFFC, 5, 0xFFFA,
+    // (1,1): (-32768, 32767, -1, 1) | (-100, -200)
+     0x8000, 0x7FFF, 0xFFFF, 1, 0xFF9C, 0xFF38,
+  ])
+  let flags = (ValueFormatFlags(0x0F), ValueFormatFlags(0x0C))
+  let m = ClassMatrix::parse(raw, (2, 2), flags, Stream::new(raw))
+  for c0 in 0U..<2U {
+    for c1 in 0U..<2U {
+      let (r0, r1) = m.get((c0.to_uint16(), c1.to_uint16())).unwrap()
+      guard m.get_simple(c0.to_uint16(), c1.to_uint16()) is Pair(s0, s1) else {
+        fail("expected Pair")
+      }
+      @test.assert_eq(s0.x_placement, r0.x_placement)
+      @test.assert_eq(s0.y_placement, r0.y_placement)
+      @test.assert_eq(s0.x_advance, r0.x_advance)
+      @test.assert_eq(s0.y_advance, r0.y_advance)
+      @test.assert_eq(s1.x_placement, r1.x_placement)
+      @test.assert_eq(s1.y_placement, r1.y_placement)
+      @test.assert_eq(s1.x_advance, r1.x_advance)
+      @test.assert_eq(s1.y_advance, r1.y_advance)
+    }
+  }
+  inspect(
+    m.get_simple(0, 1) is Pair(a, b) && a.is_empty() && b.is_empty(),
+    content="true",
+  )
+  inspect(m.get_simple(2, 0) is Missing, content="true")
+  inspect(m.get_simple(0, 2) is Missing, content="true")
+
+  // Zero-length records (flags = (0, 0))
+  let empty_raw = ggg_test_bytes([])
+  let zm = ClassMatrix::parse(
+    empty_raw,
+    (1, 1),
+    (ValueFormatFlags(0), ValueFormatFlags(0)),
+    Stream::new(empty_raw),
+  )
+  inspect(
+    zm.get_simple(0, 0) is Pair(a, b) && a.is_empty() && b.is_empty(),
+    content="true",
+  )
+
+  // Device-flag fallback: get_simple returns Missing, get returns Some
+  let dev_raw = ggg_test_bytes([0])
+  let dm = ClassMatrix::parse(
+    dev_raw,
+    (1, 1),
+    (ValueFormatFlags(0x10), ValueFormatFlags(0)),
+    Stream::new(dev_raw),
+  )
+  inspect(dm.get_simple(0, 0) is Missing, content="true")
+  inspect(dm.get((0, 0)) is Some(_), content="true")
+}

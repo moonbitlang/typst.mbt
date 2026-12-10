@@ -162,6 +162,12 @@ fn ValueFormatFlags::y_advance_device(self : ValueFormatFlags) -> Bool {
 }
 
 ///|
+/// Port-local helper (not in upstream `ttf-parser`).
+fn ValueFormatFlags::has_device(self : ValueFormatFlags) -> Bool {
+  (self.0 & 0xF0) != 0
+}
+
+///|
 // The ValueRecord struct constrain either i16 values or Offset16 offsets
 // and the total size depend on how many flags are enabled.
 fn ValueFormatFlags::size(self : ValueFormatFlags) -> Int32 {
@@ -553,6 +559,91 @@ fn ClassMatrix::parse(
   }
   let matrix = s.read_bytes(len.to_int())
   { table_data, matrix, counts, flags, record_len, }
+}
+
+///|
+/// Unboxed scalar [`ValueRecord`] adjustments without device tables
+/// (port-local fast path, not in upstream `ttf-parser`).
+#valtype
+pub(all) struct SimpleValue {
+  x_placement : Int16
+  y_placement : Int16
+  x_advance : Int16
+  y_advance : Int16
+}
+
+///|
+/// Whether all four scalar adjustments are zero.
+pub fn SimpleValue::is_empty(self : SimpleValue) -> Bool {
+  self.x_placement == 0 &&
+  self.y_placement == 0 &&
+  self.x_advance == 0 &&
+  self.y_advance == 0
+}
+
+///|
+/// Unboxed lookup result for [`ClassMatrix::get_simple`]
+/// (port-local fast path, not in upstream `ttf-parser`).
+#valtype
+pub(all) enum SimpleValuePair {
+  Missing
+  Pair(SimpleValue, SimpleValue)
+}
+
+///|
+fn read_simple_value(
+  matrix : BytesView,
+  start : Int32,
+  flags : ValueFormatFlags,
+) -> SimpleValue {
+  let mut off = start
+  let mut x_placement : Int16 = 0
+  let mut y_placement : Int16 = 0
+  let mut x_advance : Int16 = 0
+  let mut y_advance : Int16 = 0
+  if flags.x_placement() {
+    x_placement = Int16::reinterpret_from_uint16(be_u16(matrix, off))
+    off += 2
+  }
+  if flags.y_placement() {
+    y_placement = Int16::reinterpret_from_uint16(be_u16(matrix, off))
+    off += 2
+  }
+  if flags.x_advance() {
+    x_advance = Int16::reinterpret_from_uint16(be_u16(matrix, off))
+    off += 2
+  }
+  if flags.y_advance() {
+    y_advance = Int16::reinterpret_from_uint16(be_u16(matrix, off))
+  }
+  { x_placement, y_placement, x_advance, y_advance, }
+}
+
+///|
+/// Port-local fast path for [`ClassMatrix::get`] when neither format has
+/// device tables: reads scalar adjustments without heap allocations.
+pub fn ClassMatrix::get_simple(
+  self : ClassMatrix,
+  class1 : UInt16,
+  class2 : UInt16,
+) -> SimpleValuePair {
+  if self.flags.0.has_device() ||
+    self.flags.1.has_device() ||
+    class1 >= self.counts.0 ||
+    class2 >= self.counts.1 {
+    return Missing
+  }
+  let idx = class1.to_int64() * self.counts.1.to_int64() + class2.to_int64()
+  let start = idx * self.record_len.to_int64()
+  let end = start + self.record_len.to_int64()
+  if end > self.matrix.length().to_int64() {
+    return Missing
+  }
+  let off = start.to_int()
+  Pair(
+    read_simple_value(self.matrix, off, self.flags.0),
+    read_simple_value(self.matrix, off + self.flags.0.size(), self.flags.1),
+  )
 }
 
 ///|
