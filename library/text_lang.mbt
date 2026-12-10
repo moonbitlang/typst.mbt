@@ -433,6 +433,9 @@ pub fn Locale::rfc_3066(self : Locale) -> String {
 }
 
 ///|
+let text_elem_lang_default_value : Value = lang_english.into_value()
+
+///|
 fn text_elem_lang_default() -> Value {
-  lang_english.into_value()
+  text_elem_lang_default_value
 }
