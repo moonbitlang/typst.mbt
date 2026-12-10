@@ -35,7 +35,7 @@ goldens with `scripts/goldens.sh <stage>` (needs Rust; builds `oracle/`).
   - [ ] package downloads from Typst Universe (needs an HTTP client; today a
     missing `@preview` package is reported as not found), and `init` of
     unversioned `@preview` templates (needs the package index);
-  - [x] `watch` (native and wasm, on `moonbitlang/async`'s `@fs.Watcher`;
+  - [x] `watch` (native and wasm, on `moonbitlang/core/async`'s `@fs.Watcher`;
     `kit/watcher`, `scripts/watch_check.mbtx`). Every recompilation starts
     from scratch: memoization lives for one compilation
     (`library/memo.mbt`), upstream's comemo cache for the session;

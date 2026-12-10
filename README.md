@@ -61,8 +61,8 @@ is UTC and only text can be written to stdout.
 is replaced, removed or created, like upstream's, and prints the same
 status. Every recompilation starts from scratch (upstream reuses the
 results of the previous one). It watches files through
-[`moonbitlang/async`](https://github.com/moonbitlang/async), on the CLI's
-async event loop, which also runs font discovery. On macOS a watched file is an open file
+[`moonbitlang/core/async`](https://github.com/moonbitlang/core/tree/main/async),
+on the CLI's async event loop, which also runs font discovery. On macOS a watched file is an open file
 (kqueue): the native build raises its limit of open files to the hard
 limit, the wasm build runs with the limit of the shell (`ulimit -n`). On
 Linux every directory with watched files takes an inotify instance
