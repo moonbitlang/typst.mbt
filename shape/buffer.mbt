@@ -216,11 +216,6 @@ fn GlyphPosition::reset(self : GlyphPosition) -> Unit {
 }
 
 ///|
-fn GlyphPosition::copy(self : GlyphPosition) -> GlyphPosition {
-  { ..self, }
-}
-
-///|
 fn GlyphPosition::assign(self : GlyphPosition, o : GlyphPosition) -> Unit {
   self.x_advance = o.x_advance
   self.y_advance = o.y_advance

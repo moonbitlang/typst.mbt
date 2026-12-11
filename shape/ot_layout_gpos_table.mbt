@@ -33,10 +33,7 @@ fn value_record_apply(
   ctx : ApplyContext,
   idx : Int32,
 ) -> Bool {
-  let pos = ctx.buffer.pos[idx].copy()
-  let worked = value_record_apply_to_pos(this, ctx, pos)
-  ctx.buffer.pos[idx].assign(pos)
-  worked
+  value_record_apply_to_pos(this, ctx, ctx.buffer.pos[idx])
 }
 
 ///|
@@ -64,7 +61,10 @@ fn value_record_apply_to_pos(
     pos.y_advance -= this.y_advance.to_int()
     worked = true
   }
-  {
+  if this.x_placement_device is Some(_) ||
+    this.y_placement_device is Some(_) ||
+    this.x_advance_device is Some(_) ||
+    this.y_advance_device is Some(_) {
     let (ppem_x, ppem_y) = ctx.face.pixels_per_em.unwrap_or((0, 0))
     let coords = ctx.face.variation_coordinates().length()
     let use_x_device = ppem_x != 0 || coords != 0
