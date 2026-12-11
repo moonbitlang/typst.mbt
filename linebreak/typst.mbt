@@ -34,6 +34,7 @@ pub fn cj_segmenter() -> LineSegmenter {
 
 ///|
 /// A line break opportunity.
+#valtype
 #derive(Eq, Hash, Debug)
 pub(all) enum Breakpoint {
   /// Just a normal opportunity (e.g. after a space).
@@ -64,6 +65,7 @@ pub extend Breakpoint with @debug.Debug::{to_repr}
 /// How to trim the end of a line.
 ///
 /// It's an invariant that `self.layout <= self.shaping`.
+#valtype
 #derive(Eq, Debug)
 pub(all) struct Trim {
   /// The text in the range `layout..shaping` should be shaped but should not

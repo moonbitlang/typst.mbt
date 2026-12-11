@@ -100,6 +100,7 @@ fn RuleBreakData::get_break_state_from_table(
 
 ///|
 /// The struct that stores the break state.
+#valtype
 #derive(Eq)
 priv enum BreakState {
   /// Break
