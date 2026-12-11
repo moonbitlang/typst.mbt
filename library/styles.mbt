@@ -570,10 +570,7 @@ pub fn StyleChain::get_value_with_local(
           None => break
         }
       }
-      let default = match info.default {
-        Some(f) => f()
-        None => None
-      }
+      let default = info.default_value()
       let mut res = match folded {
         Some(f) => fold(f, default)
         None => default
@@ -589,11 +586,7 @@ pub fn StyleChain::get_value_with_local(
         None =>
           match self.first_property(elem, info.id) {
             Some(v) => v
-            None =>
-              match info.default {
-                Some(f) => f()
-                None => None
-              }
+            None => info.default_value()
           }
       }
   }

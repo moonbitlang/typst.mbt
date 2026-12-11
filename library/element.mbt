@@ -48,7 +48,9 @@ pub struct FieldInfo {
   /// variadic). Errors are upstream's cast errors.
   cast : (Value) -> Value raise HintedError
   /// The default value (settable and external fields).
-  default : (() -> Value)?
+  priv default : (() -> Value)?
+  /// Cached result of `default`, marked shared on first evaluation.
+  priv mut default_cache : Value?
   /// For `#[fold]` fields: `fold(inner, outer)`.
   fold : ((Value, Value) -> Value)?
   /// For fields with a `#[parse]` attribute: custom argument parsing. Returns
@@ -549,10 +551,29 @@ pub fn[T : FromValue + IntoValue] field_of(
     castable: v => castable_of(ty, v),
     cast: v => IntoValue::into_value((FromValue::from_value(v) : T)),
     default,
+    default_cache: None,
     fold,
     parse,
     output,
     eq,
+  }
+}
+
+///|
+/// The cached default value of this field, marked shared so callers cannot
+/// mutate cached containers (see [Value::shared]). Returns `Value::None` when
+/// the field has no default.
+pub fn FieldInfo::default_value(self : FieldInfo) -> Value {
+  match self.default_cache {
+    Some(v) => v
+    None => {
+      let v = match self.default {
+        Some(f) => f().shared()
+        None => None
+      }
+      self.default_cache = Some(v)
+      v
+    }
   }
 }
 
