@@ -18,4 +18,5 @@ import {
   "moonbitlang/x@0.5.9",
   "moonbitlang/pdflite@0.4.4",
   "moonbitlang/async@0.22.11",
+  "moonbitlang/pptx@0.2.0",
 }

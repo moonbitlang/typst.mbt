@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/typst/library",
+  "moonbitlang/typst/layout",
+  "moonbitlang/typst/syntax",
+  "moonbitlang/pptx/presentation",
+  "moonbitlang/pptx/slide",
+  "moonbitlang/pptx/oxml",
+  "moonbitlang/pptx/units",
+  "moonbitlang/core/cmp",
+}
+
+import {
+  "moonbitlang/typst/doc",
+  "moonbitlang/pptx/presentation",
+  "moonbitlang/core/debug",
+} for "test"
