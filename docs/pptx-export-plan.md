@@ -158,7 +158,13 @@ pptx/
   walk.mbt         frame + Tag walker -> per-page block tree (§3.1)
   blocks.mbt       Block types: Title, Par, List, Table, Figure/Image, Equation, Code, Shape, Artifact
   geom.mbt         classify untagged shapes: rect, roundRect + adjust, ellipse, line, other
-  text.mbt         Par/runs -> TextBody (paragraph and run properties)
+  text.mbt         text items -> paragraphs, with their formatting (§3.2)
+  lines.mbt        paragraphs -> lines in drawing and reading order
+  paragraph.mbt    lines -> columns, alignment, breaks; paragraphs -> boxes
+  decorations.mbt  underline/strike/highlight shapes -> run properties
+  font.mbt         font instances -> PowerPoint face names and metrics
+  warnings.mbt     deduplicated warnings with spans
+  emit.mbt         plans -> DrawingML
   title.mbt        heading / touying title -> title placeholder
   list.mbt         list/enum/terms -> bullets / autonum / levels
   table.mbt        table/grid -> a:tbl
@@ -225,48 +231,259 @@ its approach and keep PDF untouched.
 
 ### 3.2 Text boxes
 
-- **One text box per top-level text block** (a paragraph group in one
-  container), not one per line or per item.
-- **Width.** Layout puts each line in its own soft frame, and small frames are
-  inlined into their parent, so the frames don't give the paragraph width.
-  - Take the width from the enclosing hard frame, table cell or column.
-  - `place`, `block(width: auto)`, `box(width: auto)` and `page(width: auto)`
-    shrink to the widest line. Detect that and add horizontal slack so
-    PowerPoint doesn't wrap early.
-- **Box settings.** Wrap is `square`, insets are 0, autofit is `none`, anchor
-  is `top`, and the shape is a text box (`txBox="1"`).
+Implemented in four steps, each in its own file:
+- `text.mbt` collects each paragraph's text items, with what the formatting
+  around them adds.
+- `lines.mbt` splits them into lines in drawing and reading order.
+- `paragraph.mbt` reads columns, alignment, spacing and breaks from the
+  lines and stacks paragraphs into boxes.
+- `emit.mbt` writes the DrawingML.
+
+`font.mbt` names faces and `decorations.mbt` recognises decoration shapes.
+Snapshot tests are in `text_wbtest.mbt`; `export_test.mbt` checks the written
+XML.
+
+- **Units and boxes.**
+  - Text is collected per paragraph-like block: `Par`, heading, title, list
+    and term labels, code lines, outline and bibliography entries.
+  - Text outside such blocks forms a loose unit. The unit goes on while its
+    items stay inside the smallest frame holding its text so far, or hold
+    that frame and go on its last line: an inline box is inside that frame,
+    and text after a box that starts the unit goes on out of it; another
+    block is not. Frames are compared by the nearest hard frame, turned
+    group or page (`Region::frame`). Layout inlines only soft
+    frames (lines, cell contents), and only small ones, so soft frames come
+    and go with the number of items and must not split a unit.
+  - Inline elements are transparent: underline, links, sub/super, inline
+    code, inline equations, inline quotes and footnote markers.
+  - The rest of a paragraph split by an overlapping end tag (formatting
+    across a paragraph break) goes back into that paragraph.
+  - A shape or image separates paragraphs. So does a display equation,
+    which is left out until OMML (§3.4) because its pieces in drawing order
+    are not its text.
+  - Consecutive paragraphs share a box when they are in the same container,
+    the same column and at the same angle, neither is a heading, and the
+    space between them is at most two line spacings (and within
+    DrawingML's 1584pt `spcBef`): paragraphs set apart by `v(1fr)` keep
+    their places when the first is edited. A heading or title gets its own
+    box.
+  - Text turned or scaled unlike its paragraph (an inline `rotate`) gets a
+    box of its own; `place` content is a block (`Placed`) of its own.
+- **Lines.**
+  - Items are sorted left to right, keeping an equation's pieces together:
+    layout keeps a run against the paragraph's direction in reading order.
+  - An item starts a new line when it is a line down (0.9em), or left of the
+    line's end and lower by 0.3em. Raised and lowered text stays on its
+    line, and so do an equation's pieces unless layout broke the equation
+    there.
+  - Reading order undoes Unicode's rule L2. Each item's direction comes from
+    its glyphs, whose clusters run backwards in right-to-left text, or from
+    its first strong character. Neutral items take their neighbours'
+    direction when those agree (N1), otherwise the paragraph's. The
+    paragraph's direction is that of the language of most of its text
+    outside code (inline `raw` is always English); `text(dir:)` is not
+    visible in frames.
+  - Line spacing is the smallest gap between baselines; a gap that is a
+    multiple of it (within 5%) holds empty lines. A paragraph of two lines
+    compares its gap with Typst's default spacing instead, so a wide
+    leading there reads as an empty line, which looks the same.
+  - A one-line paragraph whose items are more than 1em apart (a footer's
+    `h(1fr)`) is split into pieces with hugging boxes, so each part stays
+    in place.
+  - A paragraph is split where consecutive baselines are more than three
+    single line spacings apart (`leap_lines`): loose text in a stack or
+    around `v(1fr)`. Double spacing is about two. One paragraph would need
+    a line spacing as tall as the gap, putting its box's top far above
+    it; `spcPts` is also clamped at DrawingML's 1584pt.
+- **Columns.**
+  - Layout sizes a block without a set width (a heading, a stroked block,
+    an inline box) to its content. So a paragraph's column is the smallest
+    hard frame holding all its text (its first word can be an inline box),
+    or a frame further out while the frames inside are just as wide as their
+    text (a line spans their column) and the wider column keeps every
+    break that PowerPoint could make itself (`settle`, `can_break`). Text whose frames all hug it is in the page's column. A
+    turned frame is never left, as the frames outside are in another
+    space.
+  - Neither the page's margins nor a block's or cell's inset is in the
+    frames, and `block` and `box` have no tags to read them from.
+    `inner_column` finds them from the lines inside: an edge that two
+    lines share within 0.01pt and that no line passes (lines start at the
+    left edge; justified and right-aligned lines end at the right one). A
+    ragged right edge is not shared that precisely, and lines with the
+    same text in the same place count once. An edge that no lines show is
+    as far in as the other; with neither, both are the smallest gap
+    between a line and the outer edge, but no further in than a cap when
+    that line is centred: Typst's default margin (2.5/21 of the shorter
+    side) on the page, 1em of the text in a frame. A line that passes the
+    outer column holds a word Typst could not break and is no evidence.
+    Whatever the edges, every other line is in the column and no word that
+    Typst moved down would fit at the end of the line before, so the line
+    breaks hold with margins of different widths. Text in the background
+    or a watermark is left out of the page's margins.
+  - Placed text whose frame layout inlined, pieces of lines and inline
+    equations alone hug their lines.
+  - Whether a cell's frame survives depends on what it holds
+    (`Frame::should_inline`): layout inlines the first cell of every row
+    into the row's frame, which is still empty, and any cell that holds
+    little. A cell's frame is the smallest region holding the cell's
+    start tag and all it draws, if nothing of another cell (text, shapes,
+    images or the start tag of an empty cell) is inside it. Otherwise the
+    column is the extent of the cell's lines without what hangs (until
+    tables are native, phase 7). In such a column the widest line reaches
+    the end anyway, so justified needs two full lines.
+  - A line that sticks out by more than 0.5em is text Typst could not
+    break. The box widens to it, and every break in the paragraph becomes
+    forced with no wrapping, so PowerPoint can't re-flow the other lines
+    at the wider width.
+  - PowerPoint neither shrinks spaces (Typst does, to justify a line, down
+    to 2/3 by default) nor hangs punctuation into the margin. A box is
+    widened by what its widest line needs beyond its column as PowerPoint
+    sets it, on the side its alignment grows to, as long as that is less
+    than the room that would let PowerPoint pull a word up from the next
+    line.
+  - Spaces that Typst stretched count as narrower, so a stretched line
+    needs no widening.
+  - A paragraph joins a box only if the box's widening moves none of its
+    paragraphs: the edge a left- or right-aligned paragraph keeps, both
+    edges of a justified one, and the middle of a centred one
+    (`widens_alike`). Paragraphs have no `marR` in pptx 0.2.0 to make up
+    for it.
+  - A box of wrapping text gets up to 0.25em more room on its ragged side
+    (`spare_em`), within the room that brings no word up: a viewer that
+    measures text a little wider than Typst still fits each line.
+  - A box that hugs its lines gets `wrap="none"` unless Typst wrapped
+    them.
+- **Box settings.** Insets are 0, autofit is `none`, anchor is `top`, and the
+  shape is a text box (`txBox="1"`).
+- **Alignment and indents.**
+  - These are read from where lines start and end in the column, within
+    0.5pt. Lines are measured without hanging punctuation: upstream's
+    overhang table, applied to the last glyph that has an advance, so not
+    to a trimmed space.
+  - Centred: every line is balanced and at least one is indented.
+  - Justified: layout stretched or shrank the spaces of a line before the
+    last (or most of its ideographs), the lines after the first start at
+    one margin, at least one line before the last fills the column, and
+    the others end in a forced break. A ragged line can end at the
+    column's end by chance. With a margin (a hanging indent), the last line must stop short
+    of the column's end, or the lines are right-aligned.
+  - Right: every line ends at the column end and some start elsewhere.
+  - Otherwise left.
+  - Left and justified paragraphs take `marL` from the smallest start of
+    the lines after the first, clamped at 0, and `indent` from the first
+    line's start, never past the box's edge.
+  - RTL paragraphs set `rtl="1"` and swap left and right.
+- **Line breaks.**
+  - A break the text shows (after a space, soft hyphen, hyphen or
+    zero-width space) is soft. So is a break where the text has a line
+    break opportunity (UAX #14, as between ideographs) or an equation goes
+    on, and that either follows a full line in a justified paragraph or
+    comes where the next line's first segment, up to its first break
+    opportunity across items, would not have fitted. Any other break is
+    forced (`<a:br>`), with the spaces before it dropped: a `\` takes the
+    space before it along, so letters meet where Typst was told to break.
+  - Whether the next word would have fitted is measured as PowerPoint sets
+    the line: spaces whole, no hanging punctuation, and the space before
+    the word.
+  - A gap of two or more line spacings is an empty line: one extra forced
+    break per line.
+  - Layout draws a hyphenated line's hyphen as a soft hyphen (U+00AD). It
+    stays in the run, and so do soft hyphens in the text, so a viewer that
+    honours them breaks where Typst did. The hyphen some languages repeat
+    at the start of the next line is dropped.
+  - A break inside an inline equation (after an operator) gets a space, so
+    PowerPoint can break there.
+  - A gap between two items of a line wider than 0.2em, with no space at
+    either side, becomes a space: a heading's number (`h(0.3em)`), `h`.
+    The gap of an item in an inline box the other is not in starts at the
+    box's edge, as its inset is no space. The space keeps the next run's
+    font but none of its decorations.
+    Items repeated to fill a line (an outline's dots) are not spaced, as
+    the line would no longer fit; tab stops with leaders come with outlines.
+  - Typst wraps text against the paragraph's direction in directional
+    embeddings (U+202A to U+202C), not always both in one item. They are
+    dropped: runs are in reading order, and PowerPoint finds their
+    direction from their letters.
 - **Line spacing.**
-  - Set `lnSpc` in exact points from the measured baseline-to-baseline
-    distance of the laid-out lines. With the defaults that is about
-    `leading + cap height`, not `leading + font size`, which is 20–25% too
-    tall.
-  - Single-line paragraphs use `leading + cap height`.
-  - PowerPoint puts the first baseline at `box top + spcPts − descent`
-    (pagelayout's DrawingML layout does the same), so move the box up by
-    the difference from Typst's first baseline.
-- **Paragraph properties:**
-  - alignment and justification;
-  - first-line and hanging indent, read from line 0's x offset (whether
-    the first line was indented isn't stored on `ParElem`);
-  - `spcBef`/`spcAft` from block spacing;
-  - RTL from the text direction. `TextItem` has no direction and glyphs are
-    already in visual order, so use the paragraph's resolved direction.
-- **Run properties:**
-  - family, size, bold/italic, colour and alpha, highlight, BCP-47 `lang`, and
-    the latin/ea/cs font slots;
-  - underline, strike and highlight become run properties, and the shapes
-    that drew them are removed, so they don't appear twice;
-  - synthesised `super`/`sub` already shrink the text and shift the baseline.
-    Write the original size with DrawingML `baseline`, so the text isn't
-    shrunk twice. OpenType `sups`/`subs` keep their size.
-  - Weights other than regular and bold use the face's full name (e.g. "Inter
-    SemiBold") when installed, otherwise the nearest of regular and bold, with
-    a warning. Variable fonts take weight and slant from the font variations,
-    not from `FontInfo.variant`.
-- **Theme fonts.** Set the major and minor fonts to the document's heading and
-  body fonts, so restyling in PowerPoint behaves as a person would expect.
-- **Rotation and skew.** Rotated text uses `xfrm rot`. Skewed text gets no skew
-  and a warning.
+  - `lnSpc` is in exact points: the most common gap between adjacent
+    baselines. Single-line paragraphs use `0.65em + cap height`, Typst's
+    default.
+  - Viewers put the first baseline at `box top + spcPts − descent`, where
+    the descent is their own, not the font's. LibreOffice uses 0.2em for
+    every font (measured with four fonts whose descenders run from 0.21 to
+    0.37em; with it, baselines land within 0.5pt at 60pt). Third-party
+    measurements of PowerPoint 16 with percentage spacing found a
+    font-independent 0.24em; its exact spacing is unmeasured. The export
+    uses 0.2em (`exact_descent`) until PowerPoint is measured.
+  - `spcBef` is measured from where PowerPoint puts the previous
+    paragraph's last baseline (every line spaced alike), so a taller line
+    doesn't make the error grow. It is clamped at 0.
+- **Run properties.**
+  - The face is named by its legacy family (name ID 1) plus `b`/`i`. Static
+    weights other than regular and bold have their own legacy family (e.g.
+    "Inter SemiBold"), so they keep their weight. A variable font's `wght`
+    of 600 or more counts as bold; other weights warn.
+  - Size, colour with alpha, and BCP-47 `lang` (`lang-REGION`) are written
+    on every run. Adjacent pieces with equal style merge into one run.
+  - Every run sets `kern="100"`: Typst kerns text of every size, PowerPoint's
+    own text from 12pt. `text(kerning: false)` can't be told from a font
+    without kerning pairs in the frames and is not kept.
+  - Tracking becomes `spc`. Frames don't record it: it is the change from
+    the font's advances that at least two thirds of an item's glyphs share
+    (leaving out the last, spaces and ideographs), which kerning never
+    gives. A hyphen alone is too short to tell and keeps its line's.
+  - Underline, strike and highlight become run properties. Their shapes are
+    recognised by adjacency: a horizontal line (or, in a highlight, a filled
+    unstroked rect) next to a text item in the same region that spans the
+    shape's x range. They are then skipped, so they aren't drawn twice.
+    PowerPoint has no overline: it warns and is dropped. Underline colour
+    and thickness are not kept.
+  - A highlight takes the fill of the first filled shape inside it, and its
+    alpha is flattened over white, since PowerPoint draws highlights opaque.
+  - Synthesised `sub`/`super` shrink the text, so the run is written at the
+    size of the text next to it, with `baseline` −25% / +30% (PowerPoint's
+    own). OpenType `subs`/`sups` keep their size. Until equations are OMML,
+    inline equations are linearised: the pieces above and below a
+    fraction's bar (a horizontal line in the equation), within its width,
+    become `num/den`, with parentheses around a part that holds an
+    operator, inner fractions first; smaller pieces over or under a piece
+    on the baseline are its limits and follow it as a subscript and a
+    superscript; other smaller raised or lowered pieces (exponents,
+    indices) are written as `sub`/`super`. A lower limit stays on its
+    equation's line when it is under the equation's pieces. A line of
+    equations alone takes the baseline most of its largest pieces share.
+  - Gradients on text use their middle colour, and tilings use black, both
+    with a warning. Stroked text and skewed, stretched or mirrored text warn.
+- **Theme fonts.** The heading font (major) is the family with the most
+  characters in heading boxes, the body font (minor) the one with the most
+  in other boxes; each falls back to the other. Runs in those fonts refer
+  to the theme (`+mj-lt`/`+mn-lt` and the ea/cs slots), so changing the
+  theme's fonts restyles them. Other fonts are named in all three slots.
+- **Rotation.** Uniformly scaled and rotated text sets the size from the
+  scale and `xfrm rot` from the angle, normalised to [0, 360°) after
+  rounding to PowerPoint's 1/60000°. The box is built in the text's own
+  space and its centre is rotated back into place.
+- **Known limits.**
+  - `columns`: page-level text in columns shares the page's column.
+  - `text(dir:)` overriding the language's direction.
+  - PowerPoint does not hyphenate by itself: an edited paragraph breaks
+    only at the soft hyphens Typst used.
+  - A fixed-width block whose widest line fills it exactly, and whose
+    frame is the only evidence of its width, can't be told from a block
+    sized to its content; a single such line takes the column around it.
+  - A block with an inset asymmetric on the side no line shows gets the
+    other side's inset there.
+  - Each space that Typst shaped in a fallback font (Arabic or Hebrew
+    words with Latin spaces) is a run of its own. One run with separate
+    `latin`/`ea`/`cs` fonts, as a hand-made file has, needs the faces
+    chosen per script slot (planned with phase 5's font work).
+  - A centred page with no line at a margin gets Typst's default margins.
+  - Inline equations are runs until OMML: a fraction reads as a
+    superscript and a subscript.
+  - Text in a highlight that font fallback split, or a highlight with
+    `extent`, `radius` or `stroke`, is not recognised as highlighted (a
+    "shapes" warning); decoration matching moves into one pass with shapes
+    in phase 5.
 
 ### 3.3 Slides, titles and layouts
 
@@ -410,7 +627,7 @@ its approach and keep PDF untouched.
 The MVP is phases 1–6 plus the core of V.
 
 Each phase is reviewed independently before commit. Use a subagent, or
-`agy --model gemini-4-neon-high` in sandboxed read-only mode. Give the
+`agy --model claude-opus-5-5-high` in sandboxed read-only mode. Give the
 reviewer the diff and the sources, not our conclusions.
 
 ## 6. Verification
@@ -527,7 +744,13 @@ in phase V.
   a pinned sans family). Otherwise LibreOffice substitutes fonts and the
   comparison measures that instead.
 - **Automated:** LibreOffice headless with an isolated profile and the pinned
-  fonts renders the decks to PNG.
+  fonts renders the decks to PNG. (Phase 3 used this by hand: with fonts
+  both sides have, LibreOffice 26.8 breaks every line where Typst did,
+  justified and hyphenated text included, and puts baselines within 1pt
+  of Typst's once the descent is its own 0.2em (§3.2). It needs
+  `FONTCONFIG_FILE` pointing at the system font folders, or it
+  substitutes every font. Keynote's scripting stalls on its
+  import dialog, so it stays manual.)
   - Compare against the `render` stage with a loose SSIM threshold and
     per-box overlap checks, to catch gross layout errors and overflowing
     text.
@@ -543,7 +766,20 @@ in phase V.
   - links work;
   - notes are present;
   - changing the theme fonts restyles the text;
-  - no text overflows.
+  - no text overflows;
+  - hyphenated lines break at their soft hyphens, which are invisible
+    elsewhere;
+  - a justified line that ends in `<a:br>` is not stretched (else forced
+    breaks in justified paragraphs become new paragraphs);
+  - `marL`/`indent` of an `rtl="1"` paragraph apply at its right;
+  - the first baseline with exact spacing is where §3.2 puts it: measure
+    PowerPoint's descent (0.2em in LibreOffice, 0.24em seen with
+    percentage spacing) with fonts of very different descenders, such as
+    Avenir Next and Arial. Also measure a line with a subscript run: in
+    LibreOffice such a line sits about 2pt higher at 18pt, probably because
+    the lowered run's descent counts;
+  - a line with a soft-hyphen break is spaced like the others
+    (LibreOffice puts the line after one about 2pt lower).
 - **Editability A/B (once per milestone):** for one touying deck, rebuild it
   by hand in PowerPoint and compare the shape counts, placeholders used and
   text-box counts with the exported deck.

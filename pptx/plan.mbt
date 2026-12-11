@@ -25,12 +25,24 @@ priv struct DeckPlan {
   master_background : FillPlan?
   slides : Array[SlidePlan]
   properties : PropertiesPlan
+  /// The theme's fonts; `None` keeps the template's.
+  fonts : ThemeFonts?
 }
 
 ///|
 priv struct SlidePlan {
   /// The slide's own background; `None` shows the master's.
   background : FillPlan?
+  texts : Array[TextBoxPlan]
+}
+
+///|
+/// The theme's fonts, as PowerPoint names them (see `Face`).
+priv struct ThemeFonts {
+  /// The heading font.
+  major : String
+  /// The body font.
+  minor : String
 }
 
 ///|
@@ -65,7 +77,7 @@ fn plan_deck(
   info : @library.DocumentInfo,
   pages : Array[PageModel],
   options : PptxOptions,
-  warnings : Array[@library.SourceDiagnostic],
+  warnings : Warnings,
 ) -> DeckPlan {
   let (width, height) = plan_sizes(pages, warnings)
   let fills = plan_fills(pages, warnings)
@@ -73,12 +85,13 @@ fn plan_deck(
     fills[0] is Some(_) &&
     fills.iter().all(fill => fill == fills[0])
   let master_background = if shared { fills[0] } else { None }
-  let slides = fills.map(fill => {
+  let slides = pages.mapi((i, page) => {
     background: if shared {
       None
     } else {
-      fill
+      fills[i]
     },
+    texts: plan_text(page, page_fit(page.size, width, height), warnings),
   })
   {
     width,
@@ -86,6 +99,58 @@ fn plan_deck(
     master_background,
     slides,
     properties: plan_properties(info, options),
+    fonts: theme_fonts(slides),
+  }
+}
+
+///|
+/// How a page fits on a slide: scaled to fit and centred.
+fn page_fit(size : @library.Size, width : Int64, height : Int64) -> PageFit {
+  let (w, h) = page_emu(size)
+  let scale = @cmp.minimum(width.to_double() / w, height.to_double() / h)
+  {
+    scale,
+    dx: (width.to_double() - w * scale) / 2.0 / emu_per_pt,
+    dy: (height.to_double() - h * scale) / 2.0 / emu_per_pt,
+  }
+}
+
+///|
+/// The theme fonts: the fonts of most heading and body text.
+///
+/// Runs in these fonts refer to the theme, so that changing the theme's
+/// fonts in PowerPoint restyles the deck.
+fn theme_fonts(slides : Array[SlidePlan]) -> ThemeFonts? {
+  let heading : Map[String, Int32] = Map([])
+  let body : Map[String, Int32] = Map([])
+  for slide in slides {
+    for text in slide.texts {
+      let counts = if text.heading { heading } else { body }
+      for par in text.paragraphs {
+        for piece in par.pieces {
+          if piece is Run(run, style) {
+            counts[style.font] = counts.get(style.font).unwrap_or(0) +
+              run.length()
+          }
+        }
+      }
+    }
+  }
+  let most = (counts : Map[String, Int32]) => {
+    let mut best = None
+    for font, count in counts {
+      match best {
+        Some((_, n)) if n >= count => ()
+        _ => best = Some((font, count))
+      }
+    }
+    best.map(b => b.0)
+  }
+  match (most(heading), most(body)) {
+    (Some(major), Some(minor)) => Some({ major, minor, })
+    (Some(font), None) | (None, Some(font)) =>
+      Some({ major: font, minor: font, })
+    (None, None) => None
   }
 }
 
@@ -93,12 +158,9 @@ fn plan_deck(
 /// The slide size, in EMU.
 ///
 /// The first page sets it, scaled into PowerPoint's limits when needed. A
-/// deck has one slide size, so pages of another size are reported; phase 3
-/// places their content scaled to fit and centred.
-fn plan_sizes(
-  pages : Array[PageModel],
-  warnings : Array[@library.SourceDiagnostic],
-) -> (Int64, Int64) {
+/// deck has one slide size, so pages of another size are reported, and
+/// their content is scaled to fit and centred (`page_fit`).
+fn plan_sizes(pages : Array[PageModel], warnings : Warnings) -> (Int64, Int64) {
   guard pages.length() > 0 else {
     // PowerPoint's default 4:3 slide.
     return (9_144_000L, 6_858_000L)
@@ -110,21 +172,19 @@ fn plan_sizes(
   let mut s = 1.0
   if w0 > max || h0 > max {
     s = @cmp.minimum(max / w0, max / h0)
-    warnings.push(
-      @library.SourceDiagnostic::warning(
-        @syntax.DiagSpan::detached(),
-        "the pages are larger than PowerPoint's largest slide (56 in)",
-      ).with_hint("the slides are scaled down to fit"),
+    warnings.once(
+      @syntax.Span::detached(),
+      "the pages are larger than PowerPoint's largest slide (56 in)",
+      hint="the slides are scaled down to fit",
     )
   } else if w0 < min || h0 < min {
     let up = @cmp.maximum(min / w0, min / h0)
     if w0 * up <= max && h0 * up <= max {
       s = up
-      warnings.push(
-        @library.SourceDiagnostic::warning(
-          @syntax.DiagSpan::detached(),
-          "the pages are smaller than PowerPoint's smallest slide (1 in)",
-        ).with_hint("the slides are scaled up to fit"),
+      warnings.once(
+        @syntax.Span::detached(),
+        "the pages are smaller than PowerPoint's smallest slide (1 in)",
+        hint="the slides are scaled up to fit",
       )
     }
   }
@@ -132,13 +192,10 @@ fn plan_sizes(
   let height = clamp_slide(h0 * s)
   if width.to_double() != (w0 * s).round() ||
     height.to_double() != (h0 * s).round() {
-    warnings.push(
-      @library.SourceDiagnostic::warning(
-        @syntax.DiagSpan::detached(),
-        "the pages' aspect ratio is outside what PowerPoint supports (1:56 to 56:1)",
-      ).with_hint(
-        "the slides have the nearest supported shape and the pages are scaled to fit",
-      ),
+    warnings.once(
+      @syntax.Span::detached(),
+      "the pages' aspect ratio is outside what PowerPoint supports (1:56 to 56:1)",
+      hint="the slides have the nearest supported shape and the pages are scaled to fit",
     )
   }
   let resized = []
@@ -164,11 +221,10 @@ fn plan_sizes(
     } else {
       "pages \{list} are"
     }
-    warnings.push(
-      @library.SourceDiagnostic::warning(
-        @syntax.DiagSpan::detached(),
-        "a PPTX deck has one slide size, but the pages have different sizes",
-      ).with_hint("\{which} scaled to fit the size of the first page"),
+    warnings.once(
+      @syntax.Span::detached(),
+      "a PPTX deck has one slide size, but the pages have different sizes",
+      hint="\{which} scaled to fit the size of the first page",
     )
   }
   (width, height)
@@ -199,36 +255,26 @@ fn clamp_slide(emu : Double) -> Int64 {
 /// The background of each page.
 fn plan_fills(
   pages : Array[PageModel],
-  warnings : Array[@library.SourceDiagnostic],
+  warnings : Warnings,
 ) -> Array[FillPlan?] {
-  let mut gradient_warned = false
-  let mut tiling_warned = false
   pages.map(page => {
     match page.fill {
       None => None
       Some(Solid(color)) => Some(SolidPlan(rgba(color)))
       Some(Gradient(gradient)) => {
-        if !gradient_warned {
-          gradient_warned = true
-          warnings.push(
-            @library.SourceDiagnostic::warning(
-              @syntax.DiagSpan::detached(),
-              "PPTX export does not support gradient page backgrounds yet",
-            ).with_hint("the slide background is the gradient's middle colour"),
-          )
-        }
+        warnings.once(
+          @syntax.Span::detached(),
+          "PPTX export does not support gradient page backgrounds yet",
+          hint="the slide background is the gradient's middle colour",
+        )
         Some(SolidPlan(rgba(gradient.sample(Ratio(@library.Ratio::new(0.5))))))
       }
       Some(Tiling(_)) => {
-        if !tiling_warned {
-          tiling_warned = true
-          warnings.push(
-            @library.SourceDiagnostic::warning(
-              @syntax.DiagSpan::detached(),
-              "PowerPoint has no equivalent of a tiling page background",
-            ).with_hint("the slide shows the master background instead"),
-          )
-        }
+        warnings.once(
+          @syntax.Span::detached(),
+          "PowerPoint has no equivalent of a tiling page background",
+          hint="the slide shows the master background instead",
+        )
         None
       }
     }
@@ -310,16 +356,14 @@ fn pad(n : Int32, width : Int32) -> String {
 ///
 /// Later phases replace each of these with an emitter or a native
 /// degradation (plan §0.1).
-fn report_pending(
-  pages : Array[PageModel],
-  warnings : Array[@library.SourceDiagnostic],
-) -> Unit {
-  let pending : Map[String, @syntax.Span] = Map([])
+fn report_pending(pages : Array[PageModel], warnings : Warnings) -> Unit {
   for page in pages {
-    find_pending(page.root, @syntax.Span::detached(), pending)
-  }
-  for message, span in pending {
-    warnings.push(@library.SourceDiagnostic::warning_at(span, message))
+    find_pending(
+      page.root,
+      @syntax.Span::detached(),
+      Decorations::none(),
+      warnings,
+    )
   }
 }
 
@@ -327,91 +371,49 @@ fn report_pending(
 fn find_pending(
   block : Block,
   outer : @syntax.Span,
-  pending : Map[String, @syntax.Span],
+  deco : Decorations,
+  warnings : Warnings,
 ) -> Unit {
   let span = if block.span().is_detached() { outer } else { block.span() }
+  let deco = deco.within(block.kind)
   // Content that draws nothing (hidden content, a hidden touying heading)
   // loses nothing.
   if block.kind.pending() is Some(what) && has_leaves(block) {
-    note_pending(pending, "PPTX export does not support \{what} yet", span)
+    warnings.once(span, "PPTX export does not support \{what} yet")
   }
-  for child in block.children {
+  for i, child in block.children {
     match child {
-      Sub(sub) => find_pending(sub, span, pending)
-      Leaf(Text(text)) => {
-        let first = if text.glyphs.length() > 0 {
-          text.glyphs[0].span
-        } else {
-          @syntax.Span::detached()
-        }
-        let at = if first.is_detached() { span } else { first }
-        note_pending(pending, "PPTX export does not support text yet", at)
-      }
-      Leaf(Shape(_, at)) =>
-        note_pending(
-          pending,
+      Sub(sub) => find_pending(sub, span, deco, warnings)
+      // Decorations are properties of the text (see `text.mbt`).
+      Leaf({ item: Shape(_, _), .. }) if deco.draws_at(block.children, i) => ()
+      Leaf({ item: Shape(_, at), .. }) =>
+        warnings.once(
+          if at.is_detached() {
+            span
+          } else {
+            at
+          },
           "PPTX export does not support shapes yet",
+        )
+      Leaf({ item: Image(_, _, at), .. }) =>
+        warnings.once(
           if at.is_detached() {
             span
           } else {
             at
           },
-        )
-      Leaf(Image(_, _, at)) =>
-        note_pending(
-          pending,
           "PPTX export does not support images yet",
-          if at.is_detached() {
-            span
-          } else {
-            at
-          },
         )
-      // Links sit on text, which is reported already.
-      Leaf(Link(_, _)) => ()
-      Leaf(Group(_) | Tag(_)) => ()
+      Leaf(_) => ()
     }
   }
 }
 
 ///|
-/// Record the first located span of a message, or a detached one when none
-/// has a location.
-fn note_pending(
-  pending : Map[String, @syntax.Span],
-  message : String,
-  span : @syntax.Span,
-) -> Unit {
-  match pending.get(message) {
-    None => pending[message] = span
-    Some(old) if old.is_detached() && !span.is_detached() =>
-      pending[message] = span
-    Some(_) => ()
-  }
-}
-
-///|
 /// What a block is, for the warning that the export does not carry it yet;
-/// `None` for blocks that only structure the tree.
+/// `None` for blocks that the export carries, if only as positioned text.
 fn BlockKind::pending(self : BlockKind) -> String? {
   match self {
-    Root | Detached(_) => None
-    Artifact(kind) =>
-      Some(
-        match kind {
-          Header => "page headers"
-          Footer => "page footers"
-          Watermark => "watermarks"
-          Background => "page background content"
-          PageNumber => "page numbers"
-          Pagination => "pagination artifacts"
-          Hidden => "hidden content"
-          Other => "artifacts"
-        },
-      )
-    DocTitle => Some("document titles")
-    Heading => Some("headings")
-    Par => Some("paragraphs")
     List(kind) =>
       Some(
         match kind {
@@ -421,30 +423,33 @@ fn BlockKind::pending(self : BlockKind) -> String? {
           Bibliography => "bibliographies"
         },
       )
-    ItemLabel | ItemBody | TermLabel | TermBody | BibEntry => None
-    Outline | OutlineEntry => Some("outlines")
-    Figure | Caption => Some("figures")
-    Image => Some("images")
-    Equation => Some("equations")
+    Equation(_) => Some("equations")
     Table | TableCell(_) => Some("tables")
-    Grid | GridCell(_) => Some("grids")
-    Quote => Some("quotes")
-    Code(_) | CodeLine => Some("raw text")
-    Footnote | FootnoteEntry => Some("footnotes")
-    Float => Some("floating placement")
-    Inline(kind) =>
-      Some(
-        match kind {
-          Strong => "strong text"
-          Emph => "emphasized text"
-          Underline => "underlines"
-          Overline => "overlines"
-          Strike => "strikethrough"
-          Highlight => "highlights"
-          Sub => "subscripts"
-          Super => "superscripts"
-          Link => "links"
-        },
-      )
+    Inline(Link) => Some("links")
+    Root
+    | Detached(_)
+    | Artifact(_)
+    | DocTitle
+    | Heading
+    | Par
+    | ItemLabel
+    | ItemBody
+    | TermLabel
+    | TermBody
+    | BibEntry
+    | Outline
+    | OutlineEntry
+    | Figure
+    | Caption
+    | Image
+    | Grid
+    | GridCell(_)
+    | Quote(_)
+    | Code(_)
+    | CodeLine
+    | Footnote
+    | FootnoteEntry
+    | Placed
+    | Inline(_) => None
   }
 }

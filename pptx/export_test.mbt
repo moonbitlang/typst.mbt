@@ -150,7 +150,8 @@ test "content that is not exported yet is reported once per kind" {
     (
       #|Some text. #rect() #rect()
       #|#pagebreak()
-      #|More text.
+      #|- An item
+      #|- Another item
     ),
   )
   inspect(deck is Some(_), content="true")
@@ -158,9 +159,8 @@ test "content that is not exported yet is reported once per kind" {
     warnings,
     content=(
       #|[
-      #|  "PPTX export does not support paragraphs yet",
-      #|  "PPTX export does not support text yet",
       #|  "PPTX export does not support shapes yet",
+      #|  "PPTX export does not support lists yet",
       #|]
     ),
   )
@@ -169,7 +169,7 @@ test "content that is not exported yet is reported once per kind" {
 ///|
 test "strict export turns warnings into errors" {
   let (deck, warnings, errors) = export_markup(
-    "Some text.",
+    "- An item",
     options=@pptx.PptxOptions::new(strict=true),
   )
   inspect(deck is Some(_), content="false")
@@ -177,10 +177,7 @@ test "strict export turns warnings into errors" {
   debug_inspect(
     errors,
     content=(
-      #|[
-      #|  "PPTX export does not support paragraphs yet",
-      #|  "PPTX export does not support text yet",
-      #|]
+      #|["PPTX export does not support lists yet"]
     ),
   )
 }
@@ -271,7 +268,7 @@ test "the same document gives the same bytes" {
 
 ///|
 test "warnings point at the content and strict errors keep the location" {
-  let report = @doc.Document([@doc.Markup("Some text.")]).compile_paged(
+  let report = @doc.Document([@doc.Markup("- An item\n\n#rect()")]).compile_paged(
     @doc.DocWorld::in_memory(),
   )
   let lenient = report.pptx()
@@ -303,4 +300,114 @@ test "content that draws nothing gives no warning" {
     ),
   )
   debug_inspect(warnings, content="[]")
+}
+
+///|
+/// A slide's XML.
+fn slide_xml(deck : @presentation.Presentation, slide : Int32) -> String raise {
+  @utf8.decode(Bytes::from_array(deck.slide_at(slide).serialize()))
+}
+
+///|
+/// The text body of a shape, as written.
+fn text_body_xml(xml : String, name : String) -> String {
+  let start = xml.find("name=\"\{name}\"").unwrap_or(0)
+  let rest = xml[start:].to_owned()
+  let body = rest.find("<p:txBody>").unwrap_or(0)
+  let end = rest.find("</p:txBody>").unwrap_or(rest.length())
+  rest[body:end + "</p:txBody>".length()].to_owned()
+}
+
+///|
+test "text becomes text boxes that PowerPoint can edit" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#show heading: set text(font: "New Computer Modern")
+      #|= Title
+      #|Body text with *bold* and #text(font: "DejaVu Sans Mono")[mono]. \
+      #|Next line.
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  let deck = deck.unwrap()
+  let shapes = deck.slide_at(0).shapes.map(shape => {
+    guard shape is AutoShape(auto) else { return "other" }
+    let text = auto.text_body.map(body => {
+      body.paragraphs.map(p => p.plain_text()).join(" | ")
+    })
+    "\{auto.name} \{auto.is_text_box()} \{text.unwrap_or("")}"
+  })
+  debug_inspect(
+    shapes,
+    content=(
+      #|[
+      #|  "TextBox 1 true Title",
+      #|  "TextBox 2 true Body text with bold and mono.\nNext line.",
+      #|]
+    ),
+  )
+  let theme = deck.themes()[0].font_scheme
+  inspect(
+    "\{theme.major_font.latin} / \{theme.minor_font.latin}",
+    content=(
+      #|NewComputerModern10 / Libertinus Serif
+    ),
+  )
+  inspect(
+    text_body_xml(slide_xml(deck, 0), "TextBox 2"),
+    content=(
+      #|<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr><a:lnSpc><a:spcPts val="1439"/></a:lnSpc></a:pPr><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Body text with </a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>bold</a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t> and </a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="DejaVu Sans Mono"/><a:ea typeface="DejaVu Sans Mono"/><a:cs typeface="DejaVu Sans Mono"/></a:rPr><a:t>mono</a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>.</a:t></a:r><a:br><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr></a:br><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Next line.</a:t></a:r><a:endParaRPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:endParaRPr></a:p></p:txBody>
+    ),
+  )
+}
+
+///|
+test "text properties stay within DrawingML's ranges" {
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 21.37pt)
+      #|#set par(hanging-indent: 1em)
+      #|#highlight[Highlighted] text that wraps. #lorem(40)
+      #|#rotate(360deg)[Full turn] #rotate(-90deg)[Quarter turn]
+    ),
+  )
+  let xml = slide_xml(deck.unwrap(), 0)
+  let found = (pattern : String) => {
+    let values = []
+    let mut rest = xml[:]
+    while rest.find(pattern) is Some(i) {
+      let after = rest[i + pattern.length():]
+      let end = after.find("\"").unwrap_or(0)
+      values.push(after[:end].to_owned())
+      rest = after
+    }
+    values
+  }
+  // PowerPoint draws a highlight opaque: Typst's translucent yellow, on
+  // white.
+  debug_inspect(
+    found("<a:highlight><a:srgbClr val=\""),
+    content=(
+      #|["FFFE69"]
+    ),
+  )
+  debug_inspect(
+    found(" rot=\""),
+    content=(
+      #|["16200000"]
+    ),
+  )
+  debug_inspect(
+    found(" marL=\""),
+    content=(
+      #|["139700"]
+    ),
+  )
+  debug_inspect(
+    found(" indent=\""),
+    content=(
+      #|["-139700"]
+    ),
+  )
 }

@@ -20,8 +20,9 @@ pub fn pptx(
   document : @layout.PagedDocument,
   options : PptxOptions,
 ) -> @library.Warned[Result[Bytes, Array[@library.SourceDiagnostic]]] {
-  let warnings = []
-  let output = convert(document, options, warnings)
+  let found = Warnings::new()
+  let output = convert(document, options, found)
+  let warnings = found.diagnostics()
   if options.strict && output is Ok(_) && warnings.length() > 0 {
     let errors = warnings.map(strict_error)
     return { output: Err(errors), warnings: [], }
@@ -33,7 +34,7 @@ pub fn pptx(
 fn convert(
   document : @layout.PagedDocument,
   options : PptxOptions,
-  warnings : Array[@library.SourceDiagnostic],
+  warnings : Warnings,
 ) -> Result[Bytes, Array[@library.SourceDiagnostic]] {
   let pages = walk(document)
   report_pending(pages, warnings)

@@ -2,17 +2,24 @@ import {
   "moonbitlang/typst/library",
   "moonbitlang/typst/layout",
   "moonbitlang/typst/syntax",
+  "moonbitlang/typst/otf",
+  "moonbitlang/typst/linebreak",
+  "moonbitlang/typst/bidi",
   "moonbitlang/pptx/presentation",
   "moonbitlang/pptx/slide",
   "moonbitlang/pptx/oxml",
   "moonbitlang/pptx/units",
+  "moonbitlang/pptx/theme",
   "moonbitlang/core/cmp",
+  "moonbitlang/core/math",
+  "moonbitlang/core/double",
 }
 
 import {
   "moonbitlang/typst/doc",
   "moonbitlang/pptx/presentation",
   "moonbitlang/core/debug",
+  "moonbitlang/core/encoding/utf8",
 } for "test"
 
 import {

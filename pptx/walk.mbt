@@ -22,8 +22,6 @@
 // blocks still open at the end of the document are dropped silently: the
 // tree is only a guide for placing frame items, and every item is kept.
 //
-// Phase 3 adds each frame item's transform to the page, which positions
-// need.
 
 ///|
 /// One page as the later stages see it.
@@ -70,7 +68,15 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
     .iter()
     .map(page => {
       walker.start_page()
-      walker.visit_frame(page.frame)
+      let region = {
+        ts: @library.Transform::identity(),
+        size: page.frame.size(),
+        page: true,
+        hard: true,
+        turned: false,
+        parent: None,
+      }
+      walker.visit_frame(page.frame, region)
       walker.attach(walker.root, [])
       prune(walker.root)
       {
@@ -144,21 +150,39 @@ fn Walker::remember(
 }
 
 ///|
-fn Walker::visit_frame(self : Walker, frame : @library.Frame) -> Unit {
+fn Walker::visit_frame(
+  self : Walker,
+  frame : @library.Frame,
+  region : Region,
+) -> Unit {
   for entry in frame.items() {
-    match entry.1 {
-      Group(group) =>
-        match group.parent {
-          Some(parent) => self.visit_detached(group.frame, parent)
-          None => self.visit_frame(group.frame)
+    let (pos, item) = entry
+    match item {
+      Group(group) => {
+        let inner = {
+          ts: region.ts
+          .pre_concat(@library.Transform::translate(pos.x, pos.y))
+          .pre_concat(group.transform),
+          size: group.frame.size(),
+          page: false,
+          hard: group.frame.kind() is Hard,
+          turned: !group.transform.is_identity(),
+          parent: Some(region),
         }
+        match group.parent {
+          Some(parent) => self.visit_detached(group.frame, inner, parent)
+          None => self.visit_frame(group.frame, inner)
+        }
+      }
       Tag(Start(elem, flags)) =>
         if flags.tagged && classify(elem, self.current().kind) is Some(kind) {
-          self.push(Block::new(kind, Some(elem)))
+          let block = Block::new(kind, Some(elem))
+          block.start = Some(region)
+          self.push(block)
         }
       Tag(End(loc, _, flags)) => if flags.tagged { self.close(loc) }
-      Text(_) | Shape(_, _) | Image(_, _, _) | Link(_, _) as item =>
-        self.current().children.push(Leaf(item))
+      Text(_) | Shape(_, _) | Image(_, _, _) | Link(_, _) =>
+        self.current().children.push(Leaf({ item, pos, region, }))
     }
   }
 }
@@ -168,6 +192,7 @@ fn Walker::visit_frame(self : Walker, frame : @library.Frame) -> Unit {
 fn Walker::visit_detached(
   self : Walker,
   frame : @library.Frame,
+  region : Region,
   parent : @library.FrameParent,
 ) -> Unit {
   let depth = self.stack.length()
@@ -186,7 +211,7 @@ fn Walker::visit_detached(
     }
   }
   self.deferred.push([])
-  self.visit_frame(frame)
+  self.visit_frame(frame, region)
   // Keep what is still open for the next group with the same parent.
   if self.stack.length() > depth + 1 {
     self.unfinished[parent.location] = self.stack[depth + 1:].to_owned()
@@ -332,7 +357,7 @@ fn prune(block : Block) -> Unit {
 fn classify(elem : @library.Content, parent : BlockKind) -> BlockKind? {
   let styles = @library.StyleChain::empty()
   if @library.HideElem::of(elem) is Some(_) {
-    Some(Artifact(Hidden))
+    Some(Artifact(Other))
   } else if @library.ArtifactElem::of(elem) is Some(artifact) {
     Some(
       Artifact(
@@ -342,13 +367,18 @@ fn classify(elem : @library.Content, parent : BlockKind) -> BlockKind? {
           Watermark => Watermark
           Background => Background
           PageNumber => PageNumber
-          LineNumber | PaginationOther | Layout => Pagination
-          Redaction | Bates | Page | Other => Other
+          LineNumber
+          | PaginationOther
+          | Layout
+          | Redaction
+          | Bates
+          | Page
+          | Other => Other
         },
       ),
     )
   } else if @library.RepeatElem::of(elem) is Some(_) {
-    Some(Artifact(Pagination))
+    Some(Artifact(Other))
   } else if @library.PdfPdfMarkerTag::of(elem) is Some(tag) {
     match tag.kind() {
       OutlineBody => Some(Outline)
@@ -378,8 +408,8 @@ fn classify(elem : @library.Content, parent : BlockKind) -> BlockKind? {
     Some(Caption)
   } else if @library.ImageElem::of(elem) is Some(_) {
     Some(Image)
-  } else if @library.EquationElem::of(elem) is Some(_) {
-    Some(Equation)
+  } else if @library.EquationElem::of(elem) is Some(equation) {
+    Some(Equation(equation.block(styles)))
   } else if @library.TableElem::of(elem) is Some(_) {
     Some(Table)
   } else if @library.TableCell::of(elem) is Some(cell) {
@@ -399,8 +429,8 @@ fn classify(elem : @library.Content, parent : BlockKind) -> BlockKind? {
     Some(Footnote)
   } else if @library.FootnoteEntry::of(elem) is Some(_) {
     Some(FootnoteEntry)
-  } else if @library.QuoteElem::of(elem) is Some(_) {
-    Some(Quote)
+  } else if @library.QuoteElem::of(elem) is Some(quote) {
+    Some(Quote(quote.block(styles)))
   } else if @library.RawElem::of(elem) is Some(raw) {
     Some(Code(raw.block(styles)))
   } else if @library.RawLine::of(elem) is Some(_) {
@@ -409,18 +439,10 @@ fn classify(elem : @library.Content, parent : BlockKind) -> BlockKind? {
     } else {
       None
     }
-  } else if @library.PlaceElem::of(elem) is Some(place) {
-    if place.float(styles) {
-      Some(Float)
-    } else {
-      None
-    }
+  } else if @library.PlaceElem::of(elem) is Some(_) {
+    Some(Placed)
   } else if @library.ParElem::of(elem) is Some(_) {
     Some(Par)
-  } else if @library.StrongElem::of(elem) is Some(_) {
-    Some(Inline(Strong))
-  } else if @library.EmphElem::of(elem) is Some(_) {
-    Some(Inline(Emph))
   } else if @library.SubElem::of(elem) is Some(_) {
     Some(Inline(Sub))
   } else if @library.SuperElem::of(elem) is Some(_) {

@@ -11,7 +11,7 @@
 /// location; the later parts are continuations.
 ///
 /// Inline blocks (`Inline`) are transparent: when formatting spans a
-/// paragraph break, a `strong` block holds the paragraphs it spans.
+/// paragraph break, an `underline` block holds the paragraphs it spans.
 priv struct Block {
   kind : BlockKind
   /// The element whose tags delimit the block; `None` for the page root and
@@ -21,6 +21,11 @@ priv struct Block {
   /// Whether the block continues one on an earlier page or one that an
   /// overlapping end tag closed.
   continued : Bool
+  /// The region the block's start tag is in. Layout puts it where the
+  /// block's frame begins, even when the block draws nothing, so it shows
+  /// which frame a cell's content went into. `None` for the root and for
+  /// continuations.
+  mut start : Region?
   children : Array[Child]
 }
 
@@ -28,7 +33,75 @@ priv struct Block {
 priv enum Child {
   Sub(Block)
   /// A text, shape, image or link frame item.
-  Leaf(@library.FrameItem)
+  Leaf(Placed)
+}
+
+///|
+/// A frame item and where it is.
+priv struct Placed {
+  item : @library.FrameItem
+  /// The item's position in the frame of its region.
+  pos : @library.Point
+  region : Region
+}
+
+///|
+/// The frame an item is directly in: the page's frame or a group's.
+///
+/// Line frames are usually inlined into the frame around them, so the region
+/// of a line of text is the nearest frame that was not: a block, a box, a
+/// cell, a transformed group or the page.
+priv struct Region {
+  /// The region's coordinates to the page's.
+  ts : @library.Transform
+  size : @library.Size
+  /// Whether the region is the page itself, whose margins the frames do not
+  /// record.
+  page : Bool
+  /// Whether the frame has a size of its own: a block's, a box's or the
+  /// page's. Layout inlines only soft frames (lines, cell contents) into the
+  /// frame around them, and only when they are small, so a soft frame says
+  /// nothing reliable about the text's column.
+  hard : Bool
+  /// Whether the group turns or scales its frame.
+  turned : Bool
+  /// The region the group is in; `None` for the page.
+  parent : Region?
+}
+
+///|
+/// The nearest frame around the region's items that layout kept for what it
+/// is: a hard frame, a turned group or the page.
+fn Region::frame(self : Region) -> Region {
+  let mut region = self
+  while !(region.page || region.hard || region.turned) &&
+        region.parent is Some(parent) {
+    region = parent
+  }
+  region
+}
+
+///|
+/// The smallest region that holds both regions.
+fn Region::common(self : Region, other : Region) -> Region {
+  let mut region = self
+  while !other.within(region) && region.parent is Some(parent) {
+    region = parent
+  }
+  region
+}
+
+///|
+/// Whether a region is `other` or inside it.
+fn Region::within(self : Region, other : Region) -> Bool {
+  let mut region = Some(self)
+  while region is Some(r) {
+    if physical_equal(r, other) {
+      return true
+    }
+    region = r.parent
+  }
+  false
 }
 
 ///|
@@ -62,7 +135,8 @@ priv enum BlockKind {
   Figure
   Caption
   Image
-  Equation
+  /// An equation; `true` if it is a block.
+  Equation(Bool)
   Table
   /// A table cell; `true` for a repeated header or footer cell, which a
   /// slide shows again.
@@ -70,15 +144,17 @@ priv enum BlockKind {
   Grid
   /// A grid cell; `true` for a repeated header or footer cell.
   GridCell(Bool)
-  Quote
+  /// A quote; `true` if it is a block.
+  Quote(Bool)
   /// Raw text; `true` if it is a block.
   Code(Bool)
   CodeLine
   /// A footnote reference in the text.
   Footnote
   FootnoteEntry
-  /// A floating `place`.
-  Float
+  /// Content placed with `place`, floating or not: it is positioned on
+  /// its own.
+  Placed
   /// Inline formatting and links. Their visible effect is in the text
   /// items; the export needs them to tell decorations from shapes and to
   /// put links on runs.
@@ -93,10 +169,8 @@ priv enum ArtifactKind {
   /// The page's `background` (or `foreground`, when tagged).
   Background
   PageNumber
-  /// Other pagination artifacts: line numbers, repeated content.
-  Pagination
-  /// Content hidden with `hide`.
-  Hidden
+  /// Line numbers, repeated content, content hidden with `hide` and other
+  /// artifacts.
   Other
 }
 
@@ -109,9 +183,10 @@ priv enum ListKind {
 }
 
 ///|
+///
+/// Strong and emphasized text are not blocks: their effect is the face of
+/// the text.
 priv enum InlineKind {
-  Strong
-  Emph
   Underline
   Overline
   Strike
@@ -123,7 +198,7 @@ priv enum InlineKind {
 
 ///|
 fn Block::new(kind : BlockKind, elem : @library.Content?) -> Block {
-  { kind, elem, continued: false, children: [], }
+  { kind, elem, continued: false, start: None, children: [], }
 }
 
 ///|
@@ -139,5 +214,11 @@ fn Block::span(self : Block) -> @syntax.Span {
 /// An empty copy of the block, for its continuation on another page or
 /// after an overlapping tag closed it.
 fn Block::continuation(self : Block) -> Block {
-  { kind: self.kind, elem: self.elem, continued: true, children: [], }
+  {
+    kind: self.kind,
+    elem: self.elem,
+    continued: true,
+    start: None,
+    children: [],
+  }
 }

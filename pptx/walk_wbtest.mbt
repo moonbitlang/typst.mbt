@@ -18,7 +18,13 @@ fn tree(markup : String) -> String raise {
 }
 
 ///|
-fn dump(block : Block, depth : Int32, out : StringBuilder) -> Unit {
+fn dump(
+  block : Block,
+  depth : Int32,
+  out : StringBuilder,
+  deco~ : Decorations = Decorations::none(),
+) -> Unit {
+  let deco = deco.within(block.kind)
   let text = StringBuilder()
   let flush = () => {
     let s = text.to_string()
@@ -27,24 +33,26 @@ fn dump(block : Block, depth : Int32, out : StringBuilder) -> Unit {
       text.reset()
     }
   }
-  for child in block.children {
+  for i, child in block.children {
     match child {
       Sub(sub) => {
         flush()
         let more = if sub.continued { " (continued)" } else { "" }
         out.write_string("  ".repeat(depth) + kind_name(sub.kind) + more + "\n")
-        dump(sub, depth + 1, out)
+        dump(sub, depth + 1, out, deco~)
       }
-      Leaf(Text(item)) => text.write_string(item.text)
-      Leaf(Shape(_, _)) => {
+      Leaf({ item: Text(item), .. }) => text.write_string(item.text)
+      // Decorations become properties of the text.
+      Leaf({ item: Shape(_, _), .. }) if deco.draws_at(block.children, i) => ()
+      Leaf({ item: Shape(_, _), .. }) => {
         flush()
         out.write_string("  ".repeat(depth) + "<shape>\n")
       }
-      Leaf(Image(_, _, _)) => {
+      Leaf({ item: Image(_, _, _), .. }) => {
         flush()
         out.write_string("  ".repeat(depth) + "<image>\n")
       }
-      Leaf(Link(_, _)) => {
+      Leaf({ item: Link(_, _), .. }) => {
         flush()
         out.write_string("  ".repeat(depth) + "<link>\n")
       }
@@ -67,8 +75,6 @@ fn kind_name(kind : BlockKind) -> String {
         Watermark => "watermark"
         Background => "background"
         PageNumber => "page-number"
-        Pagination => "pagination"
-        Hidden => "hidden"
         Other => "other"
       }) +
       ")"
@@ -89,22 +95,20 @@ fn kind_name(kind : BlockKind) -> String {
     Figure => "figure"
     Caption => "caption"
     Image => "image"
-    Equation => "equation"
+    Equation(_) => "equation"
     Table => "table"
     TableCell(false) => "cell"
     TableCell(true) => "cell(repeated)"
     Grid => "grid"
     GridCell(false) => "grid-cell"
     GridCell(true) => "grid-cell(repeated)"
-    Quote => "quote"
+    Quote(_) => "quote"
     Code(true) => "raw-block"
     Code(false) => "raw"
     CodeLine => "raw-line"
     Footnote => "footnote"
     FootnoteEntry => "footnote-entry"
-    Float => "float"
-    Inline(Strong) => "strong"
-    Inline(Emph) => "emph"
+    Placed => "place"
     Inline(Underline) => "underline"
     Inline(Overline) => "overline"
     Inline(Strike) => "strike"
@@ -131,10 +135,7 @@ test "headings and paragraphs" {
       #|  heading
       #|    "Intro"
       #|  par
-      #|    "Some "
-      #|    strong
-      #|      "bold"
-      #|    " text."
+      #|    "Some bold text."
       #|  par
       #|    "Second paragraph."
       #|
@@ -186,8 +187,7 @@ test "nested lists, enums and terms" {
       #|  terms
       #|    description
       #|      term
-      #|        strong
-      #|          "Term"
+      #|        "Term"
       #|      artifact(other)
       #|      "Description"
       #|
@@ -317,7 +317,7 @@ test "footnotes and floats are detached where they are placed" {
       #|          "1"
       #|          <link>
       #|    " here."
-      #|  float
+      #|  place
       #|    "Floating"
       #|  artifact(other)
       #|    <shape>
@@ -366,8 +366,9 @@ test "a hidden heading keeps its tag, as touying titles do" {
     ),
     content=(
       #|page 1
-      #|  artifact(hidden)
-      #|    heading
+      #|  place
+      #|    artifact(other)
+      #|      heading
       #|  par
       #|    "Slide title"
       #|
@@ -381,7 +382,7 @@ test "links and overlapping styled spans across a paragraph break" {
     tree(
       (
         #|#link("https://typst.app")[Typst] and
-        #|#strong[bold
+        #|#underline[bold
         #|
         #|across]
       ),
@@ -393,9 +394,9 @@ test "links and overlapping styled spans across a paragraph break" {
       #|      "Typst"
       #|      <link>
       #|    " and "
-      #|    strong
+      #|    underline
       #|      "bold"
-      #|  strong (continued)
+      #|  underline (continued)
       #|    par
       #|      "across"
       #|
@@ -474,7 +475,7 @@ test "a regex show rule inside a paragraph" {
   inspect(
     tree(
       (
-        #|#show "abc": strong
+        #|#show "abc": underline
         #|xx abc yy
       ),
     ),
@@ -482,7 +483,7 @@ test "a regex show rule inside a paragraph" {
       #|page 1
       #|  par
       #|    "xx "
-      #|    strong
+      #|    underline
       #|      "abc"
       #|    " yy"
       #|
@@ -491,18 +492,18 @@ test "a regex show rule inside a paragraph" {
 }
 
 ///|
-test "a footnote inside strong text across a page break" {
+test "a footnote inside underlined text across a page break" {
   inspect(
     tree(
       (
         #|#set page(height: 60pt, width: 90pt, margin: 5pt)
-        #|*Text#footnote[Note.] #lorem(16)*
+        #|#underline[Text#footnote[Note.] #lorem(16)]
       ),
     ),
     content=(
       #|page 1
       #|  par
-      #|    strong
+      #|    underline
       #|      "Text"
       #|      footnote
       #|        super
@@ -521,11 +522,11 @@ test "a footnote inside strong text across a page break" {
       #|      "Note."
       #|page 2
       #|  par (continued)
-      #|    strong (continued)
+      #|    underline (continued)
       #|      "amet, consectetur adipiscing elit, sed do eiusmod "
       #|page 3
       #|  par (continued)
-      #|    strong (continued)
+      #|    underline (continued)
       #|      "tempor incididunt ut labore et."
       #|
     ),
@@ -533,12 +534,12 @@ test "a footnote inside strong text across a page break" {
 }
 
 ///|
-test "a float inside strong text in a list across a page break" {
+test "a float inside underlined text in a list across a page break" {
   inspect(
     tree(
       (
         #|#set page(height: 60pt, width: 90pt, margin: 5pt)
-        #|- *#lorem(10) #place(top, float: true)[F] #lorem(5)*
+        #|- #underline[#lorem(10) #place(top, float: true)[F] #lorem(5)]
       ),
     ),
     content=(
@@ -547,22 +548,23 @@ test "a float inside strong text in a list across a page break" {
       #|    label
       #|      "•"
       #|    body
-      #|      strong
+      #|      underline
       #|        par
       #|          "Lorem ipsum dolor sit amet, consectetur "
       #|page 2
       #|  list (continued)
       #|    body (continued)
-      #|      strong (continued)
+      #|      underline (continued)
       #|        par (continued)
       #|          "adipiscing elit, sed do."
-      #|  float (continued)
+      #|  place (continued)
       #|    "F"
+      #|    <shape>
       #|page 3
       #|  list (continued)
       #|    body (continued)
-      #|      strong (continued)
-      #|        float
+      #|      underline (continued)
+      #|        place
       #|        par
       #|          "Lorem ipsum dolor sit amet."
       #|
@@ -571,33 +573,33 @@ test "a float inside strong text in a list across a page break" {
 }
 
 ///|
-test "blocks inside strong text keep their structure" {
+test "blocks inside underlined text keep their structure" {
   inspect(
     tree(
       (
-        #|*#grid(columns: 2, [a], [b])*
+        #|#underline[#grid(columns: 2, [a], [b])]
         #|
-        #|*```
+        #|#underline[```
         #|x
-        #|```*
+        #|```]
         #|
-        #|*a $x$ b*
+        #|#underline[a $x$ b]
       ),
     ),
     content=(
       #|page 1
-      #|  strong
+      #|  underline
       #|    grid
       #|      grid-cell
       #|        "a"
       #|      grid-cell
       #|        "b"
-      #|  strong
+      #|  underline
       #|    raw-block
       #|      raw-line
       #|        "x"
       #|  par
-      #|    strong
+      #|    underline
       #|      "a "
       #|      equation
       #|        "𝑥"
@@ -608,17 +610,17 @@ test "blocks inside strong text keep their structure" {
 }
 
 ///|
-test "a table inside strong text across pages" {
+test "a table inside underlined text across pages" {
   inspect(
     tree(
       (
         #|#set page(height: 60pt, width: 90pt, margin: 5pt)
-        #|*#table(columns: 1, lorem(8))*
+        #|#underline[#table(columns: 1, lorem(8))]
       ),
     ),
     content=(
       #|page 1
-      #|  strong
+      #|  underline
       #|    table
       #|      <shape>
       #|      <shape>
@@ -627,7 +629,7 @@ test "a table inside strong text across pages" {
       #|      cell
       #|        "Lorem ipsum dolor sit amet, "
       #|page 2
-      #|  strong (continued)
+      #|  underline (continued)
       #|    table (continued)
       #|      <shape>
       #|      <shape>
@@ -716,7 +718,7 @@ test "page furniture stays apart from a paragraph across pages" {
     tree(
       (
         #|#set page(height: 70pt, width: 90pt, margin: 15pt, header: [H], numbering: "1")
-        #|*#lorem(12)*
+        #|#underline[#lorem(12)]
       ),
     ),
     content=(
@@ -724,22 +726,22 @@ test "page furniture stays apart from a paragraph across pages" {
       #|  artifact(header)
       #|    "H"
       #|  par
-      #|    strong
-      #|      "Lorem ipsum dolor sit "
+      #|    underline
+      #|      "Lorem ipsum dolor sit amet, "
       #|  artifact(footer)
       #|    "1"
       #|page 2
       #|  par (continued)
-      #|    strong (continued)
-      #|      "amet, consectetur adipiscing "
+      #|    underline (continued)
+      #|      "consectetur adipiscing elit, sed do "
       #|  artifact(header)
       #|    "H"
       #|  artifact(footer)
       #|    "2"
       #|page 3
       #|  par (continued)
-      #|    strong (continued)
-      #|      "elit, sed do eiusmod tempor."
+      #|    underline (continued)
+      #|      "eiusmod tempor."
       #|  artifact(header)
       #|    "H"
       #|  artifact(footer)

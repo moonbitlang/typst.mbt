@@ -12,17 +12,19 @@ fn page(width : Double, height : Double, fill? : @library.Paint) -> PageModel {
 
 ///|
 fn plan_pages(pages : Array[PageModel]) -> (DeckPlan, Array[String]) {
-  let warnings = []
+  let warnings = Warnings::new()
   let plan = plan_deck(
     (Default::default() : @library.DocumentInfo),
     pages,
     PptxOptions::default(),
     warnings,
   )
-  let messages = warnings.map(w => {
-    let hints = w.hints.map(h => " (\{h.v})").join("")
-    "\{w.message}\{hints}"
-  })
+  let messages = warnings
+    .diagnostics()
+    .map(w => {
+      let hints = w.hints.map(h => " (\{h.v})").join("")
+      "\{w.message}\{hints}"
+    })
   (plan, messages)
 }
 

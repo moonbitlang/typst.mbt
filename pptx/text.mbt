@@ -1,0 +1,778 @@
+// Text boxes (plan §3.2): a page's text as PowerPoint text boxes that keep
+// the lines Typst laid out.
+//
+// 1. The collector (this file) gathers the text items of each paragraph:
+//    a paragraph block (`Par`, a heading, a code line, ...) or text directly
+//    in another block. It records what the formatting around each item adds
+//    to it (underline, a subscript, ...).
+// 2. `lines.mbt` splits a paragraph's items into lines and puts each line's
+//    items in reading order.
+// 3. `paragraph.mbt` finds the column each paragraph was laid out in, reads
+//    its alignment, indents, line spacing and line breaks from where its
+//    lines are, and stacks consecutive paragraphs of a block into a box.
+//
+// Positions are in points on the slide, turned back by the rotation of the
+// text so that its lines are horizontal ("box space"). The boxes are turned
+// into place at the end.
+
+///|
+/// A text box on a slide; positions and sizes in EMU.
+priv struct TextBoxPlan {
+  /// The left edge of the box, before rotation.
+  x : Int64
+  /// The top edge of the box, before rotation.
+  y : Int64
+  w : Int64
+  h : Int64
+  /// The clockwise rotation about the box's centre, in degrees, in
+  /// [0, 360).
+  rotation : Double
+  /// Whether PowerPoint wraps lines at the box's width. A box that hugs
+  /// lines Typst did not wrap does not wrap them either.
+  wrap : Bool
+  /// Whether the box holds a heading, whose font is the theme's heading
+  /// font.
+  heading : Bool
+  paragraphs : Array[ParPlan]
+}
+
+///|
+priv struct ParPlan {
+  align : ParAlign
+  /// The start margin of every line, in EMU; not negative.
+  margin : Int64
+  /// The first line's indent from the margin, in EMU; negative for a
+  /// hanging indent, but not past the box's edge.
+  indent : Int64
+  /// The exact distance between baselines, in points.
+  line_spacing : Double
+  /// The space above the paragraph, in points.
+  space_before : Double
+  rtl : Bool
+  pieces : Array[Piece]
+}
+
+///|
+priv enum ParAlign {
+  Left
+  Center
+  Right
+  Justify
+}
+
+///|
+priv enum Piece {
+  Run(String, RunStyle)
+  /// A line break that PowerPoint would not make itself.
+  LineBreak(RunStyle)
+}
+
+///|
+#derive(Eq)
+priv struct RunStyle {
+  /// The face's family, as PowerPoint names it (see `Face`).
+  font : String
+  /// The size, in points.
+  size : Double
+  bold : Bool
+  italic : Bool
+  color : Rgba
+  /// The BCP 47 language tag.
+  lang : String
+  /// The space added after each character, in points.
+  tracking : Double
+  /// The baseline shift of a subscript (negative) or superscript, in
+  /// percent of the size.
+  baseline : Int32
+  underline : Bool
+  strike : Bool
+  highlight : Rgba?
+}
+
+///|
+/// How a page's points map to the slide's: scaled by `scale`, then moved by
+/// `dx` and `dy` points.
+priv struct PageFit {
+  scale : Double
+  dx : Double
+  dy : Double
+}
+
+///|
+/// What the content around a text item adds to it.
+priv struct Context {
+  deco : Decorations
+  underline : Bool
+  strike : Bool
+  highlight : Rgba?
+  /// -1 in a subscript, 1 in a superscript.
+  script : Int32
+  /// The inline equation the item is part of, numbered from 1; 0 outside
+  /// equations. An equation's pieces are placed freely and stay on their
+  /// line.
+  equation : Int32
+  /// The table or grid cell the item is in.
+  cell : Block?
+  /// Whether the item is code.
+  code : Bool
+  /// Whether the item is in the page's background or watermark, which
+  /// can be anywhere on the page.
+  backdrop : Bool
+}
+
+///|
+/// A text item on the slide, in box space.
+priv struct Item {
+  text : String
+  face : Face
+  /// The size, in points on the slide; a synthesized subscript or
+  /// superscript gets the size of the text around it.
+  mut size : Double
+  color : Rgba
+  lang : String
+  /// Whether the language is written right to left.
+  lang_rtl : Bool
+  ctx : Context
+  /// -1 for a subscript, 1 for a superscript: in a subscript or
+  /// superscript, or a lowered or raised piece of an inline equation.
+  mut script : Int32
+  /// The rotation of the text, in radians, and its scale.
+  angle : Double
+  scale : Double
+  /// The left end of the baseline.
+  x : Double
+  y : Double
+  width : Double
+  /// The laid-out item, whose glyphs give its direction and widths.
+  source : @library.TextItem
+  /// The frame the item is in.
+  region : Region
+  /// Where the item's frame (`Region::frame`) starts and ends, in box
+  /// space: an inline box's edges.
+  frame_x : (Double, Double)
+  /// The space that `text(tracking: ..)` added after each glyph, in em;
+  /// `None` for an item too short to tell (a hyphen).
+  tracking : Double?
+}
+
+///|
+/// The text of a paragraph.
+priv struct TextUnit {
+  /// The items in the order they are drawn.
+  items : Array[Item]
+  /// The bars of the fractions in its inline equations.
+  rules : Array[Rule]
+  /// The items' lines, once they are all collected.
+  mut lines : Array[Line]
+  /// Whether the paragraph is written right to left, once it is known.
+  mut rtl : Bool
+  /// The column the lines were laid out in, once it is known.
+  mut column : (Double, Double)
+  /// Whether the column is a frame or the page's, rather than the extent of
+  /// the lines: then a line that reaches its end may just be the widest.
+  mut framed : Bool
+  /// The block whose paragraphs may share a box with this one.
+  container : Block
+  /// The cell the paragraph is in.
+  cell : Block?
+  heading : Bool
+  /// The `Par` element, which a continuation of the paragraph shares.
+  par : @library.Content?
+  /// Whether the unit is a piece of a line set apart from the rest (see
+  /// `split_at_gaps`), whose box hugs it.
+  hug : Bool
+}
+
+///|
+priv enum Entry {
+  Unit(TextUnit)
+  /// Something drawn between paragraphs, which a box must not cover.
+  Barrier
+}
+
+///|
+priv struct Collector {
+  fit : PageFit
+  warnings : Warnings
+  faces : Map[@library.FontInstance, Face]
+  entries : Array[Entry]
+  /// The unit that receives text: the paragraph being gathered, or the
+  /// text found directly in a block.
+  mut open : TextUnit?
+  /// The unit of text in the open unit turned or scaled unlike it.
+  mut side : TextUnit?
+  /// The last paragraph started, which a continuation goes on.
+  mut last_par : TextUnit?
+  mut equations : Int32
+}
+
+///|
+/// The text boxes of a page.
+fn plan_text(
+  page : PageModel,
+  fit : PageFit,
+  warnings : Warnings,
+) -> Array[TextBoxPlan] {
+  let collector = {
+    fit,
+    warnings,
+    faces: Map([]),
+    entries: [],
+    open: None,
+    side: None,
+    last_par: None,
+    equations: 0,
+  }
+  let ctx = {
+    deco: Decorations::none(),
+    underline: false,
+    strike: false,
+    highlight: None,
+    script: 0,
+    equation: 0,
+    cell: None,
+    code: false,
+    backdrop: false,
+  }
+  collector.walk(page.root, page.root, ctx)
+  // Lines, and the pieces of lines that are set apart.
+  let entries = []
+  for entry in collector.entries {
+    match entry {
+      Unit(unit) if unit.items.length() > 0 => {
+        unit.rtl = base_rtl(unit.items)
+        unit.lines = split_lines(unit.items, unit.rtl, unit.rules)
+        for part in split_at_leaps(unit) {
+          for piece in split_at_gaps(part) {
+            entries.push(Unit(piece))
+          }
+        }
+      }
+      Unit(_) => ()
+      Barrier => entries.push(Barrier)
+    }
+  }
+  let units = entries.filter_map(entry => {
+    if entry is Unit(unit) {
+      Some(unit)
+    } else {
+      None
+    }
+  })
+  assign_columns(units, page.root, page.size, fit)
+  // Paragraphs, stacked into boxes.
+  let boxes = []
+  let group : Array[Paragraph] = []
+  let flush = () => {
+    if group.length() > 0 {
+      boxes.push(box_of(group))
+      group.clear()
+    }
+  }
+  for entry in entries {
+    match entry {
+      Barrier => flush()
+      Unit(unit) => {
+        let par = analyse(unit)
+        if group.last() is Some(prev) &&
+          !(joins(prev, par) && widens_alike(group, par)) {
+          flush()
+        }
+        group.push(par)
+      }
+    }
+  }
+  flush()
+  boxes
+}
+
+///|
+/// Collect the paragraphs in a block. `container` is the block whose
+/// paragraphs may share a box.
+fn Collector::walk(
+  self : Collector,
+  block : Block,
+  container : Block,
+  ctx : Context,
+) -> Unit {
+  for i, child in block.children {
+    match child {
+      Leaf({ item: Text(text), pos, region, }) => {
+        // Text outside paragraphs goes on while it stays in the frame it
+        // started in (an inline box is in it, another block is not), or
+        // goes on the same line out of the inline box it started in.
+        let item = self.item(text, pos, region, ctx)
+        if !(self.open is Some(unit) &&
+          physical_equal(unit.container, container) &&
+          (unit.items.is_empty() || goes_on(unit.items, item))) {
+          self.start(container, ctx, false, None)
+        }
+        self.add(item)
+      }
+      Leaf({ item: Shape(shape, _), pos, region, }) if ctx.equation != 0 =>
+        self.rule(shape, pos, region, ctx)
+      Leaf({ item: Shape(_, _), .. }) if ctx.deco.draws_at(block.children, i) =>
+        ()
+      Leaf({ item: Shape(_, _) | Image(_, _, _), .. }) => self.barrier()
+      Leaf(_) => ()
+      Sub(sub) =>
+        match sub.kind {
+          // Until equations become OMML (plan §3.4), a display equation is
+          // left out: its pieces in drawing order are not its text.
+          Equation(true) => self.barrier()
+          // The rest of a paragraph that an overlapping end tag split.
+          Par if sub.continued && self.continues(sub, container) => {
+            self.gather(sub, self.within(sub, ctx))
+            self.close()
+          }
+          Par
+          | Heading
+          | DocTitle
+          | ItemLabel
+          | TermLabel
+          | CodeLine
+          | OutlineEntry
+          | BibEntry => {
+            let par = if sub.kind is Par { sub.elem } else { None }
+            self.start(container, ctx, sub.kind is (Heading | DocTitle), par)
+            self.gather(sub, self.within(sub, ctx))
+            self.close()
+          }
+          // Inline content continues the text around it.
+          Inline(_) | Footnote | Code(false) | Equation(false) | Quote(false) =>
+            self.walk(sub, container, self.within(sub, ctx))
+          _ => {
+            self.close()
+            self.walk(sub, sub, self.within(sub, ctx))
+            self.close()
+          }
+        }
+    }
+  }
+}
+
+///|
+/// A horizontal line in an inline equation: a fraction's bar, a radical's
+/// or an overline. Pieces above and below it are a fraction's parts.
+priv struct Rule {
+  equation : Int32
+  x0 : Double
+  x1 : Double
+  y : Double
+}
+
+///|
+/// Note a horizontal line drawn in an inline equation.
+fn Collector::rule(
+  self : Collector,
+  shape : @library.Shape,
+  pos : @library.Point,
+  region : Region,
+  ctx : Context,
+) -> Unit {
+  guard self.open is Some(unit) &&
+    shape.geometry is Line(end) &&
+    end.y.to_pt() == 0.0 else {
+    return
+  }
+  // Text in the equation is turned like the rule; `to_box` undoes that.
+  let angle = @math.atan2(region.ts.ky.get(), region.ts.sx.get())
+  let (a, y) = to_box(region, pos, self.fit, angle)
+  let (b, _) = to_box(
+    region,
+    @library.Point::new(pos.x + end.x, pos.y),
+    self.fit,
+    angle,
+  )
+  unit.rules.push({
+    equation: ctx.equation,
+    x0: @cmp.minimum(a, b),
+    x1: @cmp.maximum(a, b),
+    y,
+  })
+}
+
+///|
+/// The space that tracking added after each glyph of a text item, in em.
+/// Layout adds it to every glyph's advance but the last. Kerning changes
+/// some pairs, by different amounts, and justification changes spaces and
+/// ideographs; so tracking is the change that at least two thirds of the
+/// other glyphs share. `None` with fewer than two such glyphs.
+fn tracking_of(text : @library.TextItem) -> Double? {
+  let changes = []
+  let font = text.font
+  for k, glyph in text.glyphs {
+    guard k + 1 < text.glyphs.length() &&
+      font.x_advance(glyph.id) is Some(natural) else {
+      continue
+    }
+    match char_at(text.text, glyph.range_start.to_int()) {
+      Some(' ' | '\u{A0}' | '\u{3000}') => continue
+      Some(c) if is_ideograph(c) => continue
+      _ => changes.push(glyph.x_advance.get() - natural.get())
+    }
+  }
+  guard changes.length() >= 2 else { return None }
+  let mut best = (0.0, 0)
+  for change in changes {
+    let count = changes.iter().filter(c => (c - change).abs() <= 1.0e-3).count()
+    if count > best.1 {
+      best = (change, count)
+    }
+  }
+  let (change, count) = best
+  if 3 * count >= 2 * changes.length() && change.abs() > 1.0e-3 {
+    Some(change)
+  } else {
+    Some(0.0)
+  }
+}
+
+///|
+/// Whether loose text goes on the text before it: it is in the frame of
+/// that text, or that text is in its frame and ends on the same line.
+fn goes_on(items : Array[Item], item : Item) -> Bool {
+  guard frame_of(items[:]) is Some(start) else { return false }
+  let frame = item.region.frame()
+  frame.within(start) ||
+  (
+    start.within(frame) &&
+    (items[items.length() - 1].y - item.y).abs() <= position_tolerance
+  )
+}
+
+///|
+/// The smallest frame that holds the items: a paragraph's whole text, of
+/// which the first word alone can be in an inline box.
+fn frame_of(items : ArrayView[Item]) -> Region? {
+  let mut frame : Region? = None
+  for item in items {
+    let region = item.region.frame()
+    frame = Some(
+      match frame {
+        Some(f) => f.common(region).frame()
+        None => region
+      },
+    )
+  }
+  frame
+}
+
+///|
+/// Collect all the text in a paragraph block.
+fn Collector::gather(self : Collector, block : Block, ctx : Context) -> Unit {
+  for child in block.children {
+    match child {
+      Leaf({ item: Text(text), pos, region, }) =>
+        self.add(self.item(text, pos, region, ctx))
+      Leaf({ item: Shape(shape, _), pos, region, }) if ctx.equation != 0 =>
+        self.rule(shape, pos, region, ctx)
+      Leaf(_) | Sub({ kind: Equation(true), .. }) => ()
+      Sub(sub) => self.gather(sub, self.within(sub, ctx))
+    }
+  }
+}
+
+///|
+/// Start a unit that receives the text that follows.
+fn Collector::start(
+  self : Collector,
+  container : Block,
+  ctx : Context,
+  heading : Bool,
+  par : @library.Content?,
+) -> Unit {
+  let unit = {
+    items: [],
+    rules: [],
+    lines: [],
+    rtl: false,
+    column: (0.0, 0.0),
+    framed: false,
+    container,
+    cell: ctx.cell,
+    heading,
+    par,
+    hug: false,
+  }
+  self.entries.push(Unit(unit))
+  self.open = Some(unit)
+  self.side = None
+  if par is Some(_) {
+    self.last_par = Some(unit)
+  }
+}
+
+///|
+/// Reopen the paragraph that `par` continues, if it is on this page.
+fn Collector::continues(
+  self : Collector,
+  par : Block,
+  container : Block,
+) -> Bool {
+  guard self.last_par is Some(unit) &&
+    physical_equal(unit.container, container) &&
+    unit.par is Some(first) &&
+    par.elem is Some(rest) &&
+    first.location() is Some(location) &&
+    rest.location() == Some(location) else {
+    return false
+  }
+  self.open = Some(unit)
+  self.side = None
+  true
+}
+
+///|
+/// Stop collecting into the open unit.
+fn Collector::close(self : Collector) -> Unit {
+  self.open = None
+  self.side = None
+}
+
+///|
+/// Separate the boxes before and after the current point.
+fn Collector::barrier(self : Collector) -> Unit {
+  self.close()
+  self.entries.push(Barrier)
+}
+
+///|
+/// Add an item to the open unit. Text turned or scaled unlike the rest of
+/// its paragraph (an inline `rotate`) gets a unit, and so a box, of its
+/// own; the paragraph goes on after it.
+fn Collector::add(self : Collector, item : Item) -> Unit {
+  guard self.open is Some(unit) else { return }
+  if unit.items.is_empty() || same_transform(unit.items[0], item) {
+    unit.items.push(item)
+    return
+  }
+  match self.side {
+    Some(side) if same_transform(side.items[0], item) => side.items.push(item)
+    _ => {
+      let side = { ..unit, items: [item], lines: [], par: None, }
+      self.entries.push(Unit(side))
+      self.side = Some(side)
+    }
+  }
+}
+
+///|
+fn same_transform(a : Item, b : Item) -> Bool {
+  (a.angle - b.angle).abs() <= 1.0e-6 && (a.scale - b.scale).abs() <= 1.0e-6
+}
+
+///|
+/// The context of the content in a block.
+fn Collector::within(self : Collector, block : Block, ctx : Context) -> Context {
+  let ctx = { ..ctx, deco: ctx.deco.within(block.kind), }
+  match block.kind {
+    Inline(Underline) => { ..ctx, underline: true, }
+    Inline(Strike) => { ..ctx, strike: true, }
+    Inline(Overline) => {
+      if has_leaves(block) {
+        self.warnings.once(
+          block.span(),
+          "PowerPoint has no overline",
+          hint="the text is not overlined",
+        )
+      }
+      ctx
+    }
+    Inline(Highlight) =>
+      match first_fill(block) {
+        Some(fill) =>
+          {
+            ..ctx,
+            highlight: Some(self.paint(fill, block.span(), "highlights")),
+          }
+        None => ctx
+      }
+    Inline(Sub) => { ..ctx, script: -1, }
+    Inline(Super) => { ..ctx, script: 1, }
+    Equation(false) => {
+      self.equations += 1
+      { ..ctx, equation: self.equations, }
+    }
+    TableCell(_) | GridCell(_) => { ..ctx, cell: Some(block), }
+    Code(_) => { ..ctx, code: true, }
+    Artifact(Background | Watermark) => { ..ctx, backdrop: true, }
+    _ => ctx
+  }
+}
+
+///|
+/// The fill of the first filled shape in a block: a highlight's, which can
+/// be in a paragraph or cell inside it.
+fn first_fill(block : Block) -> @library.Paint? {
+  for child in block.children {
+    match child {
+      Leaf({ item: Shape(shape, _), .. }) if shape.fill is Some(fill) =>
+        return Some(fill)
+      Leaf(_) => ()
+      Sub(sub) => if first_fill(sub) is Some(fill) { return Some(fill) }
+    }
+  }
+  None
+}
+
+///|
+/// A text item in box space.
+fn Collector::item(
+  self : Collector,
+  text : @library.TextItem,
+  pos : @library.Point,
+  region : Region,
+  ctx : Context,
+) -> Item {
+  let span = if text.glyphs.length() > 0 {
+    text.glyphs[0].span
+  } else {
+    @syntax.Span::detached()
+  }
+  let ts = region.ts
+  let (sx, ky, kx, sy) = (ts.sx.get(), ts.ky.get(), ts.kx.get(), ts.sy.get())
+  // Text can be turned and scaled alike in both directions; anything else
+  // is dropped.
+  let det = sx * sy - kx * ky
+  let tol = 1.0e-6 * (sx.abs() + ky.abs() + kx.abs() + sy.abs())
+  if det <= 0.0 ||
+    (sx * sx + ky * ky - (kx * kx + sy * sy)).abs() > tol ||
+    (sx * kx + ky * sy).abs() > tol {
+    self.warnings.once(
+      span,
+      "PPTX export does not support skewed, stretched or mirrored text",
+      hint="the text is only turned and scaled",
+    )
+  }
+  let angle = @math.atan2(ky, sx)
+  let scale = det.abs().sqrt() * self.fit.scale
+  let (x, y) = to_box(region, pos, self.fit, angle)
+  if text.stroke is Some(_) {
+    self.warnings.once(
+      span,
+      "PPTX export does not support stroked text yet",
+      hint="the text is drawn without its stroke",
+    )
+  }
+  let face = match self.faces.get(text.font) {
+    Some(face) => face
+    None => {
+      let face = face_of(text.font)
+      self.faces[text.font] = face
+      face
+    }
+  }
+  if face.odd_weight {
+    self.warnings.once(
+      span,
+      "PowerPoint shows a variable font at regular or bold weight only",
+      hint="the text uses the nearest of the two",
+    )
+  }
+  let lang = match text.region {
+    Some(region) => "\{text.lang.as_str()}-\{region.as_str()}"
+    None => text.lang.as_str()
+  }
+  {
+    text: text.text,
+    face,
+    size: text.size.to_pt() * scale,
+    color: self.paint(text.fill, span, "text"),
+    lang,
+    lang_rtl: text.lang.dir() is RTL,
+    ctx,
+    script: ctx.script,
+    angle,
+    scale,
+    x,
+    y,
+    width: text.width().to_pt() * scale,
+    frame_x: column_of(region.frame(), self.fit, angle),
+    tracking: tracking_of(text),
+    source: text,
+    region,
+  }
+}
+
+///|
+/// A point of a region's frame on the slide, in the box space of text turned
+/// by `angle`.
+fn to_box(
+  region : Region,
+  p : @library.Point,
+  fit : PageFit,
+  angle : Double,
+) -> (Double, Double) {
+  let q = p.transform(region.ts)
+  let x = fit.dx + fit.scale * q.x.to_pt()
+  let y = fit.dy + fit.scale * q.y.to_pt()
+  let (c, s) = (@math.cos(angle), @math.sin(angle))
+  (c * x + s * y, c * y - s * x)
+}
+
+///|
+/// The left and right edges of a region's frame, in the box space of text
+/// turned by `angle`.
+fn column_of(
+  region : Region,
+  fit : PageFit,
+  angle : Double,
+) -> (Double, Double) {
+  let (a, _) = to_box(region, @library.Point::zero(), fit, angle)
+  let (b, _) = to_box(region, @library.Point::with_x(region.size.x), fit, angle)
+  (@cmp.minimum(a, b), @cmp.maximum(a, b))
+}
+
+///|
+/// Whether a paragraph is written right to left: whether most of its text,
+/// leaving out code, is in a language written right to left. Layout takes
+/// the direction from the paragraph's language, which inline code and short
+/// quotations in other languages leave alone.
+fn base_rtl(items : Array[Item]) -> Bool {
+  let mut rtl = 0
+  let mut ltr = 0
+  for item in items {
+    guard !item.ctx.code else { continue }
+    let n = item.text.length()
+    if item.lang_rtl {
+      rtl += n
+    } else {
+      ltr += n
+    }
+  }
+  if rtl == ltr {
+    items[0].lang_rtl
+  } else {
+    rtl > ltr
+  }
+}
+
+///|
+/// A solid colour for a paint, reporting what it stands in for.
+fn Collector::paint(
+  self : Collector,
+  paint : @library.Paint,
+  span : @syntax.Span,
+  what : String,
+) -> Rgba {
+  match paint {
+    Solid(color) => rgba(color)
+    Gradient(gradient) => {
+      self.warnings.once(
+        span,
+        "PPTX export does not support gradients on \{what} yet",
+        hint="the \{what} has the gradient's middle colour",
+      )
+      rgba(gradient.sample(Ratio(@library.Ratio::new(0.5))))
+    }
+    Tiling(_) => {
+      self.warnings.once(
+        span,
+        "PowerPoint has no equivalent of tilings on \{what}",
+        hint="the \{what} is black",
+      )
+      { r: 0, g: 0, b: 0, a: 255, }
+    }
+  }
+}
