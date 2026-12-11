@@ -728,6 +728,9 @@ fn style_sources() -> Array[Source] {
       also=["box.inset"],
     ),
     sty("box.inset", "#set box(inset: (y: 1pt))", "box.inset", shape_d),
+    sty("block.inset, the default", "", "block.inset", shape_d, also=[
+      "block.outset", "box.inset",
+    ]),
     sty(
       "table.cell.inset", "#set table.cell(inset: (x: 1pt))", "table.cell.inset",
       shape_d,

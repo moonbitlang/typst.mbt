@@ -6124,12 +6124,13 @@ pub struct FieldInfo {
   input : () -> CastInfo
   castable : (Value) -> Bool
   cast : (Value) -> Value raise HintedError
-  default : (() -> Value)?
   fold : ((Value, Value) -> Value)?
   parse : ((Engine, Args, ParseLocals) -> Value? raise SourceError)?
   output : ((Value) -> Value)?
   eq : ((Value, Value) -> Bool)?
+  // private fields
 }
+pub fn FieldInfo::default_value(Self) -> Value
 pub fn FieldInfo::to_output(Self, Value) -> Value
 pub fn FieldInfo::values_equal(Self, Value, Value) -> Bool
 
