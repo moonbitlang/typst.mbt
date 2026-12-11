@@ -11,16 +11,6 @@ pub(all) suberror ViewBoxError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ViewBoxError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ViewBoxError with @debug.Debug::{to_repr}
-
-///|
 /// Upstream's `Display`.
 pub impl Show for ViewBoxError with fn output(self, logger) {
   match self {
@@ -43,16 +33,6 @@ pub(all) struct ViewBox {
   w : Double
   h : Double
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ViewBox with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ViewBox with @debug.Debug::{to_repr}
 
 ///|
 /// Creates a new `ViewBox`.

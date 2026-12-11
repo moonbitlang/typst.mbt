@@ -9,21 +9,6 @@ pub(all) suberror ComponentRange {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ComponentRange with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ComponentRange with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ComponentRange with @debug.Debug::{to_repr}
-
-///|
 fn ComponentRange::unconditional(name : String) -> ComponentRange {
   ComponentRange(name~, is_conditional=false)
 }
@@ -55,11 +40,6 @@ pub impl Show for ComponentRange with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ComponentRange with Show::{to_string, output}
-
-///|
 /// The format description provided was not valid.
 #derive(Eq, Debug)
 pub(all) suberror InvalidFormatDescription {
@@ -86,16 +66,6 @@ pub(all) suberror InvalidFormatDescription {
     index~ : Int32,
   )
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend InvalidFormatDescription with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend InvalidFormatDescription with @debug.Debug::{to_repr}
 
 ///|
 pub impl Show for InvalidFormatDescription with fn output(self, logger) {
@@ -126,11 +96,6 @@ pub impl Show for InvalidFormatDescription with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend InvalidFormatDescription with Show::{to_string, output}
-
-///|
 /// An error occurred when formatting.
 #derive(Eq, Debug)
 pub(all) suberror Format {
@@ -147,16 +112,6 @@ pub(all) suberror Format {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Format with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Format with @debug.Debug::{to_repr}
-
-///|
 pub impl Show for Format with fn output(self, logger) {
   match self {
     InsufficientTypeInformation =>
@@ -171,8 +126,3 @@ pub impl Show for Format with fn output(self, logger) {
     StdIo(err) => logger.write_string(err)
   }
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Format with Show::{to_string, output}

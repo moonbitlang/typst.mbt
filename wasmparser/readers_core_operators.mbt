@@ -16,21 +16,6 @@ pub(all) enum BlockType {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BlockType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BlockType with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BlockType with @debug.Debug::{to_repr}
-
-///|
 /// The kind of a control flow `Frame`.
 #derive(Eq, Debug)
 pub(all) enum FrameKind {
@@ -69,16 +54,6 @@ pub(all) enum FrameKind {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FrameKind with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FrameKind with @debug.Debug::{to_repr}
-
-///|
 /// Represents a memory immediate in a WebAssembly memory instruction.
 #derive(Eq, Debug)
 pub(all) struct MemArg {
@@ -106,16 +81,6 @@ pub(all) struct MemArg {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MemArg with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MemArg with @debug.Debug::{to_repr}
-
-///|
 /// A br_table entries representation.
 ///
 /// Upstream keeps a reader over the targets; they are already decoded here.
@@ -126,37 +91,12 @@ pub(all) struct BrTable {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BrTable with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BrTable with @debug.Debug::{to_repr}
-
-///|
 /// An IEEE binary32 immediate floating point value, represented as a u32
 /// containing the bit pattern.
 ///
 /// All bit patterns are allowed.
 #derive(Eq, Hash, Debug)
 pub(all) struct Ieee32(UInt32)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ieee32 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ieee32 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ieee32 with @debug.Debug::{to_repr}
 
 ///|
 /// Gets the underlying bits of the 32-bit float.
@@ -173,21 +113,6 @@ pub fn Ieee32::bits(self : Ieee32) -> UInt32 {
 pub(all) struct Ieee64(UInt64)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ieee64 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ieee64 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ieee64 with @debug.Debug::{to_repr}
-
-///|
 /// Gets the underlying bits of the 64-bit float.
 pub fn Ieee64::bits(self : Ieee64) -> UInt64 {
   self.0
@@ -199,21 +124,6 @@ pub fn Ieee64::bits(self : Ieee64) -> UInt64 {
 /// Upstream `V128`, a reserved type name in MoonBit.
 #derive(Eq, Hash, Debug)
 pub(all) struct V128Value(Bytes)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend V128Value with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend V128Value with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend V128Value with @debug.Debug::{to_repr}
 
 ///|
 /// Gets the bytes of the 128-bit vector value.
@@ -239,21 +149,6 @@ pub(all) enum Ordering {
   /// operations in the same order.
   SeqCst
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ordering with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ordering with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ordering with @debug.Debug::{to_repr}
 
 ///|
 /// A reader for a core WebAssembly function's operators.
@@ -337,16 +232,6 @@ pub(all) struct TryTable {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TryTable with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TryTable with @debug.Debug::{to_repr}
-
-///|
 /// Catch clauses that can be specified in [`TryTable`].
 #derive(Eq, Debug)
 pub(all) enum Catch {
@@ -359,16 +244,6 @@ pub(all) enum Catch {
   /// Equivalent of `catch_all_ref`
   AllRef(label~ : UInt32)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Catch with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Catch with @debug.Debug::{to_repr}
 
 ///|
 pub impl FromReader for TryTable with fn from_reader(reader) {
@@ -414,16 +289,6 @@ pub(all) struct ResumeTable {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ResumeTable with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ResumeTable with @debug.Debug::{to_repr}
-
-///|
 /// Handle clauses that can be specified in [`ResumeTable`].
 #derive(Eq, Debug)
 pub(all) enum Handle {
@@ -432,16 +297,6 @@ pub(all) enum Handle {
   /// Equivalent of `(on $tag switch)`.
   OnSwitch(tag~ : UInt32)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Handle with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Handle with @debug.Debug::{to_repr}
 
 ///|
 /// Returns the number of entries in the table.

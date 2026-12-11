@@ -875,20 +875,10 @@ pub impl @doc.IntoContent for Canvas with fn into_content(self) {
 }
 
 ///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Canvas with @doc.IntoContent::{into_content}
-
-///|
 /// Interpolation into the text of `Prose`.
 pub impl Show for Canvas with fn output(self, logger) {
   Show::output(self.composite, logger)
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Canvas with Show::{to_string, output}
 
 ///|
 pub impl @debug.Debug for Canvas with fn to_repr(self) {
@@ -896,19 +886,9 @@ pub impl @debug.Debug for Canvas with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Canvas with @debug.Debug::{to_repr}
-
-///|
 pub impl @doc.IntoContent for CanvasItem with fn into_content(self) {
   @doc.IntoContent::into_content(self.composite)
 }
-
-///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CanvasItem with @doc.IntoContent::{into_content}
 
 ///|
 /// Interpolation into the text of `Prose`.
@@ -917,16 +897,6 @@ pub impl Show for CanvasItem with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CanvasItem with Show::{to_string, output}
-
-///|
 pub impl @debug.Debug for CanvasItem with fn to_repr(self) {
   @debug.Debug::to_repr(self.composite)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CanvasItem with @debug.Debug::{to_repr}

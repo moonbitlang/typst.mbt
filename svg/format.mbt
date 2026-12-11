@@ -10,11 +10,6 @@ pub(all) struct SvgFormatOptions {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SvgFormatOptions with Eq::{not_equal, equal}
-
-///|
 /// The SVG format options configured by a document (upstream
 /// `options.get::<SvgFormat>()`).
 pub fn SvgFormatOptions::get(
@@ -32,16 +27,6 @@ pub fn SvgFormatOptions::get(
 pub(all) struct PartialSvgFormatOptions {
   pretty : Bool?
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PartialSvgFormatOptions with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Default::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PartialSvgFormatOptions with Default::{default}
 
 ///|
 /// Resolves the partial options to complete ones, given defaults.

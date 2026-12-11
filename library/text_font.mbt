@@ -17,21 +17,6 @@ pub(all) enum FontStyle {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStyle with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStyle with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStyle with @debug.Debug::{to_repr}
-
-///|
 pub impl Default for FontStyle with fn default() {
   Normal
 }
@@ -85,11 +70,6 @@ pub impl FromValue for FontStyle with fn from_value(v) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStyle with FromValue::{from_value}
-
-///|
 /// The conceptual distance between the styles, expressed as a number.
 pub fn FontStyle::distance(self : FontStyle, other : FontStyle) -> Int32 {
   if self == other {
@@ -108,21 +88,6 @@ pub fn FontStyle::distance(self : FontStyle, other : FontStyle) -> Int32 {
 /// The weight of a font (100 - 900).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct FontWeight(Int32)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontWeight with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontWeight with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontWeight with @debug.Debug::{to_repr}
 
 ///|
 /// Thin weight (100).
@@ -250,21 +215,6 @@ pub extend FontWeight with FromValue::{from_value}
 pub(all) struct FontStretch(Int32)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStretch with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStretch with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStretch with @debug.Debug::{to_repr}
-
-///|
 /// Normal stretch (100%).
 pub let font_stretch_normal : FontStretch = FontStretch(1000)
 
@@ -334,11 +284,6 @@ pub impl FromValue for FontStretch with fn from_value(v) {
   }
 }
 
-///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontStretch with FromValue::{from_value}
-
 // tag.rs
 
 ///|
@@ -348,21 +293,6 @@ pub extend FontStretch with FromValue::{from_value}
 /// tag of `introspection/tag.rs`.
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct OpenTypeTag(String)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend OpenTypeTag with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend OpenTypeTag with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend OpenTypeTag with @debug.Debug::{to_repr}
 
 ///|
 /// Creates a new tag from any number of bytes, padding with spaces.
@@ -406,11 +336,6 @@ pub extend OpenTypeTag with Reflect::{output, input, castable}
 pub impl IntoValue for OpenTypeTag with fn into_value(self) {
   Str(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend OpenTypeTag with IntoValue::{into_value}
 
 ///|
 // Tags must: https://learn.microsoft.com/en-us/typography/opentype/spec/otff#data-types
@@ -458,21 +383,6 @@ pub extend OpenTypeTag with FromValue::{from_value}
 pub(all) struct AxisValue(Double)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AxisValue with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AxisValue with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AxisValue with @debug.Debug::{to_repr}
-
-///|
 pub impl Reflect for AxisValue with fn input() {
   Type(Type::float())
 }
@@ -486,11 +396,6 @@ pub impl Reflect for AxisValue with fn output() {
 pub impl Reflect for AxisValue with fn castable(v) {
   v is (Float(_) | Int(_))
 }
-
-///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AxisValue with Reflect::{output, input, castable}
 
 ///|
 pub impl IntoValue for AxisValue with fn into_value(self) {
@@ -516,21 +421,6 @@ pub extend AxisValue with FromValue::{from_value}
 pub(all) struct FontVariations(Array[(OpenTypeTag, AxisValue)])
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontVariations with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontVariations with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontVariations with @debug.Debug::{to_repr}
-
-///|
 pub impl Default for FontVariations with fn default() {
   FontVariations([])
 }
@@ -542,11 +432,6 @@ pub extend FontVariations with Default::{default}
 pub impl Fold for FontVariations with fn fold(self, outer) {
   FontVariations(outer.0 + self.0)
 }
-
-///|
-#deprecated("call as `Fold::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontVariations with Fold::{fold}
 
 ///|
 pub impl Reflect for FontVariations with fn input() {
@@ -607,11 +492,6 @@ pub impl FromValue for FontVariations with fn from_value(v) {
     v => raise HintedError(FontVariations::input().error(v))
   }
 }
-
-///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontVariations with FromValue::{from_value}
 
 ///|
 fn tag_hint_helper(index : Int32, key_repr : String) -> String {

@@ -11,22 +11,7 @@ pub struct PrimitiveDateTime {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PrimitiveDateTime with Eq::{not_equal, equal}
-
-///|
 pub extend PrimitiveDateTime with Compare::{compare}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PrimitiveDateTime with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PrimitiveDateTime with @debug.Debug::{to_repr}
 
 ///|
 /// Create a new `PrimitiveDateTime` from the provided `Date` and `Time`.
@@ -252,8 +237,3 @@ pub impl Show for PrimitiveDateTime with fn output(self, logger) {
   logger.write_string(" ")
   Show::output(self.time, logger)
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PrimitiveDateTime with Show::{to_string, output}

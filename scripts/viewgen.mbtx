@@ -266,19 +266,6 @@ fn elem_var(ident : String, file : String) -> String {
 }
 
 ///|
-fn deprecated_extend(
-  ty : String,
-  trait_name : String,
-  methods : Array[String],
-) -> String {
-  let parts = trait_name.split(".").map(fn(s) { s.to_owned() }).collect()
-  let short = parts[parts.length() - 1]
-  let msg = "call as `\{short}::m(x)`, or un-deprecate this `extend` to make it a method"
-  let mlist = methods.join(", ")
-  "///|\n#deprecated(\"\{msg}\")\n#doc(hidden)\npub extend \{ty} with \{trait_name}::{\{mlist}}\n"
-}
-
-///|
 let reserved_words : Map[String, Bool] = {
   let m : Map[String, Bool] = Map([])
   for
@@ -468,38 +455,6 @@ async fn main {
     defs.push(
       "///|\npub impl NativeElement for \{name} with fn elem() {\n  \{var_name}()\n}\n\n///|\npub impl NativeElement for \{name} with fn from_content_unchecked(c) {\n  \{name}(c)\n}\n\n///|\npub impl NativeElement for \{name} with fn into_content(self) {\n  self.0\n}\n",
     )
-    let native = ["into_content", "elem", "from_content_unchecked"]
-    let taken : Array[String] = []
-    let kept : Array[String] = []
-    for m in native {
-      if methods.contains("\{name}::\{m}") {
-        taken.push(m)
-      } else {
-        kept.push(m)
-      }
-    }
-    if taken.length() == native.length() {
-      die(
-        "viewgen: \{name} has regular methods for all of NativeElement's: no `extend` is possible",
-      )
-    }
-    let ext_block = deprecated_extend(name, "NativeElement", kept)
-    let mut nl = 0
-    for i in 0..<ext_block.length() {
-      if ext_block[i] == '\n' {
-        nl = i
-        break
-      }
-    }
-    let head = ext_block[:nl].to_owned()
-    let decl = ext_block[nl + 1:].to_owned()
-    let taken_comments = StringBuilder()
-    for m in taken {
-      taken_comments.write_string(
-        "// `\{m}` is not named here: the type already has a method of this name.\n",
-      )
-    }
-    defs.push(head + "\n" + taken_comments.to_string() + decl)
     let required : Array[(String, String, String)] = []
     for f in j_objs(e, "fields") {
       if j_bool(f, "external") {

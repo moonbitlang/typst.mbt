@@ -21,11 +21,6 @@ pub(all) struct RangeRecord {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RangeRecord with @debug.Debug::{to_repr}
-
-///|
 /// Returns a [`RangeRecord`] for a glyph.
 pub fn LazyArray16::range(
   self : LazyArray16[RangeRecord],
@@ -90,11 +85,6 @@ pub impl FromData for RangeRecord with fn parse(data) {
   let s = Stream::new(data)
   { start: s.read(), end: s.read(), value: s.read(), }
 }
-
-///|
-#deprecated("call as `FromData::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RangeRecord with FromData::{size, parse}
 
 ///|
 /// A [Coverage Table](
@@ -246,8 +236,3 @@ pub fn ClassDefinition::get(self : ClassDefinition, glyph : GlyphId) -> Class {
 pub impl[T] FromSlice for LazyOffsetArray16[T] with fn parse_slice(data) {
   LazyOffsetArray16::parse(data)
 }
-
-///|
-#deprecated("call as `FromSlice::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LazyOffsetArray16 with FromSlice::{parse_slice}

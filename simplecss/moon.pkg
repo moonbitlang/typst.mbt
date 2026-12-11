@@ -1,5 +1,4 @@
 import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/typst/unicode",
-  "moonbitlang/core/debug",
 }

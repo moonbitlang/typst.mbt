@@ -18,16 +18,6 @@ pub(all) struct Position {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Position with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Position with @debug.Debug::{to_repr}
-
-///|
 /// The kind of a CSV error (upstream `csv::ErrorKind`, as far as it can
 /// occur when reading from a byte slice).
 #derive(Eq, Debug)
@@ -40,26 +30,11 @@ pub(all) enum ErrorKind {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ErrorKind with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ErrorKind with @debug.Debug::{to_repr}
-
-///|
 /// A CSV error (upstream `csv::Error`).
 #derive(Debug)
 pub(all) suberror CsvError {
   CsvError(ErrorKind)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CsvError with @debug.Debug::{to_repr}
 
 ///|
 /// The position of the error, if available (upstream `ErrorKind::position`).

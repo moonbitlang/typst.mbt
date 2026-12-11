@@ -359,16 +359,6 @@ pub(all) enum Anchor {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Anchor with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Anchor with @debug.Debug::{to_repr}
-
-///|
 /// Transform for a composite component (2.14 values).
 #derive(Eq, Debug)
 pub(all) struct ComponentTransform {
@@ -379,16 +369,6 @@ pub(all) struct ComponentTransform {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ComponentTransform with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ComponentTransform with @debug.Debug::{to_repr}
-
-///|
 /// A reference to another glyph. Part of [CompositeGlyph].
 #derive(Eq, Debug)
 pub(all) struct Component {
@@ -397,16 +377,6 @@ pub(all) struct Component {
   anchor : Anchor
   transform : ComponentTransform
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Component with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Component with @debug.Debug::{to_repr}
 
 ///|
 /// Returns the components of the composite glyph.

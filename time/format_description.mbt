@@ -19,21 +19,6 @@ pub(all) enum Padding {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Padding with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Padding with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Padding with @debug.Debug::{to_repr}
-
-///|
 /// The number of digits present in a subsecond representation.
 #derive(Eq, Hash, Debug)
 pub(all) enum SubsecondDigits {
@@ -61,21 +46,6 @@ pub(all) enum SubsecondDigits {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SubsecondDigits with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SubsecondDigits with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SubsecondDigits with @debug.Debug::{to_repr}
-
-///|
 /// Indicate whether to permit trailing input when parsing.
 #derive(Eq, Hash, Debug)
 pub(all) enum TrailingInput {
@@ -84,21 +54,6 @@ pub(all) enum TrailingInput {
   /// Trailing input is permitted but discarded.
   Discard
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TrailingInput with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TrailingInput with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TrailingInput with @debug.Debug::{to_repr}
 
 ///|
 /// A component of a larger format description.
@@ -192,21 +147,6 @@ pub(all) enum Component {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Component with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Component with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Component with @debug.Debug::{to_repr}
-
-///|
 /// A complete description of how to format and parse a type.
 ///
 /// This unifies `BorrowedFormatItem` and `OwnedFormatItem`.
@@ -227,18 +167,3 @@ pub(all) enum FormatItem {
   /// An empty slice is a no-op when formatting or parsing.
   First(Array[FormatItem])
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FormatItem with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FormatItem with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FormatItem with @debug.Debug::{to_repr}

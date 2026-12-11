@@ -23,11 +23,6 @@ pub(all) enum Tier {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tier with Eq::{not_equal, equal}
-
-///|
 pub impl Show for Tier with fn output(self, logger) {
   logger.write_string(
     match self {

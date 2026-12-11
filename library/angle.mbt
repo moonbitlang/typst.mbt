@@ -6,22 +6,7 @@
 pub(all) struct Angle(Scalar)
 
 ///|
-#deprecated("call as `Default::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Angle with Default::{default}
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Angle with Eq::{not_equal, equal}
-
-///|
 pub extend Angle with Compare::{compare}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Angle with Hash::{hash, hash_combine}
 
 ///|
 /// Different units of angular measurement.
@@ -30,21 +15,6 @@ pub(all) enum AngleUnit {
   Rad
   Deg
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AngleUnit with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AngleUnit with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AngleUnit with @debug.Debug::{to_repr}
 
 ///|
 fn AngleUnit::raw_scale(self : AngleUnit) -> Double {
@@ -63,21 +33,6 @@ pub(all) enum Quadrant {
   Third
   Fourth
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Quadrant with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Quadrant with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Quadrant with @debug.Debug::{to_repr}
 
 ///|
 pub fn Angle::zero() -> Angle {

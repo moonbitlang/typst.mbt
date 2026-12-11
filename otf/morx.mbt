@@ -29,11 +29,6 @@ pub(all) struct MorxFeature {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MorxFeature with @debug.Debug::{to_repr}
-
-///|
 pub impl FromData for MorxFeature with fn size() {
   12
 }
@@ -50,11 +45,6 @@ pub impl FromData for MorxFeature with fn parse(data) {
 }
 
 ///|
-#deprecated("call as `FromData::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MorxFeature with FromData::{size, parse}
-
-///|
 /// A contextual subtable state table trailing data.
 #derive(Debug)
 pub(all) struct MorxContextualEntryData {
@@ -63,11 +53,6 @@ pub(all) struct MorxContextualEntryData {
   /// A current index.
   current_index : UInt16
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MorxContextualEntryData with @debug.Debug::{to_repr}
 
 ///|
 pub impl FromData for MorxContextualEntryData with fn size() {
@@ -79,11 +64,6 @@ pub impl FromData for MorxContextualEntryData with fn parse(data) {
   let s = Stream::new(data)
   { mark_index: s.read(), current_index: s.read(), }
 }
-
-///|
-#deprecated("call as `FromData::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MorxContextualEntryData with FromData::{size, parse}
 
 ///|
 /// A contextual subtable.
@@ -173,11 +153,6 @@ pub(all) struct MorxInsertionEntryData {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MorxInsertionEntryData with @debug.Debug::{to_repr}
-
-///|
 pub impl FromData for MorxInsertionEntryData with fn size() {
   4
 }
@@ -187,11 +162,6 @@ pub impl FromData for MorxInsertionEntryData with fn parse(data) {
   let s = Stream::new(data)
   { current_insert_index: s.read(), marked_insert_index: s.read(), }
 }
-
-///|
-#deprecated("call as `FromData::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MorxInsertionEntryData with FromData::{size, parse}
 
 ///|
 /// An insertion subtable.
@@ -231,11 +201,6 @@ pub(all) enum MorxSubtableKind {
 /// A subtable coverage.
 #derive(Debug)
 pub(all) struct MorxCoverage(Byte)
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MorxCoverage with @debug.Debug::{to_repr}
 
 ///|
 /// If true, this subtable will process glyphs in logical order

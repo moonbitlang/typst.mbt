@@ -15,16 +15,6 @@ pub(all) enum PlatformId {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PlatformId with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PlatformId with @debug.Debug::{to_repr}
-
-///|
 pub fn PlatformId::new(raw : Int32) -> PlatformId {
   match raw {
     0 => Unicode
@@ -64,11 +54,6 @@ pub(all) struct EncodingRecord {
   encoding : Int32
   subtable_offset : UInt32
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend EncodingRecord with @debug.Debug::{to_repr}
 
 ///|
 pub fn EncodingRecord::platform_id(self : EncodingRecord) -> PlatformId {

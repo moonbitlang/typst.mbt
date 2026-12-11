@@ -16,21 +16,6 @@ pub(all) enum ExifContext {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ExifContext with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ExifContext with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ExifContext with @debug.Debug::{to_repr}
-
-///|
 /// A field value (upstream `exif::Value`, numeric variants only).
 #derive(Debug)
 pub(all) enum ExifValue {
@@ -42,11 +27,6 @@ pub(all) enum ExifValue {
   /// Any other type.
   Other
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ExifValue with @debug.Debug::{to_repr}
 
 ///|
 /// Returns the unsigned integer at `index` (upstream `Value::get_uint`).
@@ -109,11 +89,6 @@ pub let exif_tag_y_resolution : Int32 = 0x11b
 pub(all) suberror ExifError {
   ExifError(String)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ExifError with @debug.Debug::{to_repr}
 
 ///|
 /// Parses the Exif data of an image file (upstream

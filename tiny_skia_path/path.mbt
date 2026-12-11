@@ -12,21 +12,6 @@ pub(all) enum PathVerb {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PathVerb with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PathVerb with @debug.Debug::{to_repr}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PathVerb with Hash::{hash, hash_combine}
-
-///|
 /// A Bezier path.
 ///
 /// Can be created via [`PathBuilder`].
@@ -50,16 +35,6 @@ pub struct Path {
   priv points : Array[Point]
   priv bounds : Rect
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Path with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Path with @debug.Debug::{to_repr}
 
 ///|
 /// Returns the number of segments in the path.
@@ -234,16 +209,6 @@ pub(all) enum PathSegment {
   CubicTo(Point, Point, Point)
   Close
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PathSegment with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PathSegment with @debug.Debug::{to_repr}
 
 ///|
 /// A path segments iterator.

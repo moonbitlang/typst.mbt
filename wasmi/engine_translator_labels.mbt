@@ -7,21 +7,6 @@
 pub(all) struct Instr(Int32)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Instr with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Instr with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Instr with @debug.Debug::{to_repr}
-
-///|
 /// Creates an [`Instr`] from the given `usize` value.
 pub fn Instr::from_usize(value : Int32) -> Instr {
   Instr(value)
@@ -58,16 +43,6 @@ priv enum Label {
 /// A reference to an [`Label`].
 #derive(Eq, Debug)
 pub(all) struct LabelRef(Int32)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LabelRef with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LabelRef with @debug.Debug::{to_repr}
 
 ///|
 /// The label registry.

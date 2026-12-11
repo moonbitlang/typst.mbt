@@ -15,21 +15,6 @@ pub(all) struct Range {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Range with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Range with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Range with @debug.Debug::{to_repr}
-
-///|
 pub fn Range::len(self : Range) -> Int32 {
   self.end - self.start
 }
@@ -58,16 +43,6 @@ pub(all) enum Direction {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Direction with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Direction with @debug.Debug::{to_repr}
-
-///|
 /// Bidi information about a single paragraph
 #derive(Eq, Debug)
 pub(all) struct ParagraphInfo {
@@ -78,16 +53,6 @@ pub(all) struct ParagraphInfo {
   /// <http://www.unicode.org/reports/tr9/#BD4>
   level : Level
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ParagraphInfo with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ParagraphInfo with @debug.Debug::{to_repr}
 
 ///|
 /// Gets the length of the paragraph in the source text.

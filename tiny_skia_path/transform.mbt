@@ -17,16 +17,6 @@ pub(all) struct Transform {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Transform with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Transform with @debug.Debug::{to_repr}
-
-///|
 pub impl Default for Transform with fn default() {
   Transform::identity()
 }

@@ -11,11 +11,6 @@ pub(all) enum DocumentPosition {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DocumentPosition with Eq::{not_equal, equal}
-
-///|
 /// Returns the paged position, if this is one.
 pub fn DocumentPosition::as_paged(self : DocumentPosition) -> PagedPosition? {
   match self {
@@ -77,11 +72,6 @@ pub impl Fingerprint for DocumentPosition with fn fingerprint(self, state) {
 }
 
 ///|
-#deprecated("call as `Fingerprint::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DocumentPosition with Fingerprint::{fingerprint}
-
-///|
 /// A physical position in a paged document.
 #derive(Eq)
 pub(all) struct PagedPosition {
@@ -90,11 +80,6 @@ pub(all) struct PagedPosition {
   /// The exact coordinates on the page (from the top left, as usual).
   point : Point
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PagedPosition with Eq::{not_equal, equal}
 
 ///|
 /// The origin of the first page.
@@ -117,11 +102,6 @@ pub impl Fingerprint for PagedPosition with fn fingerprint(self, state) {
   state.write_i64(self.page.0)
   state.write(self.point)
 }
-
-///|
-#deprecated("call as `Fingerprint::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PagedPosition with Fingerprint::{fingerprint}
 
 // cast! {
 //     PagedPosition,
@@ -191,11 +171,6 @@ pub(all) struct HtmlPosition {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend HtmlPosition with Eq::{not_equal, equal}
-
-///|
 /// Create a position pointing to an element.
 pub fn HtmlPosition::new(element : Array[Int32]) -> HtmlPosition {
   { element, inner: None, }
@@ -238,11 +213,6 @@ pub impl Fingerprint for HtmlPosition with fn fingerprint(self, state) {
 }
 
 ///|
-#deprecated("call as `Fingerprint::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend HtmlPosition with Fingerprint::{fingerprint}
-
-///|
 /// A precise position inside of an HTML element.
 #derive(Eq)
 pub(all) enum InnerHtmlPosition {
@@ -252,11 +222,6 @@ pub(all) enum InnerHtmlPosition {
   /// If the element is a text node, this specifies the character offset.
   Character(Int32)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend InnerHtmlPosition with Eq::{not_equal, equal}
 
 ///|
 pub impl Fingerprint for InnerHtmlPosition with fn fingerprint(self, state) {
@@ -271,8 +236,3 @@ pub impl Fingerprint for InnerHtmlPosition with fn fingerprint(self, state) {
     }
   }
 }
-
-///|
-#deprecated("call as `Fingerprint::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend InnerHtmlPosition with Fingerprint::{fingerprint}

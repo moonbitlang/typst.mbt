@@ -414,27 +414,12 @@ pub impl @doc.IntoContent for DataTable with fn into_content(self) {
 }
 
 ///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DataTable with @doc.IntoContent::{into_content}
-
-///|
 /// Interpolation into the text of `Prose`.
 pub impl Show for DataTable with fn output(self, logger) {
   Show::output(self.composite, logger)
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DataTable with Show::{to_string, output}
-
-///|
 pub impl @debug.Debug for DataTable with fn to_repr(self) {
   @debug.Debug::to_repr(self.composite)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DataTable with @debug.Debug::{to_repr}

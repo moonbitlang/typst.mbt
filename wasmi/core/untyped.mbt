@@ -29,21 +29,6 @@ pub struct UntypedVal {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend UntypedVal with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend UntypedVal with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend UntypedVal with @debug.Debug::{to_repr}
-
-///|
 pub impl Default for UntypedVal with fn default() {
   { lo64: 0, hi64: 0, }
 }
@@ -284,11 +269,6 @@ pub(all) suberror UntypedError {
   /// The [`UntypedVal`] slice length did not match `Self`.
   InvalidLen
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend UntypedError with @debug.Debug::{to_repr}
 
 ///|
 /// Creates a new `InvalidLen` [`UntypedError`].

@@ -17,16 +17,6 @@ pub(all) struct PixelDimensions {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PixelDimensions with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PixelDimensions with @debug.Debug::{to_repr}
-
-///|
 /// PNG header information (upstream `png::Info`, partially).
 #derive(Debug)
 pub(all) struct PngInfo {
@@ -42,11 +32,6 @@ pub(all) struct PngInfo {
   /// The decompressed ICC profile of the `iCCP` chunk.
   icc_profile : Bytes?
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PngInfo with @debug.Debug::{to_repr}
 
 ///|
 /// Reads the chunks of a PNG up to the first `IDAT` chunk (upstream

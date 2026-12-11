@@ -16,11 +16,6 @@ pub(all) suberror FuncTypeError {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FuncTypeError with @debug.Debug::{to_repr}
-
-///|
 pub impl Show for FuncTypeError with fn output(self, logger) {
   match self {
     TooManyFunctionParams =>
@@ -46,16 +41,6 @@ pub struct FuncType {
   /// Combined parameter and result types.
   params_results : FixedArray[ValType]
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FuncType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FuncType with Hash::{hash, hash_combine}
 
 ///|
 /// The maximum number of parameter types allowed of a [`FuncType`].

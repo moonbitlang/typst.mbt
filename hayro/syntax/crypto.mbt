@@ -29,16 +29,6 @@ pub(all) enum DecryptionError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecryptionError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecryptionError with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq)
 priv enum DecryptorTag {
   /// Upstream `DecryptorTag::None` (renamed so it does not shadow
@@ -75,16 +65,6 @@ pub(all) enum DecryptionTarget {
   String
   Stream
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecryptionTarget with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecryptionTarget with @debug.Debug::{to_repr}
 
 ///|
 fn Decryptor::decrypt(

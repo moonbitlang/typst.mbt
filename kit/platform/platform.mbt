@@ -21,26 +21,11 @@ pub(all) enum ErrorKind {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ErrorKind with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ErrorKind with @debug.Debug::{to_repr}
-
-///|
 /// An I/O error: its kind and the display text of Rust's `io::Error`.
 #derive(Debug)
 pub(all) suberror IoError {
   IoError(ErrorKind, String)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend IoError with @debug.Debug::{to_repr}
 
 ///|
 pub impl Show for IoError with fn output(self, logger) {
@@ -69,16 +54,6 @@ pub(all) enum FileKind {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FileKind with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FileKind with @debug.Debug::{to_repr}
-
-///|
 /// An entry of a directory (`fs::DirEntry`): its name and, if the listing of
 /// the directory told it, its kind (`DirEntry::file_type`, which does not
 /// follow symlinks and asks the system only if the listing did not tell: ask
@@ -96,16 +71,6 @@ pub(all) enum Os {
   MacOs
   Windows
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Os with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Os with @debug.Debug::{to_repr}
 
 ///|
 /// The error kind of an OS error number (POSIX numbering).

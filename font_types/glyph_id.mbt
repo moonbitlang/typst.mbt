@@ -7,21 +7,6 @@
 pub(all) struct GlyphId(UInt32)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend GlyphId with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend GlyphId with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend GlyphId with @debug.Debug::{to_repr}
-
-///|
 pub fn GlyphId::new(raw : UInt32) -> GlyphId {
   GlyphId(raw)
 }
@@ -62,27 +47,12 @@ pub impl Show for GlyphId with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend GlyphId with Show::{to_string, output}
-
-///|
 /// Two dimensional point with fixed point coordinates.
 #derive(Eq, Debug)
 pub(all) struct Point[T] {
   x : T
   y : T
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Point with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Point with @debug.Debug::{to_repr}
 
 ///|
 pub fn[T] Point::new(x : T, y : T) -> Point[T] {
@@ -105,16 +75,6 @@ pub(all) struct FontMatrix {
   dx : Fixed
   dy : Fixed
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontMatrix with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontMatrix with @debug.Debug::{to_repr}
 
 ///|
 pub fn FontMatrix::identity() -> FontMatrix {
@@ -161,34 +121,9 @@ pub(all) struct BoundingBox[T] {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BoundingBox with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BoundingBox with @debug.Debug::{to_repr}
-
-///|
 /// A 4-byte OpenType tag, stored as a big-endian `UInt`.
 #derive(Eq, Compare, Hash, Debug)
 pub(all) struct Tag(UInt32)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tag with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tag with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tag with @debug.Debug::{to_repr}
 
 ///|
 /// Creates a tag from a 4 character ASCII string.
@@ -218,8 +153,3 @@ pub impl Show for Tag with fn output(self, logger) {
     logger.write_char(Int32::unsafe_to_char(c))
   }
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tag with Show::{to_string, output}

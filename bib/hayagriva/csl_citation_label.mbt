@@ -13,21 +13,6 @@ pub(all) struct Alphanumerical {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Alphanumerical with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Alphanumerical with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Alphanumerical with @debug.Debug::{to_repr}
-
-///|
 /// Create a new instance.
 pub fn Alphanumerical::new() -> Alphanumerical {
   { letters: 3, }

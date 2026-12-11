@@ -75,26 +75,6 @@ fn sign_bit_to_2s_compliment(x : Int32) -> Int32 {
 pub struct NormalizedF32Exclusive(FiniteF32)
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NormalizedF32Exclusive with @debug.Debug::{to_repr}
-
-///|
-#deprecated("call as `Default::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NormalizedF32Exclusive with Default::{default}
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NormalizedF32Exclusive with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NormalizedF32Exclusive with Hash::{hash, hash_combine}
-
-///|
 /// A predefined 0.5 value.
 pub fn NormalizedF32Exclusive::half() -> NormalizedF32Exclusive {
   NormalizedF32Exclusive(FiniteF32(0.5))

@@ -33,21 +33,6 @@ pub(all) enum Yaml {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Yaml with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Yaml with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Yaml with @debug.Debug::{to_repr}
-
-///|
 /// `yaml_rust::yaml::Hash`.
 pub fn new_hash() -> LinkedHashMap[Yaml, Yaml] {
   LinkedHashMap::new()
@@ -152,11 +137,6 @@ pub impl MarkedEventReceiver for YamlLoader with fn on_event(self, ev, _) {
     _ => () // ignore
   }
 }
-
-///|
-#deprecated("call as `MarkedEventReceiver::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend YamlLoader with MarkedEventReceiver::{on_event}
 
 ///|
 fn YamlLoader::insert_new_node(self : YamlLoader, node : (Yaml, Int32)) -> Unit {

@@ -8,24 +8,9 @@ pub struct PsArray {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PsArray with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PsArray with @debug.Debug::{to_repr}
-
-///|
 pub impl Show for PsArray with fn output(self, logger) {
   logger.write_string("Array(\{self.data})")
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PsArray with Show::{to_string, output}
 
 ///|
 fn PsArray::new(data : BytesView) -> PsArray {

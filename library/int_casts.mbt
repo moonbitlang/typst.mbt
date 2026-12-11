@@ -8,21 +8,6 @@
 pub(all) struct U8(Int64)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U8 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U8 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U8 with @debug.Debug::{to_repr}
-
-///|
 pub impl Reflect for U8 with fn input() {
   Type(Type::int())
 }
@@ -46,11 +31,6 @@ pub impl IntoValue for U8 with fn into_value(self) {
 }
 
 ///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U8 with IntoValue::{into_value}
-
-///|
 pub impl FromValue for U8 with fn from_value(value) {
   match value {
     Int(v) => {
@@ -66,11 +46,6 @@ pub impl FromValue for U8 with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U8 with FromValue::{from_value}
-
-///|
 pub fn U8::get(self : U8) -> Int64 {
   self.0
 }
@@ -79,21 +54,6 @@ pub fn U8::get(self : U8) -> Int64 {
 /// Upstream `u16` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct U16(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U16 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U16 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U16 with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for U16 with fn input() {
@@ -111,19 +71,9 @@ pub impl Reflect for U16 with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U16 with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for U16 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U16 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for U16 with fn from_value(value) {
@@ -141,11 +91,6 @@ pub impl FromValue for U16 with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U16 with FromValue::{from_value}
-
-///|
 pub fn U16::get(self : U16) -> Int64 {
   self.0
 }
@@ -154,21 +99,6 @@ pub fn U16::get(self : U16) -> Int64 {
 /// Upstream `u32` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct U32(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U32 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U32 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U32 with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for U32 with fn input() {
@@ -184,11 +114,6 @@ pub impl Reflect for U32 with fn output() {
 pub impl Reflect for U32 with fn castable(v) {
   v is Int(_)
 }
-
-///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U32 with Reflect::{output, input, castable}
 
 ///|
 pub impl IntoValue for U32 with fn into_value(self) {
@@ -227,21 +152,6 @@ pub fn U32::get(self : U32) -> Int64 {
 pub(all) struct U64(Int64)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U64 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U64 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U64 with @debug.Debug::{to_repr}
-
-///|
 pub impl Reflect for U64 with fn input() {
   Type(Type::int())
 }
@@ -263,11 +173,6 @@ pub extend U64 with Reflect::{output, input, castable}
 pub impl IntoValue for U64 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend U64 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for U64 with fn from_value(value) {
@@ -298,21 +203,6 @@ pub fn U64::get(self : U64) -> Int64 {
 pub(all) struct USize(Int64)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend USize with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend USize with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend USize with @debug.Debug::{to_repr}
-
-///|
 pub impl Reflect for USize with fn input() {
   Type(Type::int())
 }
@@ -328,19 +218,9 @@ pub impl Reflect for USize with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend USize with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for USize with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend USize with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for USize with fn from_value(value) {
@@ -358,11 +238,6 @@ pub impl FromValue for USize with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend USize with FromValue::{from_value}
-
-///|
 pub fn USize::get(self : USize) -> Int64 {
   self.0
 }
@@ -371,21 +246,6 @@ pub fn USize::get(self : USize) -> Int64 {
 /// Upstream `i8` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct I8(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I8 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I8 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I8 with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for I8 with fn input() {
@@ -403,19 +263,9 @@ pub impl Reflect for I8 with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I8 with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for I8 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I8 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for I8 with fn from_value(value) {
@@ -431,11 +281,6 @@ pub impl FromValue for I8 with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I8 with FromValue::{from_value}
-
-///|
 pub fn I8::get(self : I8) -> Int64 {
   self.0
 }
@@ -444,21 +289,6 @@ pub fn I8::get(self : I8) -> Int64 {
 /// Upstream `i16` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct I16(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I16 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I16 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I16 with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for I16 with fn input() {
@@ -476,19 +306,9 @@ pub impl Reflect for I16 with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I16 with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for I16 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I16 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for I16 with fn from_value(value) {
@@ -504,11 +324,6 @@ pub impl FromValue for I16 with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I16 with FromValue::{from_value}
-
-///|
 pub fn I16::get(self : I16) -> Int64 {
   self.0
 }
@@ -517,21 +332,6 @@ pub fn I16::get(self : I16) -> Int64 {
 /// Upstream `i32` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct I32(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I32 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I32 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I32 with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for I32 with fn input() {
@@ -549,19 +349,9 @@ pub impl Reflect for I32 with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I32 with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for I32 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I32 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for I32 with fn from_value(value) {
@@ -577,11 +367,6 @@ pub impl FromValue for I32 with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend I32 with FromValue::{from_value}
-
-///|
 pub fn I32::get(self : I32) -> Int64 {
   self.0
 }
@@ -590,21 +375,6 @@ pub fn I32::get(self : I32) -> Int64 {
 /// Upstream `NonZeroU32` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct NonZeroU32(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU32 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU32 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU32 with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for NonZeroU32 with fn input() {
@@ -622,19 +392,9 @@ pub impl Reflect for NonZeroU32 with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU32 with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for NonZeroU32 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU32 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for NonZeroU32 with fn from_value(value) {
@@ -652,11 +412,6 @@ pub impl FromValue for NonZeroU32 with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU32 with FromValue::{from_value}
-
-///|
 pub fn NonZeroU32::get(self : NonZeroU32) -> Int64 {
   self.0
 }
@@ -665,21 +420,6 @@ pub fn NonZeroU32::get(self : NonZeroU32) -> Int64 {
 /// Upstream `NonZeroU64` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct NonZeroU64(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU64 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU64 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU64 with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for NonZeroU64 with fn input() {
@@ -697,19 +437,9 @@ pub impl Reflect for NonZeroU64 with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU64 with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for NonZeroU64 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU64 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for NonZeroU64 with fn from_value(value) {
@@ -727,11 +457,6 @@ pub impl FromValue for NonZeroU64 with fn from_value(value) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroU64 with FromValue::{from_value}
-
-///|
 pub fn NonZeroU64::get(self : NonZeroU64) -> Int64 {
   self.0
 }
@@ -740,21 +465,6 @@ pub fn NonZeroU64::get(self : NonZeroU64) -> Int64 {
 /// Upstream `NonZeroUsize` (as a castable value).
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct NonZeroUSize(Int64)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroUSize with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroUSize with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroUSize with @debug.Debug::{to_repr}
 
 ///|
 pub impl Reflect for NonZeroUSize with fn input() {
@@ -811,21 +521,6 @@ pub fn NonZeroUSize::get(self : NonZeroUSize) -> Int64 {
 pub(all) struct NonZeroI64(Int64)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroI64 with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroI64 with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroI64 with @debug.Debug::{to_repr}
-
-///|
 pub impl Reflect for NonZeroI64 with fn input() {
   Type(Type::int())
 }
@@ -841,19 +536,9 @@ pub impl Reflect for NonZeroI64 with fn castable(v) {
 }
 
 ///|
-#deprecated("call as `Reflect::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroI64 with Reflect::{output, input, castable}
-
-///|
 pub impl IntoValue for NonZeroI64 with fn into_value(self) {
   Int(self.0)
 }
-
-///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroI64 with IntoValue::{into_value}
 
 ///|
 pub impl FromValue for NonZeroI64 with fn from_value(value) {
@@ -867,11 +552,6 @@ pub impl FromValue for NonZeroI64 with fn from_value(value) {
     v => raise HintedError(CastInfo::Type(Type::int()).error(v))
   }
 }
-
-///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NonZeroI64 with FromValue::{from_value}
 
 ///|
 pub fn NonZeroI64::get(self : NonZeroI64) -> Int64 {

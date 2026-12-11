@@ -142,11 +142,6 @@ pub extend Trap with Show::{to_string, output}
 pub(all) suberror InvalidTrapCode
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend InvalidTrapCode with @debug.Debug::{to_repr}
-
-///|
 /// Error type which can be thrown by wasm code or by host environment.
 ///
 /// See [`Trap`] for details.
@@ -218,21 +213,6 @@ pub(all) suberror TrapCode {
   /// merely fail the growth operation.
   GrowthOperationLimited
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TrapCode with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TrapCode with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TrapCode with @debug.Debug::{to_repr}
 
 ///|
 /// `impl From<TrapCode> for u8`

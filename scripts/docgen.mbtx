@@ -147,19 +147,6 @@ fn func_key(f : Map[String, Json]) -> String {
 }
 
 ///|
-fn deprecated_extend(
-  ty : String,
-  trait_name : String,
-  methods : Array[String],
-) -> String {
-  let parts = trait_name.split(".").map(fn(s) { s.to_owned() }).collect()
-  let short = parts[parts.length() - 1]
-  let msg = "call as `\{short}::m(x)`, or un-deprecate this `extend` to make it a method"
-  let mlist = methods.join(", ")
-  "///|\n#deprecated(\"\{msg}\")\n#doc(hidden)\npub extend \{ty} with \{trait_name}::{\{mlist}}\n"
-}
-
-///|
 let keywords_set : Map[String, Bool] = {
   let m : Map[String, Bool] = Map([])
   for
@@ -1465,20 +1452,15 @@ async fn emit_element(
     out.push(
       "pub impl IntoContent for \{spec.name} with fn into_content(self) {\n  self.content\n}\n",
     )
-    out.push(deprecated_extend(spec.name, "IntoContent", ["into_content"]))
     out.push("///|")
     out.push("/// Interpolation into the text of `Prose`.")
     out.push(
       "pub impl @builtin.Show for \{spec.name} with fn output(self, logger) {\n  prose_placeholder(self.content, logger)\n}\n",
     )
-    out.push(
-      deprecated_extend(spec.name, "@builtin.Show", ["to_string", "output"]),
-    )
     out.push("///|")
     out.push(
       "pub impl @debug.Debug for \{spec.name} with fn to_repr(self) {\n  @debug.Debug::to_repr(self.content)\n}\n",
     )
-    out.push(deprecated_extend(spec.name, "@debug.Debug", ["to_repr"]))
   }
   let settable : Array[Param] = []
   if !spec.pos.is_empty() {
@@ -1544,14 +1526,12 @@ async fn emit_element(
     out.push(
       "pub impl IntoContent for \{sname} with fn into_content(self) {\n  Content::of(NSetRule(self.node))\n}\n",
     )
-    out.push(deprecated_extend(sname, "IntoContent", ["into_content"]))
     out.push("///|")
     out.push("pub impl SetRule for \{sname}\n")
     out.push("///|")
     out.push(
       "pub impl @debug.Debug for \{sname} with fn to_repr(self) {\n  @debug.Debug::to_repr(Content::of(NSetRule(self.node)))\n}\n",
     )
-    out.push(deprecated_extend(sname, "@debug.Debug", ["to_repr"]))
   }
   let where_params : Array[Param] = []
   if spec.view {
@@ -1567,18 +1547,15 @@ async fn emit_element(
     out.push(
       "pub impl IntoContent for \{vname} with fn into_content(self) {\n  Content::of(NEngine(self.content))\n}\n",
     )
-    out.push(deprecated_extend(vname, "IntoContent", ["into_content"]))
     out.push("///|")
     out.push("/// Interpolation into the text of `Prose`.")
     out.push(
       "pub impl @builtin.Show for \{vname} with fn output(self, logger) {\n  prose_placeholder(Content::of(NEngine(self.content)), logger)\n}\n",
     )
-    out.push(deprecated_extend(vname, "@builtin.Show", ["to_string", "output"]))
     out.push("///|")
     out.push(
       "pub impl @debug.Debug for \{vname} with fn to_repr(self) {\n  @debug.Debug::to_repr(Content::of(NEngine(self.content)))\n}\n",
     )
-    out.push(deprecated_extend(vname, "@debug.Debug", ["to_repr"]))
     out.push("///|")
     out.push("/// The element as a generic view.")
     out.push(
@@ -1787,20 +1764,15 @@ async fn emit_function(
       out.push(
         "pub impl IntoContent for \{spec.name} with fn into_content(self) {\n  self.content\n}\n",
       )
-      out.push(deprecated_extend(spec.name, "IntoContent", ["into_content"]))
       out.push("///|")
       out.push("/// Interpolation into the text of `Prose`.")
       out.push(
         "pub impl @builtin.Show for \{spec.name} with fn output(self, logger) {\n  prose_placeholder(self.content, logger)\n}\n",
       )
-      out.push(
-        deprecated_extend(spec.name, "@builtin.Show", ["to_string", "output"]),
-      )
       out.push("///|")
       out.push(
         "pub impl @debug.Debug for \{spec.name} with fn to_repr(self) {\n  @debug.Debug::to_repr(self.content)\n}\n",
       )
-      out.push(deprecated_extend(spec.name, "@debug.Debug", ["to_repr"]))
     }
     Some(owner) => {
       out.push("pub fn \{owner}::\{spec.name}(")

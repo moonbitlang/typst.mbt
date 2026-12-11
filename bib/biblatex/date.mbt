@@ -13,16 +13,6 @@ pub(all) struct Date {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Date with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Date with @debug.Debug::{to_repr}
-
-///|
 /// A single date or a range of dates.
 #derive(Eq, Debug)
 pub(all) enum DateValue {
@@ -35,16 +25,6 @@ pub(all) enum DateValue {
   /// A range of dates with known start and end.
   Between(Datetime, Datetime)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DateValue with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DateValue with @debug.Debug::{to_repr}
 
 ///|
 /// Timezone-unaware date and time.
@@ -67,16 +47,6 @@ pub(all) struct Datetime {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Datetime with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Datetime with @debug.Debug::{to_repr}
-
-///|
 /// A potentially timezone aware time.
 #derive(Eq, Debug)
 pub(all) struct Time {
@@ -91,16 +61,6 @@ pub(all) struct Time {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Time with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Time with @debug.Debug::{to_repr}
-
-///|
 /// A timezone offset.
 #derive(Eq, Debug)
 pub(all) enum TimeOffset {
@@ -109,16 +69,6 @@ pub(all) enum TimeOffset {
   /// Offset relative to UTC. Positiveness, hour, and minute.
   Offset(positive~ : Bool, hours~ : Int32, minutes~ : Int32)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TimeOffset with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TimeOffset with @debug.Debug::{to_repr}
 
 ///|
 fn err(start : Int32, end : Int32, kind : TypeErrorKind) -> TypeError {
@@ -590,11 +540,6 @@ pub impl Show for Datetime with fn output(self, logger) {
     }
   }
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Datetime with Show::{to_string, output}
 
 ///|
 fn parse_int(

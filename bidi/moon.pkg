@@ -1,4 +1,3 @@
 import {
   "moonbitlang/typst/unicode",
-  "moonbitlang/core/debug",
 }

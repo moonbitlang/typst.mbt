@@ -14,22 +14,7 @@ pub struct Date {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Date with Eq::{not_equal, equal}
-
-///|
 pub extend Date with Compare::{compare}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Date with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Date with @debug.Debug::{to_repr}
 
 ///|
 let days_cumulative_common_leap : ReadOnlyArray[ReadOnlyArray[Int32]] = [

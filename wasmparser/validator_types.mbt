@@ -15,21 +15,6 @@ pub(all) struct CoreTypeId {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CoreTypeId with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CoreTypeId with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CoreTypeId with @debug.Debug::{to_repr}
-
-///|
 fn CoreTypeId::from_index(index : UInt32) -> CoreTypeId {
   { index, }
 }
@@ -47,21 +32,6 @@ pub fn CoreTypeId::index(self : CoreTypeId) -> Int32 {
 pub(all) struct RecGroupId {
   index : UInt32
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RecGroupId with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RecGroupId with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RecGroupId with @debug.Debug::{to_repr}
 
 ///|
 fn RecGroupId::from_index(index : UInt32) -> RecGroupId {
@@ -158,16 +128,6 @@ pub(all) enum EntityType {
   /// The entity is a tag.
   Tag(CoreTypeId)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend EntityType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend EntityType with @debug.Debug::{to_repr}
 
 ///|
 fn EntityType::info(self : EntityType, types : TypeList) -> TypeInfo {
