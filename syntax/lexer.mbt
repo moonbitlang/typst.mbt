@@ -115,12 +115,24 @@ fn Lexer::next(self : Lexer) -> (SyntaxKind, SyntaxNode) {
 ///|
 /// Eat whitespace characters greedily.
 fn Lexer::whitespace(self : Lexer, start : Int32, c : Char) -> SyntaxKind {
-  let mode = self.mode
-  let more = self.s.eat_while(c => is_space(c, mode))
-  let newlines = if c == ' ' && more.is_empty() {
+  let after_first = self.s.cursor
+  match self.mode {
+    Markup =>
+      lexscan self.s {
+        re"^[ \t\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}]*" => ()
+      }
+    _ =>
+      for ;; {
+        lexscan self.s {
+          re"^[ \t\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}]+" => continue
+          _ => if !self.s.eat_if_pred(@unicode.is_whitespace) { break }
+        }
+      }
+  }
+  let newlines = if c == ' ' && self.s.cursor == after_first {
     0
   } else {
-    count_newlines(self.s.from(start))
+    count_newlines(self.s.text[start:self.s.cursor])
   }
   if self.mode == Markup && newlines >= 2 {
     Parbreak
@@ -133,34 +145,30 @@ fn Lexer::whitespace(self : Lexer, start : Int32, c : Char) -> SyntaxKind {
 
 ///|
 fn Lexer::shebang(self : Lexer) -> SyntaxKind {
-  self.s.eat_until(is_newline) |> ignore
+  lexscan self.s {
+    re"^[^\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}]*" => ()
+  }
   Shebang
 }
 
 ///|
 fn Lexer::line_comment(self : Lexer) -> SyntaxKind {
-  self.s.eat_until(is_newline) |> ignore
+  lexscan self.s {
+    re"^[^\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}]*" => ()
+  }
   LineComment
 }
 
 ///|
 fn Lexer::block_comment(self : Lexer) -> SyntaxKind {
-  let mut state = '_'
   let mut depth = 1
-  while self.s.eat() is Some(c) {
-    state = match (state, c) {
-      ('*', '/') => {
-        depth -= 1
-        if depth == 0 {
-          break
-        }
-        '_'
-      }
-      ('/', '*') => {
-        depth += 1
-        '_'
-      }
-      _ => c
+  while depth > 0 {
+    lexscan self.s {
+      re"^[^/*]+" => continue
+      re"^/\*" => depth += 1
+      re"^\*/" => depth -= 1
+      re"^[/*]" => continue
+      _ => break
     }
   }
   BlockComment
@@ -447,7 +455,9 @@ fn Lexer::markup(self : Lexer, start : Int32, c : Char) -> SyntaxKind {
     '~' => Shorthand
     ':' => Colon
     '=' => {
-      self.s.eat_while(c => c == '=') |> ignore
+      lexscan self.s {
+        re"^=*" => ()
+      }
       if self.space_or_end() {
         HeadingMarker
       } else {
@@ -522,7 +532,9 @@ fn Lexer::link(self : Lexer) -> SyntaxKind {
 
 ///|
 fn Lexer::numbering(self : Lexer, start : Int32) -> SyntaxKind {
-  self.s.eat_while(is_ascii_digit) |> ignore
+  lexscan self.s {
+    re"^[0-9]*" => ()
+  }
   let read = self.s.from(start)
   if self.s.eat_if_char('.') && self.space_or_end() && fits_u64(read) {
     return EnumMarker
@@ -572,56 +584,38 @@ fn Lexer::label(self : Lexer) -> SyntaxKind {
 }
 
 ///|
-fn is_markup_text_stop(c : Char) -> Bool {
-  match c {
-    ' '
-    | '\t'
-    | '\n'
-    | '\u{0B}'
-    | '\u{0C}'
-    | '\r'
-    | '\\'
-    | '/'
-    | '['
-    | ']'
-    | '~'
-    | '-'
-    | '.'
-    | '\''
-    | '"'
-    | '*'
-    | '_'
-    | ':'
-    | 'h'
-    | '`'
-    | '$'
-    | '<'
-    | '>'
-    | '@'
-    | '#' => true
-    _ => c.to_int() >= 128 && @unicode.is_whitespace(c)
-  }
-}
-
-///|
 fn Lexer::text(self : Lexer) -> SyntaxKind {
-  while true {
-    self.s.eat_until(is_markup_text_stop) |> ignore
+  for ;; {
+    // Fast ASCII run of characters that never start special markup.
+    lexscan self.s {
+      re"^[^ \t\n\u{B}\u{C}\r\\/\[\]~\-.'\"*_:h`$<>@#\u{0080}-\u{10FFFF}]+" =>
+        continue
+      _ => ()
+    }
+    let non_ascii_start = self.s.cursor
+    while self.s.peek() is Some(c) &&
+          c.to_int() >= 128 &&
+          !@unicode.is_whitespace(c) {
+      self.s.cursor += c.len_utf16()
+    }
+    if self.s.cursor != non_ascii_start {
+      continue
+    }
     // Continue with the same text node if the thing would become text anyway.
-    let s = self.s.copy()
-    let cont = match s.eat() {
-      Some(' ') => s.at_pred(@unicode.is_alphanumeric)
-      Some('/') => !s.at_char('/') && !s.at_char('*')
-      Some('-') => !s.at_char('-') && !s.at_char('?')
-      Some('.') => !s.at_str("..")
-      Some('h') => !s.at_str("ttp://") && !s.at_str("ttps://")
-      Some('@') => !s.at_pred(is_valid_in_label_literal)
+    let saved = self.s.cursor
+    let cont = match self.s.eat() {
+      Some(' ') => self.s.at_pred(@unicode.is_alphanumeric)
+      Some('/') => !self.s.at_char('/') && !self.s.at_char('*')
+      Some('-') => !self.s.at_char('-') && !self.s.at_char('?')
+      Some('.') => !self.s.at_str("..")
+      Some('h') => !self.s.at_str("ttp://") && !self.s.at_str("ttps://")
+      Some('@') => !self.s.at_pred(is_valid_in_label_literal)
       _ => false
     }
     if !cont {
+      self.s.cursor = saved
       break
     }
-    self.s.cursor = s.cursor
   }
   Text
 }
@@ -703,7 +697,9 @@ fn Lexer::math(
     '√' | '∛' | '∜' => Root
     '!' => Bang
     '\'' => {
-      s.eat_while(c => c == '\'') |> ignore
+      lexscan s {
+        re"^'*" => ()
+      }
       MathPrimes
     }
     '(' => LeftParen
@@ -902,7 +898,12 @@ fn Lexer::invalid_char_in_code(self : Lexer, c : Char) -> SyntaxKind {
 
 ///|
 fn Lexer::ident(self : Lexer, start : Int32) -> SyntaxKind {
-  self.s.eat_while(is_id_continue) |> ignore
+  for ;; {
+    lexscan self.s {
+      re"^[A-Za-z0-9_\-]+" => continue
+      _ => if !self.s.eat_if_pred(is_id_continue) { break }
+    }
+  }
   let ident = self.s.from(start)
   // Look at the (ASCII) characters before the identifier without copying.
   let text = self.s.text
@@ -1046,9 +1047,13 @@ fn Lexer::number(self : Lexer, start : Int32, first_c : Char) -> SyntaxKind {
   }
   // Read the initial digits.
   if base is Some(Hex) {
-    s.eat_while(is_ascii_alphanumeric) |> ignore
+    lexscan s {
+      re"^[A-Za-z0-9]*" => ()
+    }
   } else {
-    s.eat_while(is_ascii_digit) |> ignore
+    lexscan s {
+      re"^[0-9]*" => ()
+    }
   }
   // Read floating point digits and exponents.
   let mut is_float = false
@@ -1059,17 +1064,22 @@ fn Lexer::number(self : Lexer, start : Int32, first_c : Char) -> SyntaxKind {
       !(s.scout(1) is Some(c) && is_id_start(c)) &&
       s.eat_if_char('.') {
       is_float = true
-      s.eat_while(is_ascii_digit) |> ignore
+      lexscan s {
+        re"^[0-9]*" => ()
+      }
     }
     // Read the exponent.
     if !s.at_str("em") && (s.eat_if_char('e') || s.eat_if_char('E')) {
       is_float = true
-      (s.eat_if_char('+') || s.eat_if_char('-')) |> ignore
-      s.eat_while(is_ascii_digit) |> ignore
+      lexscan s {
+        re"^[+\-]?[0-9]*" => ()
+      }
     }
   }
   let number = s.from(start)
-  let suffix = s.eat_while(c => is_ascii_alphanumeric(c) || c == '%')
+  let suffix = lexscan s {
+    re"^[A-Za-z0-9%]*" as suf => suf
+  }
   let mut suffix_result : Result[Bool, String] = match suffix {
     "" => Ok(false)
     "pt" | "mm" | "cm" | "in" | "deg" | "rad" | "em" | "fr" | "%" => Ok(true)
@@ -1124,59 +1134,15 @@ fn Lexer::number(self : Lexer, start : Int32, first_c : Char) -> SyntaxKind {
 /// Whether a float literal as produced by the lexer is accepted by Rust's
 /// `str::parse::<f64>()`. The only failure is an exponent without digits.
 fn is_valid_float(number : String) -> Bool {
-  let mut i = 0
-  let len = number.length()
-  let mut digits = 0
-  while i < len && is_ascii_digit_unit(number.code_unit_at(i)) {
-    i += 1
-    digits += 1
-  }
-  if i < len && number.code_unit_at(i) == '.' {
-    i += 1
-    while i < len && is_ascii_digit_unit(number.code_unit_at(i)) {
-      i += 1
-      digits += 1
-    }
-  }
-  if digits == 0 {
-    return false
-  }
-  if i < len && (number.code_unit_at(i) == 'e' || number.code_unit_at(i) == 'E') {
-    i += 1
-    if i < len &&
-      (number.code_unit_at(i) == '+' || number.code_unit_at(i) == '-') {
-      i += 1
-    }
-    let mut exp = 0
-    while i < len && is_ascii_digit_unit(number.code_unit_at(i)) {
-      i += 1
-      exp += 1
-    }
-    if exp == 0 {
-      return false
-    }
-  }
-  i == len
-}
-
-///|
-fn is_ascii_digit_unit(c : UInt16) -> Bool {
-  c >= '0' && c <= '9'
+  number =~ re"^([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+\-]?[0-9]+)?$"
 }
 
 ///|
 fn Lexer::string(self : Lexer) -> SyntaxKind {
-  let mut escaped = false
-  self.s.eat_until(c => {
-    let stop = c == '"' && !escaped
-    escaped = c == '\\' && !escaped
-    stop
-  })
-  |> ignore
-  if !self.s.eat_if_char('"') {
-    return self.error("unclosed string")
+  lexscan self.s {
+    re"^([^\"\\]|\\.)*\"" => Str
+    re"^.*" => self.error("unclosed string")
   }
-  Str
 }
 
 ///|
@@ -1212,11 +1178,10 @@ fn keyword(ident : String) -> SyntaxKind? {
 ///|
 /// Eat a newline (treating `\r\n` as one).
 fn scanner_eat_newline(s : Scanner) -> Bool {
-  let ate = s.eat_if_pred(is_newline)
-  if ate && s.text.code_unit_at(s.cursor - 1) == '\r' {
-    s.eat_if_char('\n') |> ignore
+  lexscan s {
+    re"^(\r\n|[\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}])" => true
+    _ => false
   }
-  ate
 }
 
 ///|
@@ -1289,35 +1254,32 @@ pub fn link_prefix(text : String) -> (String, Bool) {
 ///|
 /// Split text at newlines. These newline characters are not kept.
 pub fn split_newlines(text : String) -> Array[String] {
-  let s = Scanner::new(text)
+  let s = @lexbuf.StringScanner(text)
   let lines = []
-  let mut start = 0
-  let mut end = 0
-  while s.eat() is Some(c) {
-    if is_newline(c) {
-      if c == '\r' {
-        s.eat_if_char('\n') |> ignore
+  for ;; {
+    lexscan s {
+      (re"^[^\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}]*" as line) +
+      re"(\r\n|[\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}])" =>
+        lines.push(line.to_owned())
+      re"^[^\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}]*" as line => {
+        lines.push(line.to_owned())
+        break
       }
-      lines.push(text.unsafe_substring(start~, end~))
-      start = s.cursor
     }
-    end = s.cursor
   }
-  lines.push(text.unsafe_substring(start~, end=text.length()))
   lines
 }
 
 ///|
 /// Count the number of newlines in text.
-fn count_newlines(text : String) -> Int32 {
-  let s = Scanner::new(text)
+fn count_newlines(text : StringView) -> Int32 {
+  let s = @lexbuf.StringScanner(text)
   let mut newlines = 0
-  while s.eat() is Some(c) {
-    if is_newline(c) {
-      if c == '\r' {
-        s.eat_if_char('\n') |> ignore
-      }
-      newlines += 1
+  for ;; {
+    lexscan s {
+      re"^[^\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}]+" => continue
+      re"^(\r\n|[\n\u{B}\u{C}\r\u{0085}\u{2028}\u{2029}])" => newlines += 1
+      _ => break
     }
   }
   newlines

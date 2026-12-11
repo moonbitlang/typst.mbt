@@ -13,6 +13,21 @@ fn Scanner::new(text : String) -> Scanner {
 }
 
 ///|
+impl @lexbuf.Scannable for Scanner with fn scan_input(self) {
+  self.text[:]
+}
+
+///|
+impl @lexbuf.Scannable for Scanner with fn scan_cursor(self) {
+  self.cursor
+}
+
+///|
+impl @lexbuf.Scannable for Scanner with fn set_scan_cursor(self, cursor) {
+  self.cursor = cursor
+}
+
+///|
 fn Scanner::copy(self : Scanner) -> Scanner {
   { text: self.text, cursor: self.cursor, }
 }
