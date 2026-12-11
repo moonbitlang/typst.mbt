@@ -14,21 +14,6 @@ pub(all) enum Severity {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Severity with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Severity with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Severity with @debug.Debug::{to_repr}
-
-///|
 /// A part of a diagnostic's trace.
 #derive(Eq, Hash, Debug)
 pub(all) enum Tracepoint {
@@ -41,21 +26,6 @@ pub(all) enum Tracepoint {
   /// A file include.
   Include(String)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tracepoint with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tracepoint with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Tracepoint with @debug.Debug::{to_repr}
 
 ///|
 pub impl Show for Tracepoint with fn output(self, logger) {
@@ -87,21 +57,6 @@ pub(all) struct SourceDiagnostic {
   /// Additional hints to the user.
   hints : Array[@syntax.DiagSpanned[String]]
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SourceDiagnostic with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SourceDiagnostic with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SourceDiagnostic with @debug.Debug::{to_repr}
 
 ///|
 /// Create a new, bare error.
@@ -231,21 +186,6 @@ pub(all) struct HintedString {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend HintedString with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend HintedString with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend HintedString with @debug.Debug::{to_repr}
-
-///|
 pub fn HintedString::new(message : String) -> HintedString {
   { message, hints: [], }
 }
@@ -299,21 +239,11 @@ pub(all) suberror HintedError {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend HintedError with @debug.Debug::{to_repr}
-
-///|
 /// An error with spans: upstream `SourceResult` error.
 #derive(Debug)
 pub(all) suberror SourceError {
   SourceError(Array[SourceDiagnostic])
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SourceError with @debug.Debug::{to_repr}
 
 ///|
 /// Raise a [HintedError] with a message (upstream `bail!("...")`).

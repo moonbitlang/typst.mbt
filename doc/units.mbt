@@ -34,29 +34,14 @@ pub impl Add for Length with fn add(self, other) {
 }
 
 ///|
-#deprecated("call as `Add::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Length with Add::{add}
-
-///|
 pub impl @builtin.Sub for Length with fn sub(self, other) {
   Diff(self, other)
 }
 
 ///|
-#deprecated("call as `Sub::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Length with @builtin.Sub::{sub}
-
-///|
 pub impl Neg for Length with fn neg(self) {
   Neg(self)
 }
-
-///|
-#deprecated("call as `Neg::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Length with Neg::{neg}
 
 ///|
 /// `self * factor`.
@@ -97,11 +82,6 @@ pub impl ToValue for Length with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Length with ToValue::{to_value}
-
-///|
 /// The engine's `Spacing`: a length/ratio or a fraction of the remaining
 /// space.
 pub(all) enum Spacing {
@@ -135,11 +115,6 @@ pub impl ToValue for Spacing with fn to_value(self) {
     Rel(length) => ToValue::to_value(length)
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Spacing with ToValue::{to_value}
 
 ///|
 /// The engine's `Sizing` (also the size of a grid track): `auto`, a
@@ -183,11 +158,6 @@ pub impl ToValue for Sizing with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Sizing with ToValue::{to_value}
-
-///|
 pub(all) enum Angle {
   Deg(Double)
   Rad(Double)
@@ -200,8 +170,3 @@ pub impl ToValue for Angle with fn to_value(self) {
     Rad(v) => Value::of(VNumeric(v, @library.NumericUnit::Rad))
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Angle with ToValue::{to_value}

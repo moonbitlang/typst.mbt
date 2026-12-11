@@ -29,16 +29,6 @@ pub(all) struct TextPos {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TextPos with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TextPos with @debug.Debug::{to_repr}
-
-///|
 /// Constructs a new `TextPos`.
 pub fn TextPos::new(row : Int32, col : Int32) -> TextPos {
   { row, col, }
@@ -49,11 +39,6 @@ pub fn TextPos::new(row : Int32, col : Int32) -> TextPos {
 pub impl Show for TextPos with fn output(self, logger) {
   logger.write_string("\{self.row}:\{self.col}")
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TextPos with Show::{to_string, output}
 
 ///|
 /// An XML tree container (upstream `Document`).
@@ -129,32 +114,12 @@ pub(all) enum NodeType {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NodeType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NodeType with @debug.Debug::{to_repr}
-
-///|
 /// A processing instruction.
 #derive(Eq, Debug)
 pub(all) struct PI {
   target : String
   value : String?
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PI with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PI with @debug.Debug::{to_repr}
 
 ///|
 /// A short range (indices into a document-internal array).
@@ -258,16 +223,6 @@ pub struct Namespace {
   priv name : String?
   priv uri : String
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Namespace with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Namespace with @debug.Debug::{to_repr}
 
 ///|
 /// Returns namespace name/prefix.
@@ -375,11 +330,6 @@ pub(all) struct ExpandedName {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ExpandedName with Eq::{not_equal, equal}
-
-///|
 /// Returns a namespace URI.
 pub fn ExpandedName::namespace_(self : ExpandedName) -> String? {
   self.uri
@@ -401,11 +351,6 @@ pub impl Show for ExpandedName with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ExpandedName with Show::{to_string, output}
-
-///|
 /// A node in a document.
 pub struct Node {
   /// The tree containing the node.
@@ -418,11 +363,6 @@ pub struct Node {
 pub impl Eq for Node with fn equal(self, other) {
   self.id == other.id && physical_equal(self.doc, other.doc)
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Node with Eq::{not_equal, equal}
 
 ///|
 fn Node::d(self : Node) -> NodeData {
@@ -808,11 +748,6 @@ pub impl @debug.Debug for Node with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Node with @debug.Debug::{to_repr}
-
-///|
 /// Formats similar to upstream `impl Debug for Node`.
 pub impl Show for Node with fn output(self, logger) {
   match self.d().kind {
@@ -858,8 +793,3 @@ pub impl Show for Node with fn output(self, logger) {
     Text(text) => logger.write_string("Text(\{@unicode.rust_debug_str(text)})")
   }
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Node with Show::{to_string, output}

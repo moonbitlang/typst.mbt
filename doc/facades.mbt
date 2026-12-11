@@ -67,11 +67,6 @@ pub impl ToValue for Paint with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Paint with ToValue::{to_value}
-
-///|
 /// A colour space, for [Paint::mix]: Typst's colour space values, which
 /// are the constructor functions of the spaces.
 pub(all) enum ColorSpace {
@@ -116,11 +111,6 @@ pub impl ToValue for ColorSpace with fn to_value(self) {
     Hsv => space(@library.native_color_hsv())
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ColorSpace with ToValue::{to_value}
 
 ///|
 /// A percentage as the engine's ratio (the literal `50%`).
@@ -224,11 +214,6 @@ pub impl ToValue for DashLen with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DashLen with ToValue::{to_value}
-
-///|
 /// The dash pattern of a stroke: Typst's predefined patterns by their
 /// names, or the lengths of the dashes and gaps.
 pub(all) enum Dash {
@@ -288,11 +273,6 @@ pub impl ToValue for Dash with fn to_value(self) {
     RawValue(value) => value
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Dash with ToValue::{to_value}
 
 ///|
 /// A stroke (`stroke(paint: .., thickness: .., ..)`).
@@ -376,11 +356,6 @@ pub fn Stroke::paint(self : Stroke) -> Paint? {
 pub impl ToValue for Stroke with fn to_value(self) {
   self.value
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Stroke with ToValue::{to_value}
 
 // Gradients: typed constructors for Typst's `gradient.*` functions.
 
@@ -588,11 +563,6 @@ pub impl[T : ToValue] ToValue for Sides[T] with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Sides with ToValue::{to_value}
-
-///|
 /// Values for the four corners of a box, like [Sides].
 pub struct Corners[T] {
   priv all : T?
@@ -658,11 +628,6 @@ pub impl[T : ToValue] ToValue for Corners[T] with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Corners with ToValue::{to_value}
-
-///|
 /// An alignment (`left`, `center + horizon`, ...).
 pub(all) enum Alignment {
   /// Explicit `auto`, where the field accepts it.
@@ -687,11 +652,6 @@ pub impl Add for Alignment with fn add(self, other) {
 }
 
 ///|
-#deprecated("call as `Add::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Alignment with Add::{add}
-
-///|
 pub impl ToValue for Alignment with fn to_value(self) {
   match self {
     Auto => Value::auto()
@@ -707,11 +667,6 @@ pub impl ToValue for Alignment with fn to_value(self) {
     Both(a, b) => Value::of(VAdd(ToValue::to_value(a), ToValue::to_value(b)))
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Alignment with ToValue::{to_value}
 
 ///|
 /// A numbering: a pattern (`"1.1"`) or a callback.
@@ -750,11 +705,6 @@ pub fn Numbering::none() -> Numbering {
 pub impl ToValue for Numbering with fn to_value(self) {
   self.value
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Numbering with ToValue::{to_value}
 
 ///|
 /// A supplement (of references to headings, figures, equations): content
@@ -802,11 +752,6 @@ pub impl ToValue for Supplement with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Supplement with ToValue::{to_value}
-
-///|
 /// A per-cell value of a table or grid: one value for all cells, one per
 /// column, or a callback from the cell's column and row.
 #warnings("-unused_type_variable")
@@ -848,11 +793,6 @@ pub impl[T] ToValue for Cells[T] with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Cells with ToValue::{to_value}
-
-///|
 /// The destination of a link.
 pub(all) enum LinkTarget {
   /// A URL.
@@ -871,11 +811,6 @@ pub impl ToValue for LinkTarget with fn to_value(self) {
     Dest(value) => value
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LinkTarget with ToValue::{to_value}
 
 ///|
 /// A data source: a path (resolved against the project root) or bytes.
@@ -897,11 +832,6 @@ pub(open) trait IntoSource {
 pub impl IntoSource for Source with fn into_source(self) {
   self
 }
-
-///|
-#deprecated("call as `IntoSource::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Source with IntoSource::{into_source}
 
 ///|
 pub impl IntoSource for String with fn into_source(self) {
@@ -929,11 +859,6 @@ pub impl ToValue for Source with fn to_value(self) {
       Value::array(sources.map(source => ToValue::to_value(source)))
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Source with ToValue::{to_value}
 
 ///|
 /// A font weight: a named weight or a number from 100 to 900.
@@ -965,11 +890,6 @@ pub impl ToValue for FontWeight with fn to_value(self) {
     Weight(n) => Value::int(n.to_int64())
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FontWeight with ToValue::{to_value}
 
 ///|
 /// The top edge of text (`text.top-edge`, `highlight.top-edge`): a metric
@@ -1004,11 +924,6 @@ pub impl ToValue for TopEdge with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TopEdge with ToValue::{to_value}
-
-///|
 /// The bottom edge of text (`text.bottom-edge`, `highlight.bottom-edge`): a
 /// metric of the font or a length above the baseline (negative: below it).
 pub(all) enum BottomEdge {
@@ -1034,11 +949,6 @@ pub impl ToValue for BottomEdge with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BottomEdge with ToValue::{to_value}
-
-///|
 /// A direction (`ltr`, `rtl`, `ttb`, `btt`).
 pub(all) enum Dir {
   /// Explicit `auto` (the direction of the text's language).
@@ -1059,8 +969,3 @@ pub impl ToValue for Dir with fn to_value(self) {
     Btt => Value::global("btt")
   }
 }
-
-///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Dir with ToValue::{to_value}

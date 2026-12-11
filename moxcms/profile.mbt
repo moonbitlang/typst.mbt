@@ -21,16 +21,6 @@ pub(all) enum ProfileVersion {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ProfileVersion with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ProfileVersion with @debug.Debug::{to_repr}
-
-///|
 fn ProfileVersion::try_from(value : UInt32) -> ProfileVersion raise CmsError {
   // First try exact match for known versions
   match value {
@@ -104,16 +94,6 @@ pub(all) enum DataColorSpace {
   Color14
   Color15
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DataColorSpace with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DataColorSpace with @debug.Debug::{to_repr}
 
 ///|
 pub fn DataColorSpace::check_layout(
@@ -207,16 +187,6 @@ pub(all) enum ProfileClass {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ProfileClass with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ProfileClass with @debug.Debug::{to_repr}
-
-///|
 fn ProfileClass::try_from(value : UInt32) -> ProfileClass raise CmsError {
   let classes : Array[(String, ProfileClass)] = [
     ("scnr", InputDevice),
@@ -245,16 +215,6 @@ pub(all) enum LutStore {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutStore with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutStore with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum LutType {
   Lut8
@@ -262,16 +222,6 @@ pub(all) enum LutType {
   LutMab
   LutMba
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutType with @debug.Debug::{to_repr}
 
 ///|
 fn LutType::try_from(value : UInt32) -> LutType raise CmsError {
@@ -296,16 +246,6 @@ pub(all) enum LutWarehouse {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutWarehouse with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutWarehouse with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct LutDataType {
   // used by lut8Type/lut16Type (mft2) only
@@ -322,16 +262,6 @@ pub(all) struct LutDataType {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutDataType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutDataType with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct LutMultidimensionalType {
   num_input_channels : Int32
@@ -346,16 +276,6 @@ pub(all) struct LutMultidimensionalType {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutMultidimensionalType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LutMultidimensionalType with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Compare, Debug)
 pub(all) enum RenderingIntent {
   AbsoluteColorimetric
@@ -363,16 +283,6 @@ pub(all) enum RenderingIntent {
   RelativeColorimetric
   Perceptual
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RenderingIntent with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RenderingIntent with @debug.Debug::{to_repr}
 
 ///|
 pub impl Show for RenderingIntent with fn output(self, logger) {
@@ -387,19 +297,9 @@ pub impl Show for RenderingIntent with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RenderingIntent with Show::{to_string, output}
-
-///|
 pub impl Default for RenderingIntent with fn default() {
   Perceptual
 }
-
-///|
-#deprecated("call as `Default::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RenderingIntent with Default::{default}
 
 ///|
 fn RenderingIntent::try_from(value : UInt32) -> RenderingIntent {
@@ -423,21 +323,6 @@ pub(all) struct ColorDateTime {
   minutes : Int32
   seconds : Int32
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ColorDateTime with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ColorDateTime with @debug.Debug::{to_repr}
-
-///|
-#deprecated("call as `Default::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ColorDateTime with Default::{default}
 
 ///|
 fn ColorDateTime::new_from_slice(
@@ -468,32 +353,12 @@ pub(all) struct CicpProfile {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CicpProfile with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CicpProfile with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) struct LocalizableString {
   language : String
   country : String
   value : String
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LocalizableString with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LocalizableString with @debug.Debug::{to_repr}
 
 ///|
 #derive(Eq, Debug)
@@ -506,16 +371,6 @@ pub(all) struct DescriptionString {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DescriptionString with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DescriptionString with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum ProfileText {
   PlainString(String)
@@ -524,32 +379,12 @@ pub(all) enum ProfileText {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ProfileText with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ProfileText with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum StandardObserver {
   D50
   D65
   Unknown
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StandardObserver with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StandardObserver with @debug.Debug::{to_repr}
 
 ///|
 fn StandardObserver::from(value : UInt32) -> StandardObserver {
@@ -571,16 +406,6 @@ pub(all) struct ViewingConditions {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ViewingConditions with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ViewingConditions with @debug.Debug::{to_repr}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum MeasurementGeometry {
   Unknown
@@ -589,16 +414,6 @@ pub(all) enum MeasurementGeometry {
   /// 0°:d or d:0°
   D0to0
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MeasurementGeometry with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MeasurementGeometry with @debug.Debug::{to_repr}
 
 ///|
 fn MeasurementGeometry::from(value : UInt32) -> MeasurementGeometry {
@@ -626,16 +441,6 @@ pub(all) enum StandardIlluminant {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StandardIlluminant with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StandardIlluminant with @debug.Debug::{to_repr}
-
-///|
 fn StandardIlluminant::from(value : UInt32) -> StandardIlluminant {
   match value {
     1U => D50
@@ -661,31 +466,11 @@ pub(all) struct Measurement {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Measurement with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Measurement with @debug.Debug::{to_repr}
-
-///|
 /// Technology signature (`TechnologySignatures`), kept as the raw signature.
 #derive(Eq, Debug)
 pub(all) struct TechnologySignatures {
   signature : UInt32
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TechnologySignatures with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TechnologySignatures with @debug.Debug::{to_repr}
 
 ///|
 /// ICC Profile representation.

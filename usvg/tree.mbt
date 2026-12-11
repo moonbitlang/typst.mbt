@@ -46,11 +46,6 @@ pub(all) enum Units {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Units with Eq::{not_equal, equal}
-
-///|
 /// A visibility property.
 ///
 /// `visibility` attribute in the SVG.
@@ -60,11 +55,6 @@ pub(all) enum Visibility {
   Hidden
   Collapse
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Visibility with Eq::{not_equal, equal}
 
 ///|
 pub impl Default for Visibility with fn default() {
@@ -84,11 +74,6 @@ pub(all) enum ShapeRendering {
   CrispEdges
   GeometricPrecision
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ShapeRendering with Eq::{not_equal, equal}
 
 ///|
 /// Checks if anti-aliasing should be enabled.
@@ -120,11 +105,6 @@ pub(all) enum TextRendering {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TextRendering with Eq::{not_equal, equal}
-
-///|
 pub impl Default for TextRendering with fn default() {
   OptimizeLegibility
 }
@@ -146,11 +126,6 @@ pub(all) enum ImageRendering {
   CrispEdges
   Pixelated
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ImageRendering with Eq::{not_equal, equal}
 
 ///|
 pub impl Default for ImageRendering with fn default() {
@@ -183,11 +158,6 @@ pub(all) enum BlendMode {
   Color
   Luminosity
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BlendMode with Eq::{not_equal, equal}
 
 ///|
 pub impl Default for BlendMode with fn default() {
@@ -234,11 +204,6 @@ pub(all) enum SpreadMethod {
   Reflect
   Repeat
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SpreadMethod with Eq::{not_equal, equal}
 
 ///|
 pub impl Default for SpreadMethod with fn default() {
@@ -494,11 +459,6 @@ pub impl Eq for StrokeMiterlimit with fn equal(self, other) {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StrokeMiterlimit with Eq::{not_equal, equal}
-
-///|
 /// A line cap.
 ///
 /// `stroke-linecap` attribute in the SVG.
@@ -508,11 +468,6 @@ pub(all) enum LineCap {
   Round
   Square
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LineCap with Eq::{not_equal, equal}
 
 ///|
 pub impl Default for LineCap with fn default() {
@@ -533,11 +488,6 @@ pub(all) enum LineJoin {
   Round
   Bevel
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LineJoin with Eq::{not_equal, equal}
 
 ///|
 pub impl Default for LineJoin with fn default() {
@@ -649,11 +599,6 @@ pub(all) enum FillRule {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FillRule with Eq::{not_equal, equal}
-
-///|
 pub impl Default for FillRule with fn default() {
   NonZero
 }
@@ -727,11 +672,6 @@ pub(all) struct Color {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Color with Eq::{not_equal, equal}
-
-///|
 /// Constructs a new `Color` from RGB values.
 pub fn Color::new_rgb(red : Int32, green : Int32, blue : Int32) -> Color {
   { red, green, blue, }
@@ -770,11 +710,6 @@ pub impl Eq for Paint with fn equal(self, other) {
     _ => false
   }
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Paint with Eq::{not_equal, equal}
 
 ///|
 /// A clip-path element.
@@ -834,19 +769,9 @@ pub(all) enum MaskType {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MaskType with Eq::{not_equal, equal}
-
-///|
 pub impl Default for MaskType with fn default() {
   Luminance
 }
-
-///|
-#deprecated("call as `Default::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MaskType with Default::{default}
 
 ///|
 /// A mask element.
@@ -1229,11 +1154,6 @@ pub(all) enum PaintOrder {
   FillAndStroke
   StrokeAndFill
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PaintOrder with Eq::{not_equal, equal}
 
 ///|
 pub impl Default for PaintOrder with fn default() {

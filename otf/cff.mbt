@@ -28,16 +28,6 @@ pub(all) suberror CFFError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CFFError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CFFError with @debug.Debug::{to_repr}
-
-///|
 priv struct CffBuilder {
   builder : &OutlineBuilder
   bbox : RectF
@@ -82,16 +72,6 @@ fn CffBuilder::close(self : CffBuilder) -> Unit {
 pub(all) struct StringId(UInt16)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StringId with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StringId with @debug.Debug::{to_repr}
-
-///|
 pub impl FromData for StringId with fn size() {
   2
 }
@@ -100,11 +80,6 @@ pub impl FromData for StringId with fn size() {
 pub impl FromData for StringId with fn parse(data) {
   StringId(FromData::parse(data))
 }
-
-///|
-#deprecated("call as `FromData::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StringId with FromData::{size, parse}
 
 ///|
 fn f32_abs(n : Float) -> Float {

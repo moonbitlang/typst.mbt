@@ -391,11 +391,6 @@ pub(all) suberror PngFrameError {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend PngFrameError with @debug.Debug::{to_repr}
-
-///|
 /// Decodes the pixels of a PNG image with the `png` crate as krilla and
 /// tiny-skia call it: `png::Decoder::new` (the default limits),
 /// `set_transformations(Transformations::EXPAND)` (with `strip16`:

@@ -15,19 +15,9 @@ pub impl Hash for Decimal with fn hash_combine(self, hasher) {
 }
 
 ///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Decimal with Hash::{hash, hash_combine}
-
-///|
 pub impl Eq for Decimal with fn equal(self, other) {
   self.0.cmp(other.0) == 0
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Decimal with Eq::{not_equal, equal}
 
 ///|
 pub impl Compare for Decimal with fn compare(self, other) {
@@ -407,11 +397,6 @@ pub impl FromValue for ToDecimal with fn from_value(v) {
 }
 
 ///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ToDecimal with FromValue::{from_value}
-
-///|
 pub impl Reflect for Decimal with fn input() {
   Type(Type::decimal())
 }
@@ -435,19 +420,9 @@ pub impl IntoValue for Decimal with fn into_value(self) {
 }
 
 ///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Decimal with IntoValue::{into_value}
-
-///|
 pub impl FromValue for Decimal with fn from_value(v) {
   match v {
     Decimal(d) => d
     v => raise HintedError(Decimal::input().error(v))
   }
 }
-
-///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Decimal with FromValue::{from_value}

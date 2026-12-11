@@ -98,11 +98,6 @@ pub impl @debug.Debug for Value with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Value with @debug.Debug::{to_repr}
-
-///|
 /// A description as its constructor call: `Heading("Title", level=2)`,
 /// `Seq(["a", Emph("b")])`, `Prose([..])` with its pieces.
 pub impl @debug.Debug for Content with fn to_repr(self) {
@@ -217,11 +212,6 @@ pub impl @debug.Debug for Content with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Content with @debug.Debug::{to_repr}
-
-///|
 /// A `Para` as its call: the pieces of its text (without the paragraph
 /// breaks around them and the rules that lowering needs) and its options.
 fn para_repr(children : Array[Content]) -> @debug.Repr {
@@ -258,19 +248,9 @@ pub impl @debug.Debug for Prose with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Prose with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Para with fn to_repr(self) {
   @debug.Debug::to_repr(self.content)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Para with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Seq with fn to_repr(self) {
@@ -278,19 +258,9 @@ pub impl @debug.Debug for Seq with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Seq with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Lit with fn to_repr(self) {
   @debug.Debug::to_repr(self.content)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Lit with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Labelled with fn to_repr(self) {
@@ -298,19 +268,9 @@ pub impl @debug.Debug for Labelled with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Labelled with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Keyed with fn to_repr(self) {
   @debug.Debug::to_repr(self.content)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Keyed with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Space with fn to_repr(self) {
@@ -318,19 +278,9 @@ pub impl @debug.Debug for Space with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Space with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Symbol with fn to_repr(self) {
   @debug.Debug::to_repr(self.content)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Symbol with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Quoted with fn to_repr(self) {
@@ -338,19 +288,9 @@ pub impl @debug.Debug for Quoted with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Quoted with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Markup with fn to_repr(self) {
   @debug.Debug::to_repr(self.content)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Markup with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Equation with fn to_repr(self) {
@@ -358,19 +298,9 @@ pub impl @debug.Debug for Equation with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Equation with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Call with fn to_repr(self) {
   @debug.Debug::to_repr(self.content)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Call with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Context with fn to_repr(self) {
@@ -378,19 +308,9 @@ pub impl @debug.Debug for Context with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Context with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Layout with fn to_repr(self) {
   @debug.Debug::to_repr(IntoContent::into_content(self))
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Layout with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for CounterStep with fn to_repr(self) {
@@ -398,29 +318,14 @@ pub impl @debug.Debug for CounterStep with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CounterStep with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for CounterUpdate with fn to_repr(self) {
   @debug.Debug::to_repr(IntoContent::into_content(self))
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CounterUpdate with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for ContentView with fn to_repr(self) {
   @debug.Debug::to_repr(IntoContent::into_content(self))
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ContentView with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Document with fn to_repr(self) {
@@ -440,19 +345,9 @@ pub impl @debug.Debug for Document with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Document with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for Set with fn to_repr(self) {
   @debug.Debug::to_repr(IntoContent::into_content(self))
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Set with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for Show with fn to_repr(self) {
@@ -460,19 +355,9 @@ pub impl @debug.Debug for Show with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Show with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for ShowSet with fn to_repr(self) {
   @debug.Debug::to_repr(IntoContent::into_content(self))
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ShowSet with @debug.Debug::{to_repr}
 
 ///|
 pub impl @debug.Debug for ShowWith with fn to_repr(self) {
@@ -480,26 +365,11 @@ pub impl @debug.Debug for ShowWith with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ShowWith with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for NoneValue with fn to_repr(self) {
   @debug.Debug::to_repr(IntoContent::into_content(self))
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend NoneValue with @debug.Debug::{to_repr}
-
-///|
 pub impl @debug.Debug for AutoValue with fn to_repr(self) {
   @debug.Debug::to_repr(IntoContent::into_content(self))
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend AutoValue with @debug.Debug::{to_repr}

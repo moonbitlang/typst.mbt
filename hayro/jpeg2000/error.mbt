@@ -18,16 +18,6 @@ pub(all) enum FormatError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FormatError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FormatError with @debug.Debug::{to_repr}
-
-///|
 /// Errors related to codestream markers.
 #derive(Eq, Debug)
 pub(all) enum MarkerError {
@@ -44,16 +34,6 @@ pub(all) enum MarkerError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MarkerError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MarkerError with @debug.Debug::{to_repr}
-
-///|
 /// Errors related to tile processing.
 #derive(Eq, Debug)
 pub(all) enum TileError {
@@ -66,16 +46,6 @@ pub(all) enum TileError {
   /// PPT marker present when PPM marker exists in main header.
   PpmPptConflict
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TileError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TileError with @debug.Debug::{to_repr}
 
 ///|
 /// Errors related to image dimensions and validation.
@@ -106,16 +76,6 @@ pub(all) enum ValidationError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ValidationError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ValidationError with @debug.Debug::{to_repr}
-
-///|
 /// Errors related to decoding operations.
 #derive(Eq, Debug)
 pub(all) enum DecodingError {
@@ -136,16 +96,6 @@ pub(all) enum DecodingError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecodingError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecodingError with @debug.Debug::{to_repr}
-
-///|
 /// Errors related to color space and component handling.
 #derive(Eq, Debug)
 pub(all) enum ColorError {
@@ -158,16 +108,6 @@ pub(all) enum ColorError {
   /// Failed to convert from LAB to RGB.
   LabConversionFailed
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ColorError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ColorError with @debug.Debug::{to_repr}
 
 ///|
 /// The main error type for JPEG 2000 decoding operations.
@@ -188,16 +128,6 @@ pub(all) suberror DecodeError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecodeError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecodeError with @debug.Debug::{to_repr}
-
-///|
 pub impl Show for DecodeError with fn output(self, logger) {
   match self {
     Format(e) => e.output(logger)
@@ -208,11 +138,6 @@ pub impl Show for DecodeError with fn output(self, logger) {
     Color(e) => e.output(logger)
   }
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DecodeError with Show::{to_string, output}
 
 ///|
 pub impl Show for FormatError with fn output(self, logger) {

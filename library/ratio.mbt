@@ -6,22 +6,7 @@
 pub(all) struct Ratio(Scalar)
 
 ///|
-#deprecated("call as `Default::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ratio with Default::{default}
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ratio with Eq::{not_equal, equal}
-
-///|
 pub extend Ratio with Compare::{compare}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Ratio with Hash::{hash, hash_combine}
 
 ///|
 pub fn Ratio::zero() -> Ratio {

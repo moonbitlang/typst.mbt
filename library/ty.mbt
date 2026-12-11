@@ -91,19 +91,9 @@ pub impl Eq for Type with fn equal(self, other) {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Type with Eq::{not_equal, equal}
-
-///|
 pub impl Hash for Type with fn hash_combine(self, hasher) {
   hasher.combine_string(self.0.name)
 }
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Type with Hash::{hash, hash_combine}
 
 ///|
 /// Order by long name (upstream `Ord for Type`).

@@ -10,7 +10,6 @@ import {
   "moonbitlang/core/cmp",
   "moonbitlang/core/hashset",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/debug",
 }
 
 import {

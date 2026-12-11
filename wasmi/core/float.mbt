@@ -34,11 +34,6 @@ pub impl Eq for F32 with fn equal(self, other) {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend F32 with Eq::{not_equal, equal}
-
-///|
 /// `PartialOrd::partial_cmp`: `None` if either value is NaN.
 pub fn F32::partial_cmp(self : F32, other : F32) -> Int32? {
   let a = self.to_float()
@@ -77,11 +72,6 @@ pub impl Debug for F32 with fn to_repr(self) {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend F32 with @debug.Debug::{to_repr}
-
-///|
 /// A 64-bit `f64` type.
 pub struct F64(UInt64)
 
@@ -113,11 +103,6 @@ pub fn F64::to_float(self : F64) -> Double {
 pub impl Eq for F64 with fn equal(self, other) {
   self.to_float() == other.to_float()
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend F64 with Eq::{not_equal, equal}
 
 ///|
 /// `PartialOrd::partial_cmp`: `None` if either value is NaN.
@@ -156,11 +141,6 @@ pub impl Debug for F64 with fn to_repr(self) {
   }
   Repr::literal(rust_debug_f64(self.to_float()))
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend F64 with @debug.Debug::{to_repr}
 
 ///|
 /// Rust's `{:X}` of an unsigned integer.

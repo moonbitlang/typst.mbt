@@ -6,21 +6,6 @@
 pub(all) struct Sid(Int32)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Sid with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Sid with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Sid with @debug.Debug::{to_repr}
-
-///|
 /// Creates an identifier from a 16-bit unsigned integer.
 pub fn Sid::new(raw : Int32) -> Sid {
   Sid(raw & 0xFFFF)

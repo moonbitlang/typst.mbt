@@ -201,11 +201,6 @@ pub(all) struct GlyphPosition {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend GlyphPosition with @debug.Debug::{to_repr}
-
-///|
 fn GlyphPosition::new() -> GlyphPosition {
   { x_advance: 0, y_advance: 0, x_offset: 0, y_offset: 0, var_: 0, }
 }
@@ -281,11 +276,6 @@ pub(all) struct GlyphInfo {
   mut var1 : UInt32
   mut var2 : UInt32
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend GlyphInfo with @debug.Debug::{to_repr}
 
 ///|
 fn GlyphInfo::new() -> GlyphInfo {

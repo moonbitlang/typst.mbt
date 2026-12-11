@@ -16,16 +16,6 @@ pub(all) suberror FancyError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FancyError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FancyError with @debug.Debug::{to_repr}
-
-///|
 /// An error for the result of parsing a regex pattern.
 #derive(Eq, Debug)
 pub(all) enum ParseError {
@@ -64,16 +54,6 @@ pub(all) enum ParseError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ParseError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ParseError with @debug.Debug::{to_repr}
-
-///|
 /// An error as the result of compiling a regex.
 #derive(Eq, Debug)
 pub(all) enum CompileError {
@@ -98,16 +78,6 @@ pub(all) enum CompileError {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CompileError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CompileError with @debug.Debug::{to_repr}
-
-///|
 /// An error as the result of executing a regex.
 #derive(Eq, Debug)
 pub(all) enum RuntimeError {
@@ -117,16 +87,6 @@ pub(all) enum RuntimeError {
   /// Configure using `RegexBuilder::backtrack_limit`.
   BacktrackLimitExceeded
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RuntimeError with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RuntimeError with @debug.Debug::{to_repr}
 
 ///|
 pub impl Show for ParseError with fn output(self, logger) {
@@ -157,11 +117,6 @@ pub impl Show for ParseError with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ParseError with Show::{to_string, output}
-
-///|
 pub impl Show for CompileError with fn output(self, logger) {
   match self {
     InnerError(_) => logger.write_string("Regex error: error parsing pattern 0")
@@ -186,11 +141,6 @@ pub impl Show for CompileError with fn output(self, logger) {
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CompileError with Show::{to_string, output}
-
-///|
 pub impl Show for RuntimeError with fn output(self, logger) {
   match self {
     StackOverflow =>
@@ -199,11 +149,6 @@ pub impl Show for RuntimeError with fn output(self, logger) {
       logger.write_string("Max limit for backtracking count exceeded")
   }
 }
-
-///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RuntimeError with Show::{to_string, output}
 
 ///|
 /// The upstream `Display` text.
@@ -224,9 +169,3 @@ pub impl Show for FancyError with fn output(self, logger) {
       logger.write_string("Error executing regex: \{runtime_error}")
   }
 }
-
-///|
-// `to_string` is not named here: the type already has a method of this name.
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend FancyError with Show::{output}

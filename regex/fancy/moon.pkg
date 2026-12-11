@@ -2,5 +2,4 @@ import {
   "moonbitlang/typst/regex",
   "moonbitlang/typst/unicode",
   "moonbitlang/core/encoding/utf8",
-  "moonbitlang/core/debug",
 }

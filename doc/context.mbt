@@ -163,11 +163,6 @@ pub impl ToValue for Counter with fn to_value(self) {
 }
 
 ///|
-#deprecated("call as `ToValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Counter with ToValue::{to_value}
-
-///|
 /// A counter read in a context.
 pub struct CounterHandle {
   priv cx : Ctx
@@ -308,11 +303,6 @@ pub impl IntoContent for CounterStep with fn into_content(self) {
 }
 
 ///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CounterStep with IntoContent::{into_content}
-
-///|
 /// Content that sets a counter (`counter.update(..)`): one value per
 /// level.
 pub struct CounterUpdate {
@@ -351,11 +341,6 @@ pub impl IntoContent for CounterUpdate with fn into_content(self) {
   self.content
 }
 
-///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CounterUpdate with IntoContent::{into_content}
-
 // Context callbacks.
 
 ///|
@@ -380,11 +365,6 @@ pub fn Context::Context(
 pub impl IntoContent for Context with fn into_content(self) {
   self.content
 }
-
-///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Context with IntoContent::{into_content}
 
 // Layout callbacks.
 
@@ -461,8 +441,3 @@ pub fn Layout::Layout(
 pub impl IntoContent for Layout with fn into_content(self) {
   self.content
 }
-
-///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Layout with IntoContent::{into_content}

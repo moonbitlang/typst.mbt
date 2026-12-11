@@ -17,16 +17,6 @@ pub(all) enum Severity {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Severity with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Severity with @debug.Debug::{to_repr}
-
-///|
 /// The style of a label (`LabelStyle`). Ordered like upstream's derived
 /// `PartialOrd`: `Primary < Secondary`.
 #derive(Eq, Debug)
@@ -34,16 +24,6 @@ pub(all) enum LabelStyle {
   Primary
   Secondary
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LabelStyle with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LabelStyle with @debug.Debug::{to_repr}
 
 ///|
 fn LabelStyle::ord(self : LabelStyle) -> Int32 {
@@ -108,16 +88,6 @@ pub(all) enum DisplayStyle {
   Rich
   Short
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DisplayStyle with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend DisplayStyle with @debug.Debug::{to_repr}
 
 ///|
 /// Configures how a diagnostic is rendered (`term::Config`).

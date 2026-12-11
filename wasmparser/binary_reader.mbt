@@ -15,16 +15,6 @@ pub(all) enum BinaryReaderErrorKind {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BinaryReaderErrorKind with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BinaryReaderErrorKind with @debug.Debug::{to_repr}
-
-///|
 /// A binary reader for WebAssembly modules.
 ///
 /// `Display` (`Show`/`to_string`) is `"{message} (at offset 0x{offset:x})"`.
@@ -144,16 +134,6 @@ pub(all) struct Range {
   start : Int32
   end : Int32
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Range with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Range with @debug.Debug::{to_repr}
 
 ///|
 /// A binary reader of the WebAssembly structures and types.

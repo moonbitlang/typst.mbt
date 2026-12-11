@@ -128,11 +128,6 @@ pub(all) struct LineMetrics {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LineMetrics with Eq::{not_equal, equal}
-
-///|
 /// Metrics for subscripts or superscripts.
 #derive(Eq)
 pub(all) struct ScriptMetrics {
@@ -150,11 +145,6 @@ pub(all) struct ScriptMetrics {
   /// For superscripts, this is positive. For subscripts, this is negative.
   vertical_offset : Em
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ScriptMetrics with Eq::{not_equal, equal}
 
 ///|
 /// The default subscript metrics (upstream `DEFAULT_SUBSCRIPT_METRICS` in
@@ -466,21 +456,6 @@ pub(all) enum VerticalFontMetric {
   /// The font's ascender, which typically exceeds the depth of all glyphs.
   Descender
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend VerticalFontMetric with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend VerticalFontMetric with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend VerticalFontMetric with @debug.Debug::{to_repr}
 
 ///|
 /// Upstream `TryInto<VerticalFontMetric> for TopEdgeMetric`.

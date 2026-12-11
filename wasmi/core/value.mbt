@@ -28,21 +28,6 @@ pub(all) enum ValType {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ValType with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ValType with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ValType with @debug.Debug::{to_repr}
-
-///|
 /// Rust's `Debug` of [ValType] (the variant name).
 pub impl Show for ValType with fn output(self, logger) {
   logger.write_string(
@@ -91,21 +76,6 @@ pub struct V128Value {
   lo : UInt64
   hi : UInt64
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend V128Value with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend V128Value with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend V128Value with @debug.Debug::{to_repr}
 
 ///|
 /// Creates a [`V128Value`] from the low and high 64 bits of its `u128` value

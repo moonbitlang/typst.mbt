@@ -377,30 +377,15 @@ pub impl IntoContent for Composite with fn into_content(self) {
 }
 
 ///|
-#deprecated("call as `IntoContent::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Composite with IntoContent::{into_content}
-
-///|
 /// Interpolation into the text of `Prose`.
 pub impl @builtin.Show for Composite with fn output(self, logger) {
   prose_placeholder(self.content, logger)
 }
 
 ///|
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Composite with @builtin.Show::{to_string, output}
-
-///|
 pub impl @debug.Debug for Composite with fn to_repr(self) {
   @debug.Debug::to_repr(self.content)
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Composite with @debug.Debug::{to_repr}
 
 ///|
 /// The kind of child of a table that a called function makes: `"cell"`,

@@ -10,11 +10,6 @@ pub(all) enum Fill {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Fill with Eq::{not_equal, equal}
-
-///|
 /// Describes how a paint is extended beyond its natural bounds.
 #derive(Eq)
 pub(all) enum Extend {
@@ -22,11 +17,6 @@ pub(all) enum Extend {
   Repeat
   Reflect
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Extend with Eq::{not_equal, equal}
 
 ///|
 /// Image quality for the sampler.
@@ -38,11 +28,6 @@ pub(all) enum ImageQuality {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ImageQuality with Eq::{not_equal, equal}
-
-///|
 /// Parameters which specify how to sample an image.
 #derive(Eq)
 pub(all) struct ImageSampler {
@@ -51,11 +36,6 @@ pub(all) struct ImageSampler {
   quality : ImageQuality
   alpha : Float
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend ImageSampler with Eq::{not_equal, equal}
 
 ///|
 /// Defines the color mixing function for a blend operation.
@@ -80,11 +60,6 @@ pub(all) enum Mix {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Mix with Eq::{not_equal, equal}
-
-///|
 /// Defines the layer composition function for a blend operation.
 #derive(Eq)
 pub(all) enum Compose {
@@ -105,22 +80,12 @@ pub(all) enum Compose {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Compose with Eq::{not_equal, equal}
-
-///|
 /// Blend mode consisting of color mixing and composition functions.
 #derive(Eq)
 pub(all) struct BlendMode {
   mix : Mix
   compose : Compose
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BlendMode with Eq::{not_equal, equal}
 
 ///|
 pub fn BlendMode::new(mix : Mix, compose : Compose) -> BlendMode {

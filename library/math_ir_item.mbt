@@ -1112,16 +1112,6 @@ pub(all) struct Stretch {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Stretch with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Stretch with Hash::{hash, hash_combine}
-
-///|
 /// Creates a new empty stretch configuration.
 pub fn Stretch::new() -> Stretch {
   { x: None, y: None, }
@@ -1268,16 +1258,6 @@ pub(all) struct StretchInfo {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StretchInfo with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend StretchInfo with Hash::{hash, hash_combine}
-
-///|
 /// Creates new stretch info with the given target and short-fall.
 pub fn StretchInfo::new(target : Rel[Abs], short_fall : Em) -> StretchInfo {
   {
@@ -1367,13 +1347,3 @@ pub(all) enum MathPosition {
   /// Placed below the base.
   Below
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MathPosition with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend MathPosition with @debug.Debug::{to_repr}

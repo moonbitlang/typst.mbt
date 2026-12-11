@@ -1349,11 +1349,6 @@ pub(all) struct Rendered {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Rendered with @debug.Debug::{to_repr}
-
-///|
 /// A fully rendered bibliography.
 #derive(Debug)
 pub(all) struct RenderedBibliography {
@@ -1373,11 +1368,6 @@ pub(all) struct RenderedBibliography {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RenderedBibliography with @debug.Debug::{to_repr}
-
-///|
 /// A fully rendered bibliography item.
 #derive(Debug)
 pub(all) struct BibliographyItem {
@@ -1391,11 +1381,6 @@ pub(all) struct BibliographyItem {
 }
 
 ///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend BibliographyItem with @debug.Debug::{to_repr}
-
-///|
 /// A fully rendered citation.
 #derive(Debug)
 pub(all) struct RenderedCitation {
@@ -1404,11 +1389,6 @@ pub(all) struct RenderedCitation {
   /// The citation.
   citation : ElemChildren
 }
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend RenderedCitation with @debug.Debug::{to_repr}
 
 ///|
 #derive(Eq)
@@ -2608,11 +2588,6 @@ fn IbidState::with_last(this : CitationItem, last : CitationItem?) -> IbidState 
 pub(all) struct SpecificLocator(@citationberg.Locator, LocatorPayload)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend SpecificLocator with Eq::{not_equal, equal}
-
-///|
 /// The type of content a `cs:text` element should yield for a locator.
 #derive(Eq)
 pub(all) enum LocatorPayload {
@@ -2625,21 +2600,11 @@ pub(all) enum LocatorPayload {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LocatorPayload with Eq::{not_equal, equal}
-
-///|
 /// Wraps an object that is used to determine whether two locators are the
 /// same. (Upstream compares arbitrary payloads with `dyn Any`; here, the
 /// consumer provides a comparison key.)
 #derive(Eq)
 pub(all) struct TransparentLocator(String)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend TransparentLocator with Eq::{not_equal, equal}
 
 ///|
 /// Creates a new [`TransparentLocator`] with the given comparison key.
@@ -2666,16 +2631,6 @@ pub(all) enum Brackets {
 }
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Brackets with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Brackets with @debug.Debug::{to_repr}
-
-///|
 /// For what purpose to generate a citation.
 #derive(Eq, Hash, Debug)
 pub(all) enum CitePurpose {
@@ -2689,21 +2644,6 @@ pub(all) enum CitePurpose {
   /// The citation will be well-suited for inclusion in prose.
   Prose
 }
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CitePurpose with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CitePurpose with Hash::{hash, hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend CitePurpose with @debug.Debug::{to_repr}
 
 ///|
 /// A special citation form to use for the [`CitationItem`].

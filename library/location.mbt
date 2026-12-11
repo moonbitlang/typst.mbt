@@ -11,11 +11,6 @@
 pub(all) struct Location(U128)
 
 ///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Location with Eq::{not_equal, equal}
-
-///|
 pub impl Hash for Location with fn hash_combine(self, hasher) {
   hasher.combine(self.0)
 }
@@ -26,17 +21,6 @@ pub impl Hash for Location with fn hash_combine(self, hasher) {
 pub impl Hash for Location with fn hash(self) {
   Hash::hash(self.0)
 }
-
-///|
-// `hash` is not named here: the type already has a method of this name.
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Location with Hash::{hash_combine}
-
-///|
-#deprecated("call as `Debug::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Location with @debug.Debug::{to_repr}
 
 ///|
 /// Create a new location from a unique hash.
@@ -68,12 +52,6 @@ pub impl Show for Location with fn output(self, logger) {
 }
 
 ///|
-// `output` is not named here: the `extend` of `Reflect` makes it a method of the type.
-#deprecated("call as `Show::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Location with Show::{to_string}
-
-///|
 pub fn Location::repr(self : Location) -> String {
   ignore(self)
   "location(..)"
@@ -85,11 +63,6 @@ pub impl Fingerprint for Location with fn fingerprint(self, state) {
 }
 
 ///|
-#deprecated("call as `Fingerprint::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Location with Fingerprint::{fingerprint}
-
-///|
 /// Can be used to have a location as a key in an ordered set or map.
 ///
 /// [Location] itself does not implement `Compare` because comparing hashes
@@ -97,16 +70,6 @@ pub extend Location with Fingerprint::{fingerprint}
 /// whether locations have a particular relative ordering) is relatively high.
 #derive(Eq, Hash, Compare)
 pub(all) struct LocationKey(U128)
-
-///|
-#deprecated("call as `Eq::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LocationKey with Eq::{not_equal, equal}
-
-///|
-#deprecated("call as `Hash::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend LocationKey with Hash::{hash, hash_combine}
 
 ///|
 /// Create a location key from a location.
@@ -138,22 +101,12 @@ pub impl IntoValue for Location with fn into_value(self) {
 }
 
 ///|
-#deprecated("call as `IntoValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Location with IntoValue::{into_value}
-
-///|
 pub impl FromValue for Location with fn from_value(v) {
   match v {
     Dyn(Location(loc)) => loc
     v => raise HintedError(CastInfo::Type(Type::location()).error(v))
   }
 }
-
-///|
-#deprecated("call as `FromValue::m(x)`, or un-deprecate this `extend` to make it a method")
-#doc(hidden)
-pub extend Location with FromValue::{from_value}
 
 ///|
 /// Returns the page number for this location.

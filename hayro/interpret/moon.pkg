@@ -14,5 +14,4 @@ import {
   "moonbitlang/core/math",
   "moonbitlang/core/double",
   "moonbitlang/core/cmp",
-  "moonbitlang/core/debug",
 }

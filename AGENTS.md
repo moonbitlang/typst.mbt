@@ -35,15 +35,14 @@
   `#warnings("-<name>")` with an upstream reference. Package-wide warning
   suppression is a last resort. Check for a missing port before suppressing
   an unused item or error type.
-- After each public trait impl or public type's derive, declare its methods
-  with `pub extend T with Trait::{...}`. Expose only intended methods of
-  the type; otherwise put `#deprecated(...)` then `#doc(hidden)` on the
-  extension and call `Trait::method(x)`. Use one extension per trait, in
-  derive order, and the import alias for traits from other packages. If
-  names collide, prefer an inherent method, then the trait called as a type
-  method upstream, then a port trait over a core trait, then file order.
-  Note the omission by the impl. In `doc/`, `ToValue`, `IntoContent` and
-  `@debug.Debug` stay trait calls. See `scripts/promotions.mbtx` for bulk updates.
+- Declare `pub extend T with Trait::{...}` only when intentionally exposing
+  trait methods as methods of `T` (do not emit `#deprecated` / `#doc(hidden)`
+  `pub extend` boilerplate; call `Trait::method(x)` instead). Use one extension
+  per trait, in derive order, and the import alias for traits from other
+  packages. If names collide, prefer an inherent method, then the trait called
+  as a type method upstream, then a port trait over a core trait, then file
+  order. In `doc/`, `ToValue`, `IntoContent` and `@debug.Debug` stay trait
+  calls.
 - Run focused tests with `moon test <path> --target native -j16`. For a
   behavior change, use the relevant differential stage:
   ```sh
