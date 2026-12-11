@@ -23,7 +23,7 @@ pub fn pptx(
   let found = Warnings::new()
   let output = convert(document, options, found)
   let warnings = found.diagnostics()
-  if options.strict && output is Ok(_) && warnings.length() > 0 {
+  if options.strict && output is Ok(_) && !warnings.is_empty() {
     let errors = warnings.map(strict_error)
     return { output: Err(errors), warnings: [], }
   }

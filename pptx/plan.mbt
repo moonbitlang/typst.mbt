@@ -33,7 +33,16 @@ priv struct DeckPlan {
 priv struct SlidePlan {
   /// The slide's own background; `None` shows the master's.
   background : FillPlan?
-  texts : Array[TextBoxPlan]
+  layout : LayoutPlan
+  /// The slide's shapes, in drawing order.
+  shapes : Array[ShapePlan]
+}
+
+///|
+/// A shape on a slide.
+priv enum ShapePlan {
+  /// A text box, or a placeholder of the slide's layout.
+  TextBox(TextBoxPlan)
 }
 
 ///|
@@ -81,17 +90,21 @@ fn plan_deck(
 ) -> DeckPlan {
   let (width, height) = plan_sizes(pages, warnings)
   let fills = plan_fills(pages, warnings)
-  let shared = fills.length() > 0 &&
+  let shared = !fills.is_empty() &&
     fills[0] is Some(_) &&
     fills.iter().all(fill => fill == fills[0])
   let master_background = if shared { fills[0] } else { None }
   let slides = pages.mapi((i, page) => {
-    background: if shared {
-      None
-    } else {
-      fills[i]
-    },
-    texts: plan_text(page, page_fit(page.size, width, height), warnings),
+    let boxes = plan_text(page, page_fit(page.size, width, height), warnings)
+    {
+      background: if shared {
+        None
+      } else {
+        fills[i]
+      },
+      layout: plan_title(page.root, boxes),
+      shapes: boxes.map(box => TextBox(box)),
+    }
   })
   {
     width,
@@ -124,13 +137,17 @@ fn theme_fonts(slides : Array[SlidePlan]) -> ThemeFonts? {
   let heading : Map[String, Int32] = Map([])
   let body : Map[String, Int32] = Map([])
   for slide in slides {
-    for text in slide.texts {
-      let counts = if text.heading { heading } else { body }
-      for par in text.paragraphs {
-        for piece in par.pieces {
-          if piece is Run(run, style) {
-            counts[style.font] = counts.get(style.font).unwrap_or(0) +
-              run.length()
+    for shape in slide.shapes {
+      match shape {
+        TextBox(text) => {
+          let counts = if text.role == Body { body } else { heading }
+          for par in text.paragraphs {
+            for piece in par.pieces {
+              if piece is Run(run, style) {
+                counts[style.font] = counts.get(style.font).unwrap_or(0) +
+                  run.length()
+              }
+            }
           }
         }
       }
@@ -161,7 +178,7 @@ fn theme_fonts(slides : Array[SlidePlan]) -> ThemeFonts? {
 /// deck has one slide size, so pages of another size are reported, and
 /// their content is scaled to fit and centred (`page_fit`).
 fn plan_sizes(pages : Array[PageModel], warnings : Warnings) -> (Int64, Int64) {
-  guard pages.length() > 0 else {
+  guard !pages.is_empty() else {
     // PowerPoint's default 4:3 slide.
     return (9_144_000L, 6_858_000L)
   }
@@ -205,7 +222,7 @@ fn plan_sizes(pages : Array[PageModel], warnings : Warnings) -> (Int64, Int64) {
       resized.push(i + 1)
     }
   }
-  if resized.length() > 0 {
+  if !resized.is_empty() {
     let shown = resized[:@cmp.minimum(resized.length(), 5)]
       .iter()
       .map(n => n.to_string())
@@ -299,13 +316,13 @@ fn plan_properties(
   }
   {
     title: info.title,
-    creator: if info.author.length() > 0 {
+    creator: if !info.author.is_empty() {
       Some(info.author.join(", "))
     } else {
       None
     },
     description: info.description,
-    keywords: if info.keywords.length() > 0 {
+    keywords: if !info.keywords.is_empty() {
       Some(info.keywords.join(", "))
     } else {
       None
@@ -378,7 +395,7 @@ fn find_pending(
   let deco = deco.within(block.kind)
   // Content that draws nothing (hidden content, a hidden touying heading)
   // loses nothing.
-  if block.kind.pending() is Some(what) && has_leaves(block) {
+  if block.kind.pending() is Some(what) && block.has_leaves() {
     warnings.once(span, "PPTX export does not support \{what} yet")
   }
   for i, child in block.children {
@@ -414,19 +431,12 @@ fn find_pending(
 /// `None` for blocks that the export carries, if only as positioned text.
 fn BlockKind::pending(self : BlockKind) -> String? {
   match self {
-    List(kind) =>
-      Some(
-        match kind {
-          Bullet => "lists"
-          Numbered => "numbered lists"
-          Terms => "term lists"
-          Bibliography => "bibliographies"
-        },
-      )
+    List(Bibliography) => Some("bibliographies")
     Equation(_) => Some("equations")
     Table | TableCell(_) => Some("tables")
     Inline(Link) => Some("links")
     Root
+    | List(Bullet | Numbered | Terms)
     | Detached(_)
     | Artifact(_)
     | DocTitle

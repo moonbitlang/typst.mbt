@@ -78,7 +78,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
       }
       walker.visit_frame(page.frame, region)
       walker.attach(walker.root, [])
-      prune(walker.root)
+      walker.root.prune()
       {
         size: page.frame.size(),
         fill: page.fill_or_transparent(),
@@ -272,9 +272,9 @@ fn Walker::attach(self : Walker, block : Block, targets : Array[Block]) -> Unit 
       Sub({ kind: Detached(loc), children, .. } as detached) => {
         self.attach(detached, targets)
         match (self.on_page.get(loc), self.by_loc.get(loc)) {
-          (Some(parent), _) if !holds(parent, detached) &&
+          (Some(parent), _) if !parent.holds(detached) &&
             (
-              !has_leaves(parent) ||
+              !parent.has_leaves() ||
               targets.iter().any(t => physical_equal(t, parent))
             ) => {
             parent.children.append(children)
@@ -315,21 +315,21 @@ fn Walker::resolve_late(self : Walker, block : Block) -> Unit {
 }
 
 ///|
-/// Whether `inner` is `block` or inside it.
-fn holds(block : Block, inner : Block) -> Bool {
-  physical_equal(block, inner) ||
-  block.children.iter().any(child => child is Sub(sub) && holds(sub, inner))
+/// Whether `inner` is the block or inside it.
+fn Block::holds(self : Block, inner : Block) -> Bool {
+  physical_equal(self, inner) ||
+  self.children.iter().any(child => child is Sub(sub) && sub.holds(inner))
 }
 
 ///|
 /// Whether the block or a block inside it holds a frame item.
-fn has_leaves(block : Block) -> Bool {
-  block.children
+fn Block::has_leaves(self : Block) -> Bool {
+  self.children
   .iter()
   .any(child => {
     match child {
       Leaf(_) => true
-      Sub(sub) => has_leaves(sub)
+      Sub(sub) => sub.has_leaves()
     }
   })
 }
@@ -337,18 +337,18 @@ fn has_leaves(block : Block) -> Bool {
 ///|
 /// Remove the continuations that stayed empty (a block whose end tag came
 /// right after a page break or an overlapping end tag).
-fn prune(block : Block) -> Unit {
-  let kept = block.children.filter(child => {
+fn Block::prune(self : Block) -> Unit {
+  let kept = self.children.filter(child => {
     match child {
       Sub(sub) => {
-        prune(sub)
+        sub.prune()
         !(sub.continued && sub.children.is_empty())
       }
       Leaf(_) => true
     }
   })
-  block.children.clear()
-  block.children.append(kept)
+  self.children.clear()
+  self.children.append(kept)
 }
 
 ///|

@@ -150,8 +150,8 @@ test "content that is not exported yet is reported once per kind" {
     (
       #|Some text. #rect() #rect()
       #|#pagebreak()
-      #|- An item
-      #|- Another item
+      #|#table(columns: 2)[a][b]
+      #|#table(columns: 2)[c][d]
     ),
   )
   inspect(deck is Some(_), content="true")
@@ -160,7 +160,7 @@ test "content that is not exported yet is reported once per kind" {
     content=(
       #|[
       #|  "PPTX export does not support shapes yet",
-      #|  "PPTX export does not support lists yet",
+      #|  "PPTX export does not support tables yet",
       #|]
     ),
   )
@@ -169,7 +169,7 @@ test "content that is not exported yet is reported once per kind" {
 ///|
 test "strict export turns warnings into errors" {
   let (deck, warnings, errors) = export_markup(
-    "- An item",
+    "#table(stroke: none)[a]",
     options=@pptx.PptxOptions::new(strict=true),
   )
   inspect(deck is Some(_), content="false")
@@ -177,7 +177,7 @@ test "strict export turns warnings into errors" {
   debug_inspect(
     errors,
     content=(
-      #|["PPTX export does not support lists yet"]
+      #|["PPTX export does not support tables yet"]
     ),
   )
 }
@@ -268,7 +268,7 @@ test "the same document gives the same bytes" {
 
 ///|
 test "warnings point at the content and strict errors keep the location" {
-  let report = @doc.Document([@doc.Markup("- An item\n\n#rect()")]).compile_paged(
+  let report = @doc.Document([@doc.Markup("#table[a]\n\n#rect()")]).compile_paged(
     @doc.DocWorld::in_memory(),
   )
   let lenient = report.pptx()
@@ -342,7 +342,7 @@ test "text becomes text boxes that PowerPoint can edit" {
     shapes,
     content=(
       #|[
-      #|  "TextBox 1 true Title",
+      #|  "Title 1 false Title",
       #|  "TextBox 2 true Body text with bold and mono.\nNext line.",
       #|]
     ),
@@ -410,4 +410,151 @@ test "text properties stay within DrawingML's ranges" {
       #|["-139700"]
     ),
   )
+}
+
+///|
+/// The text between the first `before` in `text` and the `after` that
+/// follows it.
+fn between(text : String, before : String, after : String) -> String {
+  guard text.find(before) is Some(at) else { return "" }
+  let start = at + before.length()
+  let rest = text.clamped_view(start~, end=text.length())
+  let end = start + rest.find(after).unwrap_or(rest.length())
+  text.clamped_view(start~, end~).to_owned()
+}
+
+///|
+/// The type of each slide's layout, as its part names it.
+fn layout_types(deck : @presentation.Presentation) -> Array[String] raise {
+  let parts = deck.opc_package()
+  let types = []
+  for i in 1..<=deck.slide_count() {
+    let rels = parts.require_part("/ppt/slides/_rels/slide\{i}.xml.rels").text()
+    let target = between(rels, "../slideLayouts/", "\"")
+    let layout = parts.require_part("/ppt/slideLayouts/" + target).text()
+    types.push(between(layout, "type=\"", "\""))
+  }
+  types
+}
+
+///|
+test "slide titles go in the title placeholder of their layout" {
+  // Pages with a title and pages without, in runs, keep their order.
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 225pt, margin: 20pt)
+      #|#title[The deck]
+      #|#pagebreak()
+      #|Text first.
+      #|= Not a title
+      #|#pagebreak()
+      #|= One
+      #|Body.
+      #|#pagebreak()
+      #|= Two
+      #|#pagebreak()
+      #|No title here.
+      #|#pagebreak()
+      #|= Three
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  let deck = deck.unwrap()
+  debug_inspect(
+    layout_types(deck),
+    content=(
+      #|["title", "blank", "titleOnly", "titleOnly", "blank", "titleOnly"]
+    ),
+  )
+  let titles = deck
+    .slides()
+    .map(slide => {
+      slide.shapes.map(shape => {
+        guard shape is AutoShape(auto) else { return "other" }
+        let text = auto.text_body
+          .map(body => body.paragraphs.map(p => p.plain_text()).join(" | "))
+          .unwrap_or("")
+        match auto.placeholder {
+          Some(ph) => "\{auto.name} <\{ph.ph_type}> \{text}"
+          None => "\{auto.name} \{text}"
+        }
+      })
+    })
+  debug_inspect(
+    titles,
+    content=(
+      #|[
+      #|  ["Title 1 <ctrTitle> The deck"],
+      #|  ["TextBox 1 Text first.", "TextBox 2 Not a title"],
+      #|  ["Title 1 <title> One", "TextBox 2 Body."],
+      #|  ["Title 1 <title> Two"],
+      #|  ["TextBox 1 No title here."],
+      #|  ["Title 1 <title> Three"],
+      #|]
+    ),
+  )
+}
+
+///|
+test "a title placeholder sets what its layout and master would" {
+  // Neither bold nor italic, left aligned, no space before and no bullet,
+  // and no geometry of its own: PowerPoint places it by its transform.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 225pt, margin: 20pt)
+      #|#show heading: set text(weight: "regular")
+      #|= Plain title
+    ),
+  )
+  let xml = slide_xml(deck.unwrap(), 0)
+  let shape = between(xml, "name=\"Title 1\"", "</p:sp>")
+  inspect(
+    between(shape, "<p:nvPr>", "</p:nvPr>") +
+    "\n" +
+    shape.contains("prstGeom").to_string() +
+    "\n" +
+    text_body_xml(xml, "Title 1"),
+    content=(
+      #|<p:ph type="title"/>
+      #|false
+      #|<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr marL="0" indent="0" algn="l" rtl="0"><a:lnSpc><a:spcPts val="2014"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:buNone/></a:pPr><a:r><a:rPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Plain title</a:t></a:r><a:endParaRPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:endParaRPr></a:p></p:txBody>
+    ),
+  )
+}
+
+///|
+test "list markers become bullets and numbers PowerPoint keeps counting" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|- #text(fill: red)[Red] item
+      #|  - Nested
+      #|#set enum(numbering: "a)")
+      #|+ First
+      #|+ Second
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  let xml = slide_xml(deck.unwrap(), 0)
+  inspect(
+    ["TextBox 1", "TextBox 2"]
+    .map(name => paragraph_properties(xml, name))
+    .join("\n"),
+    content=(
+      #|<a:pPr marL="118885" indent="-118885"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buClr><a:srgbClr val="000000"/></a:buClr><a:buChar char="•"/></a:pPr>
+      #|<a:pPr lvl="1" marL="241122" indent="-122237"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buChar char="‣"/></a:pPr>
+      #|<a:pPr marL="180353" indent="-180353"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buAutoNum type="alphaLcParenR"/></a:pPr>
+      #|<a:pPr marL="180353" indent="-180353"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buAutoNum type="alphaLcParenR"/></a:pPr>
+    ),
+  )
+}
+
+///|
+/// The paragraph properties of a shape's text, one paragraph a line.
+fn paragraph_properties(xml : String, name : String) -> String {
+  text_body_xml(xml, name)
+  .split("<a:pPr")
+  .drop(1)
+  .map(p => "<a:pPr" + between(p.to_owned(), "", "</a:pPr>") + "</a:pPr>")
+  .join("\n")
 }

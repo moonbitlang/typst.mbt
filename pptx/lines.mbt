@@ -31,6 +31,30 @@ let line_up = 1.0
 let gap_apart = 1.0
 
 ///|
+/// A stretch of the page from left to right, in points, in the box space
+/// of the text (`to_box`).
+#derive(Eq)
+priv struct Extent {
+  left : Double
+  right : Double
+}
+
+///|
+fn Extent::width(self : Extent) -> Double {
+  self.right - self.left
+}
+
+///|
+/// How much a box grows on its left and on its right.
+priv struct Sides {
+  left : Double
+  right : Double
+}
+
+///|
+let no_sides : Sides = { left: 0.0, right: 0.0, }
+
+///|
 /// A line of a paragraph.
 priv struct Line {
   /// The items from left to right.
@@ -222,7 +246,7 @@ fn linear_stacks(line : Line, rules : Array[Rule]) -> Unit {
     }
     let above = line.items.filter(p => inside(p) && p.y < rule.y)
     let below = line.items.filter(p => inside(p) && p.y > rule.y)
-    guard above.length() > 0 && below.length() > 0 else { continue }
+    guard !above.is_empty() && !below.is_empty() else { continue }
     let part = (pieces : Array[Item], suffix : String) => {
       let text = pieces.map(p => p.text).join("")
       let grouped = text
@@ -275,7 +299,7 @@ fn linear_stacks(line : Line, rules : Array[Rule]) -> Unit {
   let limits = line.items.filter_map(p => {
     line.items.iter().find_first(b => of(b, p)).map(b => (p, b))
   })
-  guard limits.length() > 0 else { return }
+  guard !limits.is_empty() else { return }
   let out = []
   for item in line.items {
     guard !limits.iter().any(l => physical_equal(l.0, item)) else { continue }
@@ -445,7 +469,7 @@ fn reading_order(
 ///|
 /// Where the line's text starts and ends, without the punctuation that
 /// hangs into the margins: layout aligns the line as if it were not there.
-fn Line::extent(self : Line) -> (Double, Double) {
+fn Line::extent(self : Line) -> Extent {
   let mut first = 0
   let mut last = 0
   for i, item in self.items {
@@ -468,7 +492,24 @@ fn Line::extent(self : Line) -> (Double, Double) {
   } else {
     self.x1 - hang(self.items[last], from_end=true)
   }
-  (x0, x1)
+  { left: x0, right: x1, }
+}
+
+///|
+/// The extent of the line's items but those that `skip` picks: a list
+/// item's text, without its label.
+fn Line::extent_without(self : Line, skip : (Item) -> Bool) -> Extent {
+  let kept = self.items.filter(item => !skip(item))
+  guard kept.length() < self.items.length() && !kept.is_empty() else {
+    return self.extent()
+  }
+  kept.fold(init={ left: @double.infinity, right: -@double.infinity, }, (
+    e,
+    item,
+  ) => {
+    left: @cmp.minimum(e.left, item.x),
+    right: @cmp.maximum(e.right, item.x + item.width),
+  })
 }
 
 ///|
@@ -623,8 +664,10 @@ fn split_at_gaps(unit : TextUnit) -> Array[TextUnit] {
   let pieces = [[line.items[0]]]
   for i in 1..<line.items.length() {
     let (a, b) = (line.items[i - 1], line.items[i])
+    // A list item's label stays with its text, whatever the indent.
     let apart = b.x - (a.x + a.width) > gap_apart * @cmp.maximum(a.size, b.size) &&
-      (b.ctx.equation == 0 || b.ctx.equation != a.ctx.equation)
+      (b.ctx.equation == 0 || b.ctx.equation != a.ctx.equation) &&
+      !(a.ctx.label || b.ctx.label)
     if apart {
       pieces.push([b])
     } else {
@@ -762,8 +805,8 @@ fn Line::spaced(self : Line) -> (Item, Item) -> Bool {
       k >= 0 && k + 1 < n && items[k].text == items[k + 1].text
     }
     let (fa, fb) = (a.region.frame(), b.region.frame())
-    let right = if fb.within(fa) { a.x + a.width } else { a.frame_x.1 }
-    let left = if fa.within(fb) { b.x } else { b.frame_x.0 }
+    let right = if fb.within(fa) { a.x + a.width } else { a.frame_x.right }
+    let left = if fa.within(fb) { b.x } else { b.frame_x.left }
     left - right > space_gap * @cmp.maximum(a.size, b.size) &&
     !(repeated(i) && (repeated(i - 1) || repeated(i + 1))) &&
     !a.text.has_suffix(" ") &&

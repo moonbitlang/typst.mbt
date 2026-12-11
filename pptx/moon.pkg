@@ -10,6 +10,7 @@ import {
   "moonbitlang/pptx/oxml",
   "moonbitlang/pptx/units",
   "moonbitlang/pptx/theme",
+  "moonbitlang/pptx/slide_master",
   "moonbitlang/core/cmp",
   "moonbitlang/core/math",
   "moonbitlang/core/double",
@@ -24,4 +25,5 @@ import {
 
 import {
   "moonbitlang/typst/doc",
+  "moonbitlang/core/debug",
 } for "wbtest"

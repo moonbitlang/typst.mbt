@@ -22,8 +22,10 @@ fn boxes(markup : String) -> String raise {
     if plan.slides.length() > 1 {
       out.write_string("slide \{i + 1}\n")
     }
-    for text in slide.texts {
-      dump_box(text, out)
+    for shape in slide.shapes {
+      match shape {
+        TextBox(text) => dump_box(text, out)
+      }
     }
   }
   for warning in warnings.diagnostics() {
@@ -42,8 +44,17 @@ fn dump_box(text : TextBoxPlan, out : StringBuilder) -> Unit {
     " rot " + num(text.rotation)
   }
   let wrap = if text.wrap { "" } else { " nowrap" }
-  let heading = if text.heading { " heading" } else { "" }
-  out.write_string("box \{at}\{rotation}\{wrap}\{heading}\n")
+  let role = match text.role {
+    Body => ""
+    Heading => " heading"
+    DocTitle => " title"
+  }
+  let placeholder = match text.placeholder {
+    None => ""
+    Some(Title) => " [title]"
+    Some(CenterTitle) => " [centre title]"
+  }
+  out.write_string("box \{at}\{rotation}\{wrap}\{role}\{placeholder}\n")
   for par in text.paragraphs {
     let align = match par.align {
       Left => "left"
@@ -64,6 +75,19 @@ fn dump_box(text : TextBoxPlan, out : StringBuilder) -> Unit {
     if par.rtl {
       out.write_string(" rtl")
     }
+    if par.level != 0 {
+      out.write_string(" level \{par.level}")
+    }
+    match par.marker {
+      None => ()
+      Some(NoMarker) => out.write_string(" no-marker")
+      Some(Bullet(mark, style)) =>
+        out.write_string(" bullet \{repr(mark)}\{marker_str(style)}")
+      Some(Number(scheme, start, style)) =>
+        out.write_string(
+          " number \{@debug.to_string(auto_number(scheme))} from \{start}\{marker_str(style)}",
+        )
+    }
     out.write_string("\n")
     for piece in par.pieces {
       match piece {
@@ -79,6 +103,21 @@ fn dump_box(text : TextBoxPlan, out : StringBuilder) -> Unit {
       }
     }
   }
+}
+
+///|
+fn marker_str(style : MarkerStyle) -> String {
+  let parts = []
+  if style.font is Some(font) {
+    parts.push(" font \{font}")
+  }
+  if style.size is Some(size) {
+    parts.push(" size \{num(size)}%")
+  }
+  if style.color is Some(color) {
+    parts.push(" color \{hex(color)}")
+  }
+  parts.join("")
 }
 
 ///|
@@ -255,7 +294,7 @@ test "alignment comes from where the lines are" {
       ),
     ),
     content=(
-      #|box 10,5.05 180x98.43
+      #|box 10,5.05 180x98.44
       #|  par center spacing 14.39
       #|    "Centered text that wraps around onto a second line here" Libertinus Serif 11 #000000 en
       #|  par center spacing 14.39 before 6.05
@@ -352,10 +391,10 @@ test "paragraphs of a block share a box and headings have their own" {
       ),
     ),
     content=(
-      #|box 10,3.07 180x19.94 heading
+      #|box 10,3.07 180x19.94 heading [title]
       #|  par left spacing 19.94
       #|    "A heading" Libertinus Serif 15.4 #000000 en bold
-      #|box 10,23.23 184x79.94
+      #|box 10,23.23 184x79.95
       #|  par left spacing 14.39
       #|    "First paragraph." Libertinus Serif 11 #000000 en
       #|  par left spacing 14.39 before 6.05
@@ -582,6 +621,333 @@ test "inline equations stay on their line; display ones wait for OMML" {
 }
 
 ///|
+test "a slide's title is its topmost heading or the text of its hidden heading" {
+  // Touying hides the slide's heading and draws its title in the header:
+  // the header's box with the heading's text is the title. A heading
+  // below other text is not a title.
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 300pt, height: 170pt, margin: (top: 50pt, rest: 20pt),
+        #|  header: context [#text(size: 20pt)[Hidden title] #h(1fr) Section])
+        #|#place(hide(heading[Hidden title]))
+        #|Body of the slide.
+        #|#pagebreak()
+        #|#set page(header: none, margin: 20pt)
+        #|Some text first.
+        #|= A heading
+        #|#pagebreak()
+        #|#title[Deck]
+      ),
+    ),
+    content=(
+      #|slide 1
+      #|box 20,12.84 117.32x26.16 nowrap [title]
+      #|  par left spacing 26.16
+      #|    "Hidden title" Libertinus Serif 20 #000000 en
+      #|box 247,22.81 33x14.39 nowrap
+      #|  par left spacing 14.39
+      #|    "Section" Libertinus Serif 11 #000000 en
+      #|box 20,45.05 260x14.39
+      #|  par left spacing 14.39
+      #|    "Body of the slide." Libertinus Serif 11 #000000 en
+      #|slide 2
+      #|box 20,15.05 260x14.39
+      #|  par left spacing 14.39
+      #|    "Some text first." Libertinus Serif 11 #000000 en
+      #|box 20,40.11 260x19.94 heading
+      #|  par left spacing 19.94
+      #|    "A heading" Libertinus Serif 15.4 #000000 en bold
+      #|slide 3
+      #|box 20,11.59 260x24.22 title [centre title]
+      #|  par left spacing 24.22
+      #|    "Deck" Libertinus Serif 18.7 #000000 en bold
+      #|
+    ),
+  )
+}
+
+///|
+test "a hidden heading's title matches whatever its quotes, case or number" {
+  // The page's last hidden heading is the slide's; its text may be shown
+  // with curly quotes, in capitals or after its number. Headings side by
+  // side are columns', not the slide's title.
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 300pt, height: 170pt, margin: (top: 50pt, rest: 20pt))
+        #|#set page(header: context [#text(9pt)[Methods] #h(1fr) #text(20pt)[2.1 Don't "panic"]])
+        #|#place(hide(heading[Methods]))
+        #|#place(hide(heading(level: 2)[Don't "panic"]))
+        #|Body.
+        #|#pagebreak()
+        #|#set page(header: context upper[Shouting title])
+        #|#place(hide(heading[Shouting title]))
+        #|Body.
+        #|#pagebreak()
+        #|#set page(header: none, margin: 20pt)
+        #|#grid(columns: (1fr, 1fr))[= Pros][= Cons]
+      ),
+    ),
+    content=(
+      #|slide 1
+      #|box 20,25.03 31.92x11.77 nowrap
+      #|  par left spacing 11.77
+      #|    "Methods" Libertinus Serif 9 #000000 en
+      #|box 141.04,12.84 158.96x26.16 nowrap [title]
+      #|  par left spacing 26.16
+      #|    "2.1 Don’t “panic”" Libertinus Serif 20 #000000 en
+      #|box 20,45.05 260x14.39
+      #|  par left spacing 14.39
+      #|    "Body." Libertinus Serif 11 #000000 en
+      #|slide 2
+      #|box 20,22.81 260x14.39 [title]
+      #|  par left spacing 14.39
+      #|    "SHOUTING TITLE" Libertinus Serif 11 #000000 en
+      #|box 20,45.05 260x14.39
+      #|  par left spacing 14.39
+      #|    "Body." Libertinus Serif 11 #000000 en
+      #|slide 3
+      #|box 20,13.07 30.98x19.94 nowrap heading
+      #|  par left spacing 19.94
+      #|    "Pros" Libertinus Serif 15.4 #000000 en bold
+      #|box 150,13.07 35.42x19.94 nowrap heading
+      #|  par left spacing 19.94
+      #|    "Cons" Libertinus Serif 15.4 #000000 en bold
+      #|
+    ),
+  )
+}
+
+///|
+test "list items get PowerPoint's bullets and numbers" {
+  // The label becomes the first paragraph's marker, with a hanging indent
+  // to the item's text; nested lists go a level down; the paragraphs of an
+  // item after its first have no marker. Numbers count on across deeper
+  // levels and start again after an interruption.
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 220pt, height: 400pt, margin: 10pt)
+        #|- One
+        #|  - Inner one
+        #|  - Inner two
+        #|- Two, with an item long enough that it wraps onto a second line.
+        #|
+        #|  And a second paragraph.
+        #|
+        #|+ First
+        #|  + Nested
+        #|+ Second
+        #|
+        #|#set enum(numbering: "(a)")
+        #|+ Alpha
+        #|+ Beta
+        #|
+        #|#enum(numbering: "i.", start: 3)[Three][Four]
+        #|
+        #|#enum(numbering: "Step 1:")[Plan][Do]
+        #|
+        #|#list(marker: text(red, size: 1.5em)[--])[Dash]
+        #|#list(marker: text(blue)[◆])[Diamond]
+      ),
+    ),
+    content=(
+      #|box 10,5.05 202.75x92.38
+      #|  par left spacing 14.39 margin 9.36 indent -9.36 bullet "•"
+      #|    "One" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 18.99 indent -9.62 level 1 bullet "‣"
+      #|    "Inner one" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 18.99 indent -9.62 level 1 bullet "‣"
+      #|    "Inner two" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 9.36 indent -9.36 bullet "•"
+      #|    "Two, with an item long enough that it wraps onto a second line." Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 before 6.05 margin 9.36 no-marker
+      #|    "And a second paragraph." Libertinus Serif 11 #000000 en
+      #|box 10,103.48 200x43.16
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 number ArabicPeriod from 1
+      #|    "First" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 26.07 indent -13.03 level 1 number ArabicPeriod from 1
+      #|    "Nested" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 number ArabicPeriod from 1
+      #|    "Second" Libertinus Serif 11 #000000 en
+      #|box 10,152.69 200x28.78
+      #|  par left spacing 14.39 margin 17.61 indent -17.61 number AlphaLcParenBoth from 1
+      #|    "Alpha" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 17.61 indent -17.61 number AlphaLcParenBoth from 1
+      #|    "Beta" Libertinus Serif 11 #000000 en
+      #|box 10,187.52 200x28.78
+      #|  par left spacing 14.39 margin 16.86 indent -16.86 number RomanLcPeriod from 3
+      #|    "Three" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 16.86 indent -16.86 number RomanLcPeriod from 3
+      #|    "Four" Libertinus Serif 11 #000000 en
+      #|box 10,222.34 200x28.78
+      #|  par left spacing 14.39 margin 35.4 indent -35.4 no-marker
+      #|    "Step 1:	Plan" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 35.4 indent -35.4 no-marker
+      #|    "Step 2:	Do" Libertinus Serif 11 #000000 en
+      #|box 10,254.7 200x21.58
+      #|  par left spacing 21.58 margin 14.54 indent -14.54 bullet "–" size 150% color #ff4136
+      #|    "Dash" Libertinus Serif 11 #000000 en
+      #|box 10,281.23 200x14.39
+      #|  par left spacing 14.39 margin 12.83 indent -12.83 bullet "◆" color #0074d9
+      #|    "Diamond" Libertinus Serif 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
+test "a label without a paragraph in its list's box stays text" {
+  // An empty item, or one that starts with a figure, a table, a display
+  // equation or a nested list: the label is a paragraph of its own, as
+  // PowerPoint shows no marker on an empty paragraph.
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 220pt, height: 300pt, margin: 10pt)
+        #|+ #figure(rect(height: 10pt), caption: [A box])
+        #|+
+        #|+ - Nested first
+        #|+ #table(stroke: none)[Cell]
+        #|+ $ x^2 $
+        #|+ Last
+      ),
+    ),
+    content=(
+      #|box 10,5.05 200x14.39
+      #|  par left spacing 14.39 indent -13.03 no-marker
+      #|    "1." Libertinus Serif 11 #000000 en
+      #|box 10,22.2 200x14.39
+      #|  par left spacing 14.39 margin 72.23 no-marker
+      #|    "Figure 1: A box" Libertinus Serif 11 #000000 en
+      #|box 10,36.59 200x28.78
+      #|  par left spacing 14.39 indent -13.03 no-marker
+      #|    "2." Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 indent -13.03 no-marker
+      #|    "3." Libertinus Serif 11 #000000 en
+      #|box 10,50.98 200x28.78
+      #|  par left spacing 14.39 margin 22.4 indent -9.36 level 1 bullet "•"
+      #|    "Nested first" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 indent -13.03 no-marker
+      #|    "4." Libertinus Serif 11 #000000 en
+      #|box 28.03,70.36 17.83x14.39 nowrap
+      #|  par left spacing 14.39 no-marker
+      #|    "Cell" Libertinus Serif 11 #000000 en
+      #|box 10,91.62 200x14.39
+      #|  par left spacing 14.39 indent -13.03 no-marker
+      #|    "5." Libertinus Serif 11 #000000 en
+      #|box 10,106.13 200x14.39
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 number ArabicPeriod from 6
+      #|    "Last" Libertinus Serif 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
+test "labels that PowerPoint numbers differently stay text" {
+  // Numbers from 0, with leading zeros, past z, counting down, or in a
+  // face unlike the text after them; a marker scaled unlike its text
+  // stays with it. Upper-case Roman numerals and a single letter that
+  // could be Roman are numbered.
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 220pt, height: 400pt, margin: 10pt)
+        #|#enum(start: 0)[Zero][One]
+        #|#enum(numbering: n => "0" + str(n) + ".")[Padded]
+        #|#enum(numbering: "a.", start: 26)[Z][AA]
+        #|#enum(reversed: true)[Two][One]
+        #|#enum(numbering: "I.")[First][Second]
+        #|#enum(numbering: "a.", start: 3)[C]
+        #|#enum[*Bold* first]
+        #|#list(marker: scale(80%)[•])[Scaled marker]
+        #|#enum[One][Two][Five]
+        #|- Outer
+        #|  + A
+        #|  #enum[Again]
+      ),
+    ),
+    content=(
+      #|box 10,5.05 200x28.78
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 no-marker
+      #|    "0.	Zero" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 no-marker
+      #|    "1.	One" Libertinus Serif 11 #000000 en
+      #|box 10,39.88 200x14.39
+      #|  par left spacing 14.39 margin 18.15 indent -18.15 no-marker
+      #|    "01.	Padded" Libertinus Serif 11 #000000 en
+      #|box 10,60.31 200x28.78
+      #|  par left spacing 14.39 margin 17.97 indent -17.97 no-marker
+      #|    "z.	Z" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 17.97 indent -17.97 no-marker
+      #|    "aa.	AA" Libertinus Serif 11 #000000 en
+      #|box 10,95.14 200x28.78
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 no-marker
+      #|    "2.	Two" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 no-marker
+      #|    "1.	One" Libertinus Serif 11 #000000 en
+      #|box 10,129.97 200x28.78
+      #|  par left spacing 14.39 margin 14.45 indent -14.45 number RomanUcPeriod from 1
+      #|    "First" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 14.45 indent -14.45 number RomanUcPeriod from 1
+      #|    "Second" Libertinus Serif 11 #000000 en
+      #|box 10,164.79 200x14.39
+      #|  par left spacing 14.39 margin 12.63 indent -12.63 number AlphaLcPeriod from 3
+      #|    "C" Libertinus Serif 11 #000000 en
+      #|box 10,185.23 200x14.39
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 no-marker
+      #|    "1.	" Libertinus Serif 11 #000000 en
+      #|    "Bold" Libertinus Serif 11 #000000 en bold
+      #|    " first" Libertinus Serif 11 #000000 en
+      #|box 10,205.67 200x14.39
+      #|  par left spacing 14.39 margin 9.36 indent -9.36 bullet "•" size 80%
+      #|    "Scaled marker" Libertinus Serif 11 #000000 en
+      #|box 10,226.11 200x43.16
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 number ArabicPeriod from 1
+      #|    "One" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 number ArabicPeriod from 1
+      #|    "Two" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 13.03 indent -13.03 number ArabicPeriod from 1
+      #|    "Five" Libertinus Serif 11 #000000 en
+      #|box 10,275.32 200x28.78
+      #|  par left spacing 14.39 margin 9.36 indent -9.36 bullet "•"
+      #|    "Outer" Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.39 margin 22.4 indent -13.03 level 1 number ArabicPeriod from 1
+      #|    "A" Libertinus Serif 11 #000000 en
+      #|box 10,310.15 200x14.39
+      #|  par left spacing 14.39 margin 22.4 indent -13.03 level 1 number ArabicPeriod from 1
+      #|    "Again" Libertinus Serif 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
+test "a term starts its description's first line" {
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 220pt, height: 150pt, margin: 10pt)
+        #|/ Term: A description long enough to wrap onto a second line here.
+        #|/ Other: Short.
+      ),
+    ),
+    content=(
+      #|box 10,5.05 202.75x43.17
+      #|  par left spacing 14.39 margin 22 indent -22
+      #|    "Term" Libertinus Serif 11 #000000 en bold
+      #|    " A description long enough to wrap onto a second line here." Libertinus Serif 11 #000000 en
+      #|  par left spacing 14.25 before 0.14 margin 22 indent -22
+      #|    "Other" Libertinus Serif 11 #000000 en bold
+      #|    " Short." Libertinus Serif 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
 test "table cells, headers and footers get boxes of their own" {
   inspect(
     boxes(
@@ -608,17 +974,10 @@ test "table cells, headers and footers get boxes of their own" {
       #|box 40.03,37.29 5.57x14.39 nowrap
       #|  par left spacing 14.39
       #|    "d" Libertinus Serif 11 #000000 en
-      #|box 20,62.73 160x14.39
-      #|  par left spacing 14.39
-      #|    "•" Libertinus Serif 11 #000000 en
-      #|box 20,62.73 160x14.39
-      #|  par left spacing 14.39 indent 9.36
+      #|box 20,62.73 160x28.78
+      #|  par left spacing 14.39 margin 9.36 indent -9.36 bullet "•"
       #|    "One" Libertinus Serif 11 #000000 en
-      #|box 20,77.11 160x14.39
-      #|  par left spacing 14.39
-      #|    "•" Libertinus Serif 11 #000000 en
-      #|box 20,77.11 160x14.39
-      #|  par left spacing 14.39 indent 9.36
+      #|  par left spacing 14.39 margin 9.36 indent -9.36 bullet "•"
       #|    "Two" Libertinus Serif 11 #000000 en
       #|box 20,131.05 160x14.39
       #|  par left spacing 14.39
@@ -1218,7 +1577,7 @@ test "a centred heading spans its column and wraps" {
       ),
     ),
     content=(
-      #|box 10,3.07 180x19.94 heading
+      #|box 10,3.07 180x19.94 heading [title]
       #|  par center spacing 19.94
       #|    "Results" Libertinus Serif 15.4 #000000 en bold
       #|box 10,23.23 180x14.39

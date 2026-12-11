@@ -51,8 +51,18 @@ priv enum Keeps {
 priv struct Paragraph {
   plan : ParPlan
   container : Block
-  heading : Bool
-  column : (Double, Double)
+  role : TextRole
+  /// Whether the paragraph is page furniture.
+  artifact : Bool
+  /// The list the paragraph is in.
+  list : ListMark?
+  /// The list item's label, in reading order, if the paragraph is the
+  /// item's first.
+  label : Array[Item]
+  /// The paragraph's number, in a numbered list whose labels PowerPoint
+  /// can number.
+  numbered : Numbered?
+  column : Extent
   angle : Double
   /// The first baseline, and the last as PowerPoint puts it: every line
   /// spaced alike.
@@ -70,7 +80,7 @@ priv struct Paragraph {
   /// How much wider than the column the box must be on its left and its
   /// right for PowerPoint to fit each line: PowerPoint neither shrinks
   /// spaces to justify a line nor hangs punctuation into the margin.
-  extra : (Double, Double)
+  extra : Sides
   /// What of the paragraph's place the box must keep when it widens.
   keeps : Keeps
   /// The size of its largest text, in points.
@@ -89,13 +99,18 @@ fn page_column(
   units : Array[TextUnit],
   size : @library.Size,
   fit : PageFit,
-) -> (Double, Double) {
+) -> Extent {
   let default = default_margin *
     fit.scale *
     @cmp.minimum(size.x.to_pt(), size.y.to_pt())
-  let page = (fit.dx, fit.dx + fit.scale * size.x.to_pt())
-  inner_column(units.filter(u => !u.items[0].ctx.backdrop), page, default).unwrap_or(
-    (page.0 + default, page.1 - default),
+  let page : Extent = {
+    left: fit.dx,
+    right: fit.dx + fit.scale * size.x.to_pt(),
+  }
+  inner_column(units.filter(u => !u.items[0].ctx.backdrop), page, default).unwrap_or({
+      left: page.left + default,
+      right: page.right - default,
+    },
   )
 }
 
@@ -118,11 +133,11 @@ fn page_column(
 /// before.
 fn inner_column(
   units : Array[TextUnit],
-  outer : (Double, Double),
+  outer : Extent,
   cap : Double,
-) -> (Double, Double)? {
+) -> Extent? {
   let tol = position_tolerance
-  let (outer_left, outer_right) = outer
+  let { left: outer_left, right: outer_right, } = outer
   let lefts = []
   let rights = []
   let seen : Array[(String, Double, Double)] = []
@@ -134,7 +149,7 @@ fn inner_column(
   for unit in units {
     for i, line in unit.lines {
       guard line.items.iter().any(i => i.ctx.equation == 0) else { continue }
-      let (x0, x1) = line.extent()
+      let { left: x0, right: x1, } = line.extent()
       // A line that passes `outer` holds a word Typst could not break,
       // which says nothing of the column.
       guard x0 >= outer_left - tol && x1 <= outer_right + tol else { continue }
@@ -163,7 +178,7 @@ fn inner_column(
       }
     }
   }
-  guard lefts.length() > 0 else { return None }
+  guard !lefts.is_empty() else { return None }
   lefts.sort()
   rights.sort()
   let n = rights.length()
@@ -190,12 +205,10 @@ fn inner_column(
       (outer_left + inset, outer_right - inset)
     }
   }
-  Some(
-    (
-      @cmp.minimum(@cmp.maximum(left, left_bound + tol), lefts[0]),
-      @cmp.maximum(@cmp.minimum(right, right_bound - tol), rights[n - 1]),
-    ),
-  )
+  Some({
+    left: @cmp.minimum(@cmp.maximum(left, left_bound + tol), lefts[0]),
+    right: @cmp.maximum(@cmp.minimum(right, right_bound - tol), rights[n - 1]),
+  })
 }
 
 ///|
@@ -206,7 +219,7 @@ let default_margin : Double = 2.5 / 21.0
 /// Where a paragraph's column comes from.
 priv enum Column {
   /// A frame's edges.
-  Frame((Double, Double))
+  Frame(Extent)
   /// The page's column, between margins that the page's paragraphs show.
   Page
   /// The extent of the paragraph's lines.
@@ -251,7 +264,14 @@ fn assign_columns(
           None => Lines
         }
       (Some((frame, angle)), None) =>
-        match settle(units, frame, angle, (page_left, page_right), fit) {
+        match
+          settle(
+            units,
+            frame,
+            angle,
+            { left: page_left, right: page_right, },
+            fit,
+          ) {
           Page if unit.container.kind is Placed => Lines
           column => column
         }
@@ -359,7 +379,7 @@ fn settle(
   units : Array[TextUnit],
   frame : Region,
   angle : Double,
-  page : (Double, Double),
+  page : Extent,
   fit : PageFit,
 ) -> Column {
   let mut region = frame
@@ -393,10 +413,7 @@ fn settle(
 /// The column of the paragraphs in a frame, inside the frame's inset,
 /// which the frame includes and which no element records: no further in
 /// than 1em of their text where only a centred line shows it.
-fn inset_column(
-  units : Array[TextUnit],
-  frame : (Double, Double),
-) -> (Double, Double) {
+fn inset_column(units : Array[TextUnit], frame : Extent) -> Extent {
   let em = units.fold(init=0.0, (m, u) => {
     u.items.fold(init=m, (m, i) => @cmp.maximum(m, i.size))
   })
@@ -406,16 +423,16 @@ fn inset_column(
 ///|
 /// Whether a line of the paragraphs spans the column: then the column may
 /// just be as wide as the text.
-fn hugs(units : Array[TextUnit], column : (Double, Double)) -> Bool {
+fn hugs(units : Array[TextUnit], column : Extent) -> Bool {
   let tol = position_tolerance
-  let (left, right) = column
+  let { left, right, } = column
   units
   .iter()
   .any(unit => {
     unit.lines
     .iter()
     .any(line => {
-      let (x0, x1) = line.extent()
+      let { left: x0, right: x1, } = line.extent()
       ((line.x0 - left).abs() <= tol || (x0 - left).abs() <= tol) &&
       ((line.x1 - right).abs() <= tol || (x1 - right).abs() <= tol)
     })
@@ -426,8 +443,8 @@ fn hugs(units : Array[TextUnit], column : (Double, Double)) -> Bool {
 /// Whether every line that the paragraphs break where PowerPoint could
 /// break too (`can_break`) would still break there in a column as wide as
 /// `column`.
-fn keeps_breaks(units : Array[TextUnit], column : (Double, Double)) -> Bool {
-  let width = column.1 - column.0
+fn keeps_breaks(units : Array[TextUnit], column : Extent) -> Bool {
+  let width = column.width()
   units
   .iter()
   .all(unit => {
@@ -448,17 +465,17 @@ fn keeps_breaks(units : Array[TextUnit], column : (Double, Double)) -> Bool {
 ///|
 /// The left and right ends of the lines of some paragraphs, as layout
 /// aligned them: without what hangs into the margins.
-fn extent_of(units : Array[TextUnit]) -> (Double, Double) {
+fn extent_of(units : Array[TextUnit]) -> Extent {
   let mut left = @double.infinity
   let mut right = -@double.infinity
   for unit in units {
     for line in unit.lines {
-      let (x0, x1) = line.extent()
-      left = @cmp.minimum(left, x0)
-      right = @cmp.maximum(right, x1)
+      let extent = line.extent()
+      left = @cmp.minimum(left, extent.left)
+      right = @cmp.maximum(right, extent.right)
     }
   }
-  (left, right)
+  { left, right, }
 }
 
 ///|
@@ -472,35 +489,50 @@ fn analyse(unit : TextUnit) -> Paragraph {
   // The column, widened to lines that stick out of it: Typst could not
   // break them. PowerPoint would break them, or re-flow the other lines at
   // the wider width, so the box keeps every line as it is.
-  let (left, right) = lines.fold(init=unit.column, (column, line) => {
-    let (l, r) = column
-    let (x0, x1) = line.extent()
-    (
-      if x0 < l - overflow_em * size {
-        x0
+  let column = lines.fold(init=unit.column, (column, line) => {
+    let extent = line.extent()
+    let reach = overflow_em * size
+    {
+      left: if extent.left < column.left - reach {
+        extent.left
       } else {
-        l
+        column.left
       },
-      if x1 > r + overflow_em * size {
-        x1
+      right: if extent.right > column.right + reach {
+        extent.right
       } else {
-        r
+        column.right
       },
-    )
+    }
   })
-  let widened = left != unit.column.0 || right != unit.column.1
+  let { left, right, } = column
+  let widened = column != unit.column
   // Each line's distance from the start and the end of the column.
   let snap = (d : Double) => if d.abs() <= tol { 0.0 } else { d }
   let extents = lines.map(Line::extent)
-  let starts = extents.map(e => snap(if rtl { right - e.1 } else { e.0 - left }))
-  let ends = extents.map(e => snap(if rtl { e.0 - left } else { right - e.1 }))
+  let starts = extents.map(e => {
+    snap(if rtl { right - e.right } else { e.left - left })
+  })
+  let ends = extents.map(e => {
+    snap(if rtl { e.left - left } else { right - e.right })
+  })
   let shown = lines.map(Line::shows_break)
   let stretched = lines[:n - 1].iter().any(Line::stretched)
   let align = alignment(starts, ends, shown, unit.framed, stretched)
+  // In a list, the margin is where the item's text starts, and the first
+  // line starts at the label.
+  let text_starts = if unit.list is Some(_) {
+    lines.map(line => {
+      let text = line.extent_without(i => i.ctx.label)
+      snap(if rtl { right - text.right } else { text.left - left })
+    })
+  } else {
+    starts[1:].to_owned()
+  }
   let (margin, indent) = match align {
     Left | Justify => {
-      let margin = if n >= 2 {
-        @cmp.maximum(0.0, starts[1:].iter().fold(init=starts[1], @cmp.minimum))
+      let margin = if text_starts is [first, .. rest] {
+        @cmp.maximum(0.0, rest.fold(init=first, @cmp.minimum))
       } else {
         0.0
       }
@@ -533,15 +565,19 @@ fn analyse(unit : TextUnit) -> Paragraph {
   for i, line in lines {
     let spaced = line.spaced()
     for j, item in line.logical {
+      // The label becomes the paragraph's bullet or number.
+      guard !item.ctx.label else { continue }
       guard !(j == 0 && repeats_hyphen(lines, i)) else { continue }
       let mut text = run_text(item.text)
       if i == n - 1 && j == line.logical.length() - 1 {
         text = text.trim_end(chars=" ").to_owned()
       }
       // A space for a gap takes none of the decorations around it.
-      if j > 0 && spaced(line.logical[j - 1], item) {
+      if j > 0 &&
+        !line.logical[j - 1].ctx.label &&
+        spaced(line.logical[j - 1], item) {
         push_run(pieces, " ", {
-          ..style(item),
+          ..run_style(item),
           tracking: 0.0,
           baseline: 0,
           underline: false,
@@ -553,13 +589,13 @@ fn analyse(unit : TextUnit) -> Paragraph {
       // text before it.
       let style = match (item.tracking, pieces.last()) {
         (None, Some(Run(_, before) | LineBreak(before))) =>
-          { ..style(item), tracking: before.tracking, }
-        _ => style(item)
+          { ..run_style(item), tracking: before.tracking, }
+        _ => run_style(item)
       }
       push_run(pieces, text, style)
     }
     guard i < n - 1 else { break }
-    let last = style(line.logical[line.logical.length() - 1])
+    let last = run_style(line.logical[line.logical.length() - 1])
     // An empty line between: forced breaks.
     if spans[i] > 1 {
       for _ in 0..<spans[i] {
@@ -616,11 +652,21 @@ fn analyse(unit : TextUnit) -> Paragraph {
       line_spacing: spacing,
       space_before: 0.0,
       rtl,
+      level: match unit.list {
+        // DrawingML's levels go from 0 to 8.
+        Some(list) => @cmp.minimum(list.depth, 8)
+        None => 0
+      },
+      marker: None,
       pieces,
     },
     container: unit.container,
-    heading: unit.heading,
-    column: (left, right),
+    role: unit.role,
+    artifact: unit.artifact,
+    list: unit.list,
+    label: lines[0].logical.filter(i => i.ctx.label),
+    numbered: None,
+    column,
     angle: unit.items[0].angle,
     first: lines[0].y,
     last: lines[0].y + (count - 1).to_double() * spacing,
@@ -637,9 +683,9 @@ fn analyse(unit : TextUnit) -> Paragraph {
       (Left, true) | (Right, false) => RightEdge
     },
     extra: match (align, rtl) {
-      (Center, _) => (need / 2.0, need / 2.0)
-      (Left | Justify, false) | (Right, true) => (0.0, need)
-      (Left | Justify, true) | (Right, false) => (need, 0.0)
+      (Center, _) => { left: need / 2.0, right: need / 2.0, }
+      (Left | Justify, false) | (Right, true) => { left: 0.0, right: need, }
+      (Left | Justify, true) | (Right, false) => { left: need, right: 0.0, }
     },
     slack,
   }
@@ -798,7 +844,7 @@ fn width_before(item : Item, end : Int32) -> Double {
 }
 
 ///|
-fn style(item : Item) -> RunStyle {
+fn run_style(item : Item) -> RunStyle {
   {
     font: item.face.family,
     size: item.size,
@@ -861,16 +907,28 @@ let max_space_before = 1584.0
 /// Whether a paragraph goes in the same box as the one before it.
 fn joins(prev : Paragraph, next : Paragraph) -> Bool {
   let space = space_between(prev, next)
-  !prev.heading &&
-  !next.heading &&
+  prev.role == Body &&
+  next.role == Body &&
   physical_equal(prev.container, next.container) &&
-  (prev.column.0 - next.column.0).abs() <= position_tolerance &&
-  (prev.column.1 - next.column.1).abs() <= position_tolerance &&
+  !restarts(prev, next) &&
+  (prev.column.left - next.column.left).abs() <= position_tolerance &&
+  (prev.column.right - next.column.right).abs() <= position_tolerance &&
   (prev.angle - next.angle).abs() <= 1.0e-6 &&
   space >= -position_tolerance &&
   space <=
   paragraph_gap * @cmp.maximum(prev.plan.line_spacing, next.plan.line_spacing) &&
   space <= max_space_before
+}
+
+///|
+/// Whether a numbered list starts right after another at the same level,
+/// whose count PowerPoint would continue in one box.
+fn restarts(prev : Paragraph, next : Paragraph) -> Bool {
+  prev.numbered is Some(_) &&
+  next.numbered is Some(_) &&
+  prev.plan.level == next.plan.level &&
+  (prev.list, next.list) is (Some(a), Some(b)) &&
+  !physical_equal(a.list, b.list)
 }
 
 ///|
@@ -887,17 +945,18 @@ fn space_between(prev : Paragraph, next : Paragraph) -> Double {
 /// How much wider than their column the box of some paragraphs is on its
 /// left and its right: wide enough for PowerPoint to fit every line, if
 /// that brings no word up from a line below.
-fn widening(paragraphs : Array[Paragraph]) -> (Double, Double) {
-  let more = paragraphs.fold(init=(0.0, 0.0), (m, p) => {
-    (@cmp.maximum(m.0, p.extra.0), @cmp.maximum(m.1, p.extra.1))
+fn widening(paragraphs : Array[Paragraph]) -> Sides {
+  let more = paragraphs.fold(init=no_sides, (m, p) => {
+    left: @cmp.maximum(m.left, p.extra.left),
+    right: @cmp.maximum(m.right, p.extra.right),
   })
   let slack = paragraphs.fold(init=@double.infinity, (m, p) => {
     @cmp.minimum(m, p.slack)
   })
-  if more.0 + more.1 < slack - position_tolerance {
+  if more.left + more.right < slack - position_tolerance {
     more
   } else {
-    (0.0, 0.0)
+    no_sides
   }
 }
 
@@ -911,22 +970,22 @@ let spare_em = 0.25
 /// The room a box of wrapping paragraphs gets on its left and its right
 /// beyond `used`, its widening (see `spare_em`): no more than brings no
 /// word up from a line below, and only where no paragraph keeps the edge.
-fn spare(paragraphs : Array[Paragraph], used : Double) -> (Double, Double) {
-  guard paragraphs.iter().any(p => p.wraps) else { return (0.0, 0.0) }
+fn spare(paragraphs : Array[Paragraph], used : Double) -> Sides {
+  guard paragraphs.iter().any(p => p.wraps) else { return no_sides }
   let slack = paragraphs.fold(init=@double.infinity, (m, p) => {
     @cmp.minimum(m, p.slack)
   })
   let size = paragraphs.fold(init=0.0, (m, p) => @cmp.maximum(m, p.size))
   let room = @cmp.minimum(slack - position_tolerance - used, spare_em * size)
-  guard room > 0.0 else { return (0.0, 0.0) }
+  guard room > 0.0 else { return no_sides }
   if paragraphs.iter().all(p => p.keeps is LeftEdge) {
-    (0.0, room)
+    { left: 0.0, right: room, }
   } else if paragraphs.iter().all(p => p.keeps is RightEdge) {
-    (room, 0.0)
+    { left: room, right: 0.0, }
   } else if paragraphs.iter().all(p => p.keeps is Middle) {
-    (room / 2.0, room / 2.0)
+    { left: room / 2.0, right: room / 2.0, }
   } else {
-    (0.0, 0.0)
+    no_sides
   }
 }
 
@@ -936,12 +995,13 @@ fn spare(paragraphs : Array[Paragraph], used : Double) -> (Double, Double) {
 /// a side it keeps would move.
 fn widens_alike(group : Array[Paragraph], next : Paragraph) -> Bool {
   let all = [..group, next]
-  let (more_left, more_right) = widening(all)
+  let more = widening(all)
   let tol = position_tolerance
   all
   .iter()
   .all(p => {
-    let (left, right) = (more_left - p.extra.0, more_right - p.extra.1)
+    let left = more.left - p.extra.left
+    let right = more.right - p.extra.right
     match p.keeps {
       LeftEdge => left <= tol
       RightEdge => right <= tol
@@ -954,27 +1014,32 @@ fn widens_alike(group : Array[Paragraph], next : Paragraph) -> Bool {
 ///|
 /// The box of stacked paragraphs.
 fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
+  let starts = number_starts(paragraphs)
   let first = paragraphs[0]
-  let (left, right) = first.column
   let top = first.first - first.plan.line_spacing + first.descent
   let mut height = 0.0
   let plans = []
   for i, par in paragraphs {
-    // `joins` allows a little overlap.
+    // `joins` allows a little overlap. DrawingML has hundredths of a
+    // point.
     let space_before = if i == 0 {
       0.0
     } else {
-      @cmp.maximum(0.0, space_between(paragraphs[i - 1], par))
+      (@cmp.maximum(0.0, space_between(paragraphs[i - 1], par)) * 100.0).round() /
+      100.0
     }
     height += space_before + par.lines.to_double() * par.plan.line_spacing
-    plans.push({ ..par.plan, space_before, })
+    let marker = match (par.numbered, starts[i]) {
+      (Some({ scheme, style, .. }), Some(start)) =>
+        Some(Number(scheme, start, style))
+      _ => par.plan.marker
+    }
+    plans.push({ ..par.plan, space_before, marker, })
   }
-  let (more_left, more_right) = widening(paragraphs)
-  let (spare_left, spare_right) = spare(paragraphs, more_left + more_right)
-  let (left, right) = (
-    left - more_left - spare_left,
-    right + more_right + spare_right,
-  )
+  let more = widening(paragraphs)
+  let spare = spare(paragraphs, more.left + more.right)
+  let left = first.column.left - more.left - spare.left
+  let right = first.column.right + more.right + spare.right
   let widest = paragraphs.fold(init=0.0, (m, p) => @cmp.maximum(m, p.widest))
   let wrap = paragraphs.iter().any(p => p.wraps) || right - left > widest + 1.0
   // Turn the box's centre into place; PowerPoint turns the box about it.
@@ -993,7 +1058,9 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
     h: emu(height),
     rotation: ((rotation + turn) % turn).to_double() / 60000.0,
     wrap,
-    heading: first.heading,
+    role: first.role,
+    artifact: first.artifact,
+    placeholder: None,
     paragraphs: plans,
   }
 }

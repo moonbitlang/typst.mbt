@@ -30,10 +30,33 @@ priv struct TextBoxPlan {
   /// Whether PowerPoint wraps lines at the box's width. A box that hugs
   /// lines Typst did not wrap does not wrap them either.
   wrap : Bool
-  /// Whether the box holds a heading, whose font is the theme's heading
-  /// font.
-  heading : Bool
+  /// What the box's text is: a heading's font is the theme's heading
+  /// font, and a slide's title can be one.
+  role : TextRole
+  /// Whether the box is page furniture: a header or footer.
+  artifact : Bool
+  /// The slide placeholder the box is, if it is one.
+  placeholder : Placeholder?
   paragraphs : Array[ParPlan]
+}
+
+///|
+/// What a paragraph is, as far as the slide's layout cares.
+#derive(Eq)
+priv enum TextRole {
+  Body
+  Heading
+  /// The document's title (`title()`).
+  DocTitle
+}
+
+///|
+/// A placeholder of the slide's layout.
+priv enum Placeholder {
+  /// The slide's title, in a "Title Only" layout.
+  Title
+  /// A title slide's title, in a "Title Slide" layout.
+  CenterTitle
 }
 
 ///|
@@ -49,6 +72,10 @@ priv struct ParPlan {
   /// The space above the paragraph, in points.
   space_before : Double
   rtl : Bool
+  /// The list level, from 0.
+  level : Int32
+  /// The bullet or number of a paragraph in a list.
+  marker : Marker?
   pieces : Array[Piece]
 }
 
@@ -118,6 +145,23 @@ priv struct Context {
   /// Whether the item is in the page's background or watermark, which
   /// can be anywhere on the page.
   backdrop : Bool
+  /// Whether the item is page furniture: a header, a footer, hidden or
+  /// repeated content.
+  artifact : Bool
+  /// The innermost bullet or numbered list the item is in.
+  list : ListMark?
+  /// Whether the item is a list item's marker or number.
+  label : Bool
+}
+
+///|
+/// A bullet or numbered list that text is in.
+priv struct ListMark {
+  /// The list's block, which numbers its items as one sequence.
+  list : Block
+  kind : ListKind
+  /// How deep the list is nested, from 0.
+  depth : Int32
 }
 
 ///|
@@ -149,7 +193,7 @@ priv struct Item {
   region : Region
   /// Where the item's frame (`Region::frame`) starts and ends, in box
   /// space: an inline box's edges.
-  frame_x : (Double, Double)
+  frame_x : Extent
   /// The space that `text(tracking: ..)` added after each glyph, in em;
   /// `None` for an item too short to tell (a hyphen).
   tracking : Double?
@@ -167,7 +211,7 @@ priv struct TextUnit {
   /// Whether the paragraph is written right to left, once it is known.
   mut rtl : Bool
   /// The column the lines were laid out in, once it is known.
-  mut column : (Double, Double)
+  mut column : Extent
   /// Whether the column is a frame or the page's, rather than the extent of
   /// the lines: then a line that reaches its end may just be the widest.
   mut framed : Bool
@@ -175,7 +219,12 @@ priv struct TextUnit {
   container : Block
   /// The cell the paragraph is in.
   cell : Block?
-  heading : Bool
+  role : TextRole
+  /// Whether the paragraph is page furniture (see `Context::artifact`).
+  artifact : Bool
+  /// The list the paragraph is in. Its first item is the list item's
+  /// label (`Context::label`) if the paragraph is the item's first.
+  list : ListMark?
   /// The `Par` element, which a continuation of the paragraph shares.
   par : @library.Content?
   /// Whether the unit is a piece of a line set apart from the rest (see
@@ -204,6 +253,10 @@ priv struct Collector {
   /// The last paragraph started, which a continuation goes on.
   mut last_par : TextUnit?
   mut equations : Int32
+  /// A list item's label, which goes into the item's first paragraph if
+  /// that is in the list's box; otherwise it is a paragraph of its own
+  /// (`flush_label`).
+  mut label : TextUnit?
 }
 
 ///|
@@ -222,6 +275,7 @@ fn plan_text(
     side: None,
     last_par: None,
     equations: 0,
+    label: None,
   }
   let ctx = {
     deco: Decorations::none(),
@@ -233,13 +287,16 @@ fn plan_text(
     cell: None,
     code: false,
     backdrop: false,
+    artifact: false,
+    list: None,
+    label: false,
   }
   collector.walk(page.root, page.root, ctx)
   // Lines, and the pieces of lines that are set apart.
   let entries = []
   for entry in collector.entries {
     match entry {
-      Unit(unit) if unit.items.length() > 0 => {
+      Unit(unit) if !unit.items.is_empty() => {
         unit.rtl = base_rtl(unit.items)
         unit.lines = split_lines(unit.items, unit.rtl, unit.rules)
         for part in split_at_leaps(unit) {
@@ -261,19 +318,22 @@ fn plan_text(
   })
   assign_columns(units, page.root, page.size, fit)
   // Paragraphs, stacked into boxes.
+  let paragraphs = plan_markers(units.map(analyse))
   let boxes = []
   let group : Array[Paragraph] = []
   let flush = () => {
-    if group.length() > 0 {
+    if !group.is_empty() {
       boxes.push(box_of(group))
       group.clear()
     }
   }
+  let mut next = 0
   for entry in entries {
     match entry {
       Barrier => flush()
-      Unit(unit) => {
-        let par = analyse(unit)
+      Unit(_) => {
+        let par = paragraphs[next]
+        next += 1
         if group.last() is Some(prev) &&
           !(joins(prev, par) && widens_alike(group, par)) {
           flush()
@@ -305,7 +365,7 @@ fn Collector::walk(
         if !(self.open is Some(unit) &&
           physical_equal(unit.container, container) &&
           (unit.items.is_empty() || goes_on(unit.items, item))) {
-          self.start(container, ctx, false, None)
+          self.start(container, ctx, Body, None)
         }
         self.add(item)
       }
@@ -325,16 +385,31 @@ fn Collector::walk(
             self.gather(sub, self.within(sub, ctx))
             self.close()
           }
-          Par
-          | Heading
-          | DocTitle
-          | ItemLabel
-          | TermLabel
-          | CodeLine
-          | OutlineEntry
-          | BibEntry => {
+          // A list item's label goes into the item's first paragraph,
+          // which PowerPoint gives it as a bullet or number.
+          ItemLabel => {
+            self.close()
+            self.flush_label()
+            let ctx = self.within(sub, ctx)
+            let label = TextUnit::new(container, ctx, Body, None)
+            self.open = Some(label)
+            self.gather(sub, ctx)
+            self.close()
+            self.label = Some(label)
+          }
+          // A term starts its description's first line, and so does the
+          // separator after it.
+          TermLabel => self.walk(sub, container, self.within(sub, ctx))
+          Artifact(Other) if block.kind is TermBody =>
+            self.walk(sub, container, self.within(sub, ctx))
+          Par | Heading | DocTitle | CodeLine | OutlineEntry | BibEntry => {
             let par = if sub.kind is Par { sub.elem } else { None }
-            self.start(container, ctx, sub.kind is (Heading | DocTitle), par)
+            let role : TextRole = match sub.kind {
+              Heading => Heading
+              DocTitle => DocTitle
+              _ => Body
+            }
+            self.start(container, ctx, role, par)
             self.gather(sub, self.within(sub, ctx))
             self.close()
           }
@@ -343,8 +418,19 @@ fn Collector::walk(
             self.walk(sub, container, self.within(sub, ctx))
           _ => {
             self.close()
-            self.walk(sub, sub, self.within(sub, ctx))
+            // A list's items and nested lists share its boxes.
+            let inner = match sub.kind {
+              List(_) | ItemBody | TermBody if container.kind is List(_) =>
+                container
+              _ => sub
+            }
+            let ctx = self.within(sub, ctx)
+            self.walk(sub, inner, ctx)
             self.close()
+            // An item with no text keeps its label.
+            if sub.kind is ItemBody {
+              self.flush_label()
+            }
           }
         }
     }
@@ -474,26 +560,53 @@ fn Collector::gather(self : Collector, block : Block, ctx : Context) -> Unit {
 }
 
 ///|
-/// Start a unit that receives the text that follows.
-fn Collector::start(
-  self : Collector,
+/// An empty unit for text in `container`.
+fn TextUnit::new(
   container : Block,
   ctx : Context,
-  heading : Bool,
+  role : TextRole,
   par : @library.Content?,
-) -> Unit {
-  let unit = {
+) -> TextUnit {
+  {
     items: [],
     rules: [],
     lines: [],
     rtl: false,
-    column: (0.0, 0.0),
+    column: { left: 0.0, right: 0.0, },
     framed: false,
     container,
     cell: ctx.cell,
-    heading,
+    role,
+    artifact: ctx.artifact,
+    list: ctx.list,
     par,
     hug: false,
+  }
+}
+
+///|
+/// Start a unit that receives the text that follows. The first paragraph
+/// of a list item takes the item's label.
+fn Collector::start(
+  self : Collector,
+  container : Block,
+  ctx : Context,
+  role : TextRole,
+  par : @library.Content?,
+) -> Unit {
+  let unit = TextUnit::new(container, ctx, role, par)
+  match self.label {
+    Some(label) if physical_equal(label.container, container) &&
+      (match (label.cell, ctx.cell) {
+        (None, None) => true
+        (Some(a), Some(b)) => physical_equal(a, b)
+        _ => false
+      }) => {
+      unit.items.append(label.items)
+      self.label = None
+    }
+    Some(_) => self.flush_label()
+    None => ()
   }
   self.entries.push(Unit(unit))
   self.open = Some(unit)
@@ -534,7 +647,21 @@ fn Collector::close(self : Collector) -> Unit {
 /// Separate the boxes before and after the current point.
 fn Collector::barrier(self : Collector) -> Unit {
   self.close()
+  self.flush_label()
   self.entries.push(Barrier)
+}
+
+///|
+/// Make a list item's label that found no paragraph in its list's box (the
+/// item is empty, or starts with a figure, a table or another list) a
+/// paragraph of its own, which shows it as text.
+fn Collector::flush_label(self : Collector) -> Unit {
+  if self.label is Some(label) {
+    self.label = None
+    if !label.items.is_empty() {
+      self.entries.push(Unit(label))
+    }
+  }
 }
 
 ///|
@@ -543,9 +670,13 @@ fn Collector::barrier(self : Collector) -> Unit {
 /// own; the paragraph goes on after it.
 fn Collector::add(self : Collector, item : Item) -> Unit {
   guard self.open is Some(unit) else { return }
-  if unit.items.is_empty() || same_transform(unit.items[0], item) {
-    unit.items.push(item)
-    return
+  // A list item's label can be scaled unlike the item's text.
+  match unit.items.iter().find_first(i => !i.ctx.label) {
+    Some(first) if !same_transform(first, item) => ()
+    _ => {
+      unit.items.push(item)
+      return
+    }
   }
   match self.side {
     Some(side) if same_transform(side.items[0], item) => side.items.push(item)
@@ -570,7 +701,7 @@ fn Collector::within(self : Collector, block : Block, ctx : Context) -> Context 
     Inline(Underline) => { ..ctx, underline: true, }
     Inline(Strike) => { ..ctx, strike: true, }
     Inline(Overline) => {
-      if has_leaves(block) {
+      if block.has_leaves() {
         self.warnings.once(
           block.span(),
           "PowerPoint has no overline",
@@ -596,7 +727,22 @@ fn Collector::within(self : Collector, block : Block, ctx : Context) -> Context 
     }
     TableCell(_) | GridCell(_) => { ..ctx, cell: Some(block), }
     Code(_) => { ..ctx, code: true, }
-    Artifact(Background | Watermark) => { ..ctx, backdrop: true, }
+    Artifact(Background | Watermark) =>
+      { ..ctx, backdrop: true, artifact: true, }
+    Artifact(_) => { ..ctx, artifact: true, }
+    List(Bullet | Numbered as kind) =>
+      {
+        ..ctx,
+        list: Some({
+          list: block,
+          kind,
+          depth: match ctx.list {
+            Some(outer) => outer.depth + 1
+            None => 0
+          },
+        }),
+      }
+    ItemLabel => { ..ctx, label: true, }
     _ => ctx
   }
 }
@@ -625,7 +771,7 @@ fn Collector::item(
   region : Region,
   ctx : Context,
 ) -> Item {
-  let span = if text.glyphs.length() > 0 {
+  let span = if !text.glyphs.is_empty() {
     text.glyphs[0].span
   } else {
     @syntax.Span::detached()
@@ -714,14 +860,10 @@ fn to_box(
 ///|
 /// The left and right edges of a region's frame, in the box space of text
 /// turned by `angle`.
-fn column_of(
-  region : Region,
-  fit : PageFit,
-  angle : Double,
-) -> (Double, Double) {
+fn column_of(region : Region, fit : PageFit, angle : Double) -> Extent {
   let (a, _) = to_box(region, @library.Point::zero(), fit, angle)
   let (b, _) = to_box(region, @library.Point::with_x(region.size.x), fit, angle)
-  (@cmp.minimum(a, b), @cmp.maximum(a, b))
+  { left: @cmp.minimum(a, b), right: @cmp.maximum(a, b), }
 }
 
 ///|

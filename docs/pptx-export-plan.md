@@ -146,7 +146,15 @@ Not done, and not needed for the MVP:
 - **Missing setters.** `TableCellProperties` has no `anchor_ctr`,
   `vertical_text` or diagonal-border setters.
 - **Placeholder geometry.** `TitleOnly`/`TitleSlide` layouts use 4:3
-  placeholder geometry. The exporter positions title placeholders itself.
+  placeholder geometry and have no name. The exporter positions title
+  placeholders itself and sets their formatting in full (§3.3), but
+  "Reset slide" moves a title to the layout's place. Follow-up: named
+  layouts whose title placeholder takes the deck's title position and
+  style.
+- **Shape locks.** A placeholder's `p:cNvSpPr` cannot carry `a:spLocks`
+  without the `ooxml/xml` module; PowerPoint's own titles have
+  `noGrp="1"`. Follow-up: a placeholder builder with locks.
+- **Right margin.** Paragraph properties have no `marR`.
 - **Fonts.** Font embedding is unsupported, so decks rely on fonts installed
   where they are opened.
 
@@ -490,30 +498,83 @@ XML.
 - **Pages.** Each page becomes a slide, using the first page's size.
   - Mixed sizes are scaled to fit with a warning, or rejected.
   - Pages over 56 in are scaled down with a warning.
-- **Titles in plain documents.** The first heading at slide-title level goes
-  into the `title` placeholder of a "Title Only" layout.
-- **Touying titles.** Touying hides the real heading (`place(hide(heading))`):
-  the tag stays, the text is gone. The visible title is drawn as plain text
-  in the page header.
-  - Take the title text from the hidden heading tag.
-  - Find the header text that matches it and drop it from the header
-    artifacts. The title then exists once, in the placeholder.
-  - Touying's `title-slide()` has no heading. Use the "Title Slide" layout
-    for it when the slide matches touying's title-slide structure, and
-    otherwise leave it as text boxes.
+- **Slide model.** A slide has a layout and its shapes in drawing order
+  (`ShapePlan`); a text box can be a placeholder of the layout. Phases 5
+  and 6 add shapes and pictures to the same list, so that their stacking
+  order is the page's.
+- **Titles** (`title.mbt`). At most one text box per slide becomes a title
+  placeholder, with its own position, size and formatting set in full, so
+  that it looks the same whatever the layout and master hold:
+  - The document's title (`title()`) becomes the `ctrTitle` of a "Title
+    Slide" layout.
+  - Otherwise the slide's topmost heading becomes the `title` of a "Title
+    Only" layout, if no other text (headers and footers aside) is above it.
+    A heading below text is not the slide's title.
+  - Touying hides the real heading (`place(hide(heading))`): the tag stays,
+    the text is gone, and the title is drawn as plain text in the page's
+    header. The box whose text (white space collapsed, soft hyphens and
+    zero-width spaces dropped) is the hidden heading's is the title,
+    header or not. It is then one shape, in the placeholder.
+  - A title is one paragraph, not turned. A heading with text or another
+    heading beside it (in a column) is not the slide's title.
+  - The comparison ignores case and curly quotes (a heading's plain text
+    has straight ones), and the shown text may start with the heading's
+    number ("2.1 Title"). Of several hidden headings, the last is the
+    slide's; those before it are its sections'.
+  - Touying's `title-slide()` has no heading and no `title()`: it stays text
+    boxes until its structure is recognised.
+  - Slides are added in page order, consecutive slides of one layout
+    together. office.mbt's default template has only "Blank"; it adds the
+    "Title Only" and "Title Slide" layouts with their first slide. Those
+    layouts are unnamed and their placeholders sit where a 4:3 deck has
+    them, so "Reset slide" moves a title there; named layouts whose title
+    placeholder takes the deck's title position and style need office.mbt
+    API (follow-up).
 - **Other content.** All other text goes in free text boxes.
 - **Backgrounds.** The page fill becomes the slide background. A solid fill
   shared by every page goes on the master (`set_master_background_mut`).
 
 ### 3.4 Other mappings
 
-- **Lists:**
-  - `buChar` with the actual marker glyph (from the `ListItemLabel` text), or
-    `buAutoNum` with a matching scheme and start value;
-  - bullet font, size and colour from the marker's run (`bullet_font`,
-    `bullet_size`, `bullet_color`);
-  - `lvl` from nesting, and margins from the marker and body x offsets.
-  - Terms lists become paragraphs with a bold term run and a hanging indent.
+- **Lists** (`list.mbt`):
+  - A list item's label goes into the item's first paragraph, so that its
+    lines are measured with it: the first line starts at the label
+    (`indent`), the others at the item's text (`marL`). The label then
+    becomes the paragraph's marker; the item's later paragraphs have
+    `buNone`. A list's items and nested lists share one box.
+  - A bullet list's single-character label becomes `buChar`. A numbered
+    list whose labels all read as increasing numbers in one of
+    PowerPoint's schemes (`1`, `1.`, `1)`, `(1)`, `a.`…, `i.`…, `①`) gets
+    `buAutoNum`; where labels read in two schemes (`i`, `c`), counting in
+    steps of one wins, then the smaller first number. Letters stop at `z`:
+    after it Typst counts `aa`, `ab` and PowerPoint `aa`, `bb`.
+  - Any other label ("Step 1:", a multi-character marker) stays text, with
+    a tab to the margin; a label that is not text (a shape or image) is
+    dropped until phase 5.
+  - `startAt` follows PowerPoint's counting: paragraphs of a box at one
+    level with one scheme and start count on, deeper levels don't
+    interrupt, and any other paragraph at that level or above starts a
+    new count at its own number.
+  - The marker's font, size (25–400%) and colour are set where they differ
+    from the text after it.
+  - Typst aligns numbers at their end by default and PowerPoint at their
+    start, so the paragraphs of one level of a list share the widest
+    label's indent.
+  - `lvl` is the nesting depth, up to 8.
+  - A term and its separator start the description's first line: one
+    paragraph with a bold term run and the hanging indent of its lines,
+    which one-line items share, so that they hang when edited to wrap.
+  - A label stays text when PowerPoint would draw it differently: its
+    numbers outside 1–32767, not in PowerPoint's spelling (`01.`),
+    decreasing, past `z`, or in a weight or slant unlike the text after
+    it (PowerPoint draws a number in the first run's). The label of an
+    item that has no paragraph in the list's box (empty, or starting with
+    a figure, a table, an equation or another list) is a paragraph of its
+    own, as PowerPoint shows no marker on an empty paragraph.
+  - Two numbered lists one after the other at one level go in separate
+    boxes: in one box PowerPoint would count on.
+  - Known limit: a list in page-level `columns` shares the page's column
+    (§3.2), so its boxes are as wide as the page's text.
 - **Tables:**
   - `a:tbl` with column widths and row heights from layout;
   - `gridSpan`/`rowSpan` merges from the `CellGrid`;
@@ -779,7 +840,17 @@ in phase V.
     LibreOffice such a line sits about 2pt higher at 18pt, probably because
     the lowered run's descent counts;
   - a line with a soft-hyphen break is spaced like the others
-    (LibreOffice puts the line after one about 2pt lower).
+    (LibreOffice puts the line after one about 2pt lower);
+  - numbering (§3.4): a box's paragraphs with one scheme and start at a
+    level count on through deeper levels and restart after a `buNone`
+    paragraph at that level, and `circleNumDbPlain` counts to 10 (or to
+    20: then allow ⑪ to ⑳);
+  - a bullet without `buFont` is drawn in the text's font, and a number
+    takes the first run's weight and slant;
+  - a label kept as text lines up the item's text at the margin through
+    its tab;
+  - a title placeholder keeps its look after "Reset slide" except for its
+    position, and after applying another theme.
 - **Editability A/B (once per milestone):** for one touying deck, rebuild it
   by hand in PowerPoint and compare the shape counts, placeholders used and
   text-box counts with the exported deck.
