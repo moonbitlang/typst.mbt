@@ -303,3 +303,148 @@ fn pad(n : Int32, width : Int32) -> String {
   let s = n.to_string()
   "0".repeat(width - s.length()) + s
 }
+
+///|
+/// Report what the export does not carry yet, once per kind, at the first
+/// located element of that kind.
+///
+/// Later phases replace each of these with an emitter or a native
+/// degradation (plan §0.1).
+fn report_pending(
+  pages : Array[PageModel],
+  warnings : Array[@library.SourceDiagnostic],
+) -> Unit {
+  let pending : Map[String, @syntax.Span] = Map([])
+  for page in pages {
+    find_pending(page.root, @syntax.Span::detached(), pending)
+  }
+  for message, span in pending {
+    warnings.push(@library.SourceDiagnostic::warning_at(span, message))
+  }
+}
+
+///|
+fn find_pending(
+  block : Block,
+  outer : @syntax.Span,
+  pending : Map[String, @syntax.Span],
+) -> Unit {
+  let span = if block.span().is_detached() { outer } else { block.span() }
+  // Content that draws nothing (hidden content, a hidden touying heading)
+  // loses nothing.
+  if block.kind.pending() is Some(what) && has_leaves(block) {
+    note_pending(pending, "PPTX export does not support \{what} yet", span)
+  }
+  for child in block.children {
+    match child {
+      Sub(sub) => find_pending(sub, span, pending)
+      Leaf(Text(text)) => {
+        let first = if text.glyphs.length() > 0 {
+          text.glyphs[0].span
+        } else {
+          @syntax.Span::detached()
+        }
+        let at = if first.is_detached() { span } else { first }
+        note_pending(pending, "PPTX export does not support text yet", at)
+      }
+      Leaf(Shape(_, at)) =>
+        note_pending(
+          pending,
+          "PPTX export does not support shapes yet",
+          if at.is_detached() {
+            span
+          } else {
+            at
+          },
+        )
+      Leaf(Image(_, _, at)) =>
+        note_pending(
+          pending,
+          "PPTX export does not support images yet",
+          if at.is_detached() {
+            span
+          } else {
+            at
+          },
+        )
+      // Links sit on text, which is reported already.
+      Leaf(Link(_, _)) => ()
+      Leaf(Group(_) | Tag(_)) => ()
+    }
+  }
+}
+
+///|
+/// Record the first located span of a message, or a detached one when none
+/// has a location.
+fn note_pending(
+  pending : Map[String, @syntax.Span],
+  message : String,
+  span : @syntax.Span,
+) -> Unit {
+  match pending.get(message) {
+    None => pending[message] = span
+    Some(old) if old.is_detached() && !span.is_detached() =>
+      pending[message] = span
+    Some(_) => ()
+  }
+}
+
+///|
+/// What a block is, for the warning that the export does not carry it yet;
+/// `None` for blocks that only structure the tree.
+fn BlockKind::pending(self : BlockKind) -> String? {
+  match self {
+    Root | Detached(_) => None
+    Artifact(kind) =>
+      Some(
+        match kind {
+          Header => "page headers"
+          Footer => "page footers"
+          Watermark => "watermarks"
+          Background => "page background content"
+          PageNumber => "page numbers"
+          Pagination => "pagination artifacts"
+          Hidden => "hidden content"
+          Other => "artifacts"
+        },
+      )
+    DocTitle => Some("document titles")
+    Heading => Some("headings")
+    Par => Some("paragraphs")
+    List(kind) =>
+      Some(
+        match kind {
+          Bullet => "lists"
+          Numbered => "numbered lists"
+          Terms => "term lists"
+          Bibliography => "bibliographies"
+        },
+      )
+    ItemLabel | ItemBody | TermLabel | TermBody | BibEntry => None
+    Outline | OutlineEntry => Some("outlines")
+    Figure | Caption => Some("figures")
+    Image => Some("images")
+    Equation => Some("equations")
+    Table | TableCell(_) => Some("tables")
+    Grid | GridCell(_) => Some("grids")
+    Quote => Some("quotes")
+    Code(_) | CodeLine => Some("raw text")
+    Footnote | FootnoteEntry => Some("footnotes")
+    Float => Some("floating placement")
+    Inline(kind) =>
+      Some(
+        match kind {
+          Strong => "strong text"
+          Emph => "emphasized text"
+          Underline => "underlines"
+          Overline => "overlines"
+          Strike => "strikethrough"
+          Highlight => "highlights"
+          Sub => "subscripts"
+          Super => "superscripts"
+          Link => "links"
+        },
+      )
+  }
+}

@@ -14,3 +14,7 @@ import {
   "moonbitlang/pptx/presentation",
   "moonbitlang/core/debug",
 } for "test"
+
+import {
+  "moonbitlang/typst/doc",
+} for "wbtest"

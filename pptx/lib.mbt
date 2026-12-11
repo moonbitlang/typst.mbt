@@ -35,7 +35,8 @@ fn convert(
   options : PptxOptions,
   warnings : Array[@library.SourceDiagnostic],
 ) -> Result[Bytes, Array[@library.SourceDiagnostic]] {
-  let pages = walk(document, warnings)
+  let pages = walk(document)
+  report_pending(pages, warnings)
   let plan = plan_deck(document.info(), pages, options, warnings)
   try emit(plan) catch {
     error =>

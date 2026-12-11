@@ -6,6 +6,7 @@ fn page(width : Double, height : Double, fill? : @library.Paint) -> PageModel {
   {
     size: @library.Axes::new(@library.Abs::pt(width), @library.Abs::pt(height)),
     fill,
+    root: Block::new(Root, None),
   }
 }
 

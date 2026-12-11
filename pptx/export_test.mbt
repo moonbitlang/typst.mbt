@@ -158,6 +158,7 @@ test "content that is not exported yet is reported once per kind" {
     warnings,
     content=(
       #|[
+      #|  "PPTX export does not support paragraphs yet",
       #|  "PPTX export does not support text yet",
       #|  "PPTX export does not support shapes yet",
       #|]
@@ -173,7 +174,15 @@ test "strict export turns warnings into errors" {
   )
   inspect(deck is Some(_), content="false")
   debug_inspect(warnings, content="[]")
-  debug_inspect(errors, content="[\"PPTX export does not support text yet\"]")
+  debug_inspect(
+    errors,
+    content=(
+      #|[
+      #|  "PPTX export does not support paragraphs yet",
+      #|  "PPTX export does not support text yet",
+      #|]
+    ),
+  )
 }
 
 ///|
@@ -266,10 +275,10 @@ test "warnings point at the content and strict errors keep the location" {
     @doc.DocWorld::in_memory(),
   )
   let lenient = report.pptx()
-  inspect(lenient.warnings.length(), content="1")
+  inspect(lenient.warnings.length(), content="2")
   inspect(lenient.warnings[0].location is Some(_), content="true")
   let strict = report.pptx(options=@pptx.PptxOptions::new(strict=true))
-  inspect(strict.errors.length(), content="1")
+  inspect(strict.errors.length(), content="2")
   let error = strict.errors[0]
   inspect(error.severity is Error, content="true")
   inspect(
@@ -283,4 +292,15 @@ test "warnings point at the content and strict errors keep the location" {
       #|["strict PPTX export turns warnings into errors"]
     ),
   )
+}
+
+///|
+test "content that draws nothing gives no warning" {
+  let (_, warnings, _) = export_markup(
+    (
+      #|#hide[Hidden words]
+      #|#place(hide[= Slide title])
+    ),
+  )
+  debug_inspect(warnings, content="[]")
 }
