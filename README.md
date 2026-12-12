@@ -23,21 +23,24 @@ MoonBit. See [PLAN.md](PLAN.md) for scope, architecture and status.
 
 ## Command-line interface
 
-`cli/` is a port of `typst-cli` (on `kit/`, a port of `typst-kit`) that
-compiles documents from the file system. Supported backends are `native`
-and `wasm` (the wasm build runs in `moonrun`). `wasm-gc` is no longer
-supported:
+`internal/cli/` is a port of `typst-cli` (on `kit/`, a port of
+`typst-kit`) that compiles documents from the file system; the `cmd`
+package runs it (`cli` is the same program, kept for compatibility).
+Supported backends are `native` and `wasm` (the wasm build runs in
+`moonrun`). `wasm-gc` is no longer supported. Without a checkout, `moonx
+moonbitlang/typst/cmd -- compile input.typ output.pdf` runs it on wasm from
+mooncakes.io:
 
 ```sh
-moon run cli --target native --release -- compile input.typ output.pdf
-moon run cli --target wasm -- compile input.typ 'page-{p}.svg'
-moon run cli --target native -- compile --format html --features html in.typ
-moon run cli --target native -- eval 'query(heading).len()' --in input.typ
-moon run cli --target native -- fonts --variants
-moon run cli --target native --release -- watch input.typ output.pdf
+moon run cmd --target native --release -- compile input.typ output.pdf
+moon run cmd --target wasm -- compile input.typ 'page-{p}.svg'
+moon run cmd --target native -- compile --format html --features html in.typ
+moon run cmd --target native -- eval 'query(heading).len()' --in input.typ
+moon run cmd --target native -- fonts --variants
+moon run cmd --target native --release -- watch input.typ output.pdf
 ```
 
-Supported: `compile`/`c` (PDF, PNG, SVG, HTML, bundle; `--root`, `--input`,
+Supported: `compile`/`c` (PDF, PNG, SVG, PPTX, HTML, bundle; `--root`, `--input`,
 `--font-path`, `--ignore-system-fonts`, `--ignore-embedded-fonts`,
 `--pages`, `--ppi`, `--pretty`, `--pdf-standard`, `--pdf-tagged`,
 `--creation-timestamp`/`SOURCE_DATE_EPOCH`, `--features`, `--deps`,

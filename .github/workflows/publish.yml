@@ -59,7 +59,7 @@ jobs:
           # The skills CLI uploads the entire directory, without .gitignore
           # filtering. Stage only the skill, not the CLI sources beside it.
           skill_dir=$(mktemp -d "$RUNNER_TEMP/typst-skill.XXXXXX")
-          cp cli/SKILL.md "$skill_dir/SKILL.md"
+          cp cmd/SKILL.md "$skill_dir/SKILL.md"
           umask 077
           mkdir -p "$HOME/.moon"
           trap 'rm -f "$HOME/.moon/credentials.json"' EXIT

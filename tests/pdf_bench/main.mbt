@@ -5,7 +5,7 @@
 //     moon run tests/pdf_bench --target native --release -- <file.typ> [rounds] [--export-only] [--no-memo] [--fresh] [--edit] [--out <prefix>]
 //
 // A round is a compilation and an export, followed by `@library.evict(10)`
-// (the loop of `cli/watch.mbt`); with `--export-only` the document is
+// (the loop of `internal/cli/watch.mbt`); with `--export-only` the document is
 // compiled once and exported `rounds` times. `--no-memo` turns off what is
 // kept (`set_layout_memo_enabled(false)`): every round is then a first
 // one. `--fresh` drops what the process keeps between rounds

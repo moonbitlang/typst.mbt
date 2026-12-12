@@ -160,7 +160,7 @@ the same store.)
 - The worlds. `kit/files.mbt` is a port of typst-kit's file store:
   `FileStore::reset` keeps the source of a parsed slot as stale, and
   `FileSlot::source` calls `source.replace(text)` on it. So the CLI's world
-  (`cli/world.mbt`, `SystemWorld::reset`, called by `cli/watch.mbt` before
+  (`internal/cli/world.mbt`, `SystemWorld::reset`, called by `internal/cli/watch.mbt` before
   every recompilation) keeps its `Source` objects and edits them, as
   upstream's does. `doc`'s `DocWorld` (`doc/world.mbt`) parses a file once
   and keeps the source for its lifetime; a compilation of `doc` runs in a
@@ -184,7 +184,7 @@ the same store.)
   overhang tables, glyph outlines and bitmaps in `svg/text.mbt` and
   `render/text.mbt`, `glyph_frame_cache`, font instances, numbering
   patterns, `font_data_hashes`), and the CLI's page cache for PNG and SVG
-  (`ExportCache`, `cli/compile.mbt`).
+  (`ExportCache`, `internal/cli/compile.mbt`).
 - The stores are not dropped when a compilation ends but when the next one
   starts: a watching process holds them while it waits. (Since step 5 of
   slice 1 they are not dropped at all: `evict` ages them.)
@@ -1370,7 +1370,7 @@ its list of fonts (`SvgImage::selections`; `doc/svg_identity_test.mbt`
 has the SVG, with the embedded fonts). What the links repair today, with
 nothing kept across compilations: the hash of a page. `typst watch` with
 one image per page exports a page again only if its hash changed
-(`cli/compile.mbt`, `ExportCache`), and the page of an SVG whose linked
+(`internal/cli/compile.mbt`, `ExportCache`), and the page of an SVG whose linked
 image changed hashed the same, so its PNG kept the old photo. What it
 repairs for step 5 is the tiling of the table above.
 
@@ -1569,7 +1569,7 @@ of entries of each after `longer.typ` and after the `packages` stage.
 
 ## 7. The process boundary
 
-- **`typst watch`** (`cli/watch.mbt`): one process, one `SystemWorld`, one
+- **`typst watch`** (`internal/cli/watch.mbt`): one process, one `SystemWorld`, one
   `Library`. Everything above applies; the loop already calls
   `world.reset()` before and `@library.evict(10)` after a recompilation.
   (As built in step 5 of slice 1: nothing in `cli/` changed. The loop was
@@ -1845,7 +1845,7 @@ All five are built.
    `library/font_book.mbt`, the call sites and carriers of 5.2,
    `eval/import.mbt`, `eval/lib.mbt`, `typst/lib.mbt`, `doc/compile.mbt`,
    `doc/origin.mbt`, `doc/session.mbt`, the hosts that build engines
-   (`cli/eval.mbt`, `cli/query.mbt`, `tests/runner`). Measured: the
+   (`internal/cli/eval.mbt`, `internal/cli/query.mbt`, `tests/runner`). Measured: the
    overhead against the budget of 5.2 ("Costs").
 2. **State outside the arguments** (5.5): the raw element's derived data,
    if slice 0b has not done it; `Works::generate` as an entry of `memoize`;
@@ -2442,7 +2442,7 @@ is still taken by its key (no such value is known; "For step 5" below).
 Ages. The stores of memoized calls outlive their compilation, which is
 what the four steps before this one were for, and `typst watch`
 recompiles a small edit in a fraction of a first compilation. Nothing in
-`cli/watch.mbt` changed: its loop was upstream's already (`world.reset()`,
+`internal/cli/watch.mbt` changed: its loop was upstream's already (`world.reset()`,
 the compilation, `@library.evict(10)` where upstream calls
 `comemo::evict(10)`, `typst-cli/src/watch.rs:83`). What changed is that
 nothing empties a store any more.
@@ -5363,7 +5363,7 @@ key alone.
   lines by `(element, styles)`.
 - `kit/platform`: `mi_collect` and `mi_heap_visit_blocks` of the runtime's
   allocator, summing `used * block_size` over the heap's areas.
-- `cli/compile.mbt`: the loop (`typst-probe.conf`: `keep`, `repeat`,
+- `internal/cli/compile.mbt`: the loop (`typst-probe.conf`: `keep`, `repeat`,
   `edit`, `marker`, `insert`, the switches, `live`), which prints one line
   of timers and counters per compilation.
 

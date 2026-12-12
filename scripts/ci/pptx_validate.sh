@@ -14,8 +14,8 @@ dotnet=${DOTNET:-dotnet}
 out=_build/pptx-probes
 rm -rf "$out"
 mkdir -p "$out"
-moon build cli --target native --release
-cli=_build/native/release/build/cli/cli.exe
+moon build cmd --target native --release
+cli=_build/native/release/build/cmd/cmd.exe
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 "$dotnet" restore tests/pptx/validator --locked-mode -v quiet
 "$dotnet" build tests/pptx/validator --no-restore -c Release -o "$out/validator" -v quiet -nologo

@@ -17,9 +17,9 @@ bench="$root/bench"
 # The build path depends on whether a `moon.work` is present; build first so
 # a stale binary from the other layout is never measured.
 if [ -z "${TYPST_MBT:-}" ]; then
-  (cd "$root" && moon build cli --target native --release >/dev/null)
-  mbt="$(ls -t "$root"/_build/native/release/build/cli/cli.exe \
-    "$root"/_build/native/release/build/moonbitlang/typst/cli/cli.exe \
+  (cd "$root" && moon build cmd --target native --release >/dev/null)
+  mbt="$(ls -t "$root"/_build/native/release/build/cmd/cmd.exe \
+    "$root"/_build/native/release/build/moonbitlang/typst/cmd/cmd.exe \
     2>/dev/null | head -n 1)"
 else
   mbt="$TYPST_MBT"
@@ -46,7 +46,7 @@ done
 [ ${#workloads[@]} -eq 0 ] && workloads=(startup compile pdf svg png showcase showcase-png)
 
 if [ "$build" = 1 ]; then
-  (cd "$root" && moon build cli --target native --release)
+  (cd "$root" && moon build cmd --target native --release)
 fi
 command -v hyperfine >/dev/null || { echo "hyperfine not found" >&2; exit 1; }
 

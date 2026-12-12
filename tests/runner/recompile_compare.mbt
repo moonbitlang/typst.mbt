@@ -14,7 +14,7 @@
 // - The pages as images are compared as a watching compiler leaves them:
 //   it exports one file per page and writes a page again only if the hash
 //   of the page is not what it was after the compilation before
-//   (`cli/compile.mbt`, `ExportCache`; [PageFiles]). The watch loop of a
+//   (`internal/cli/compile.mbt`, `ExportCache`; [PageFiles]). The watch loop of a
 //   sequence keeps those hashes and files from step to step, a reference
 //   starts without any, and both must have the same pixels on every page.
 //   That is the one thing here that is kept across compilations by a
@@ -222,7 +222,7 @@ fn recompile_svg(doc : @layout.PagedDocument) -> String {
 /// The image files of a watching compiler that exports one PNG per page
 /// (`typst watch main.typ page-{p}.png`): the hash of every page after the
 /// last compilation that exported (`ExportCache.cache` in
-/// `cli/compile.mbt`) and what the file of the page holds.
+/// `internal/cli/compile.mbt`) and what the file of the page holds.
 priv struct PageFiles {
   hashes : Array[@library.U128]
   /// The size and the pixels of the image in the file of every page.
