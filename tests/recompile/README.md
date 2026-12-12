@@ -16,7 +16,7 @@ layouts, counter sequences and the works of a bibliography are stores of
 the process (`library/memo.mbt`, `eval/import.mbt`), an entry is found by
 a later compilation if it is still valid, and `@library.evict(max_age)`
 drops what was not found for more than `max_age` calls, as comemo does. So
-this stage tests the real thing: its watch loop is `cli/watch.mbt`'s, with
+this stage tests the real thing: its watch loop is `internal/cli/watch.mbt`'s, with
 every store kept, and a failure is a stale result. The first one of this
 kind was found by hand, before the stage existed: the memo of module
 evaluations was found again by world identity and the file's own text, so
@@ -32,7 +32,7 @@ compared), `recompile_docs.mbt` (the documents); each header says what the
 file guarantees.
 
 **The world** is the CLI's: files are kept in `@kit.FileStore`, the store of
-`cli/world.mbt` (a port of typst-kit's), over a loader that reads memory
+`internal/cli/world.mbt` (a port of typst-kit's), over a loader that reads memory
 instead of the disk. After an edit the world is reset as `SystemWorld::reset`
 does; a file that was a source before is then the source that
 `Source::replace` made of the one the slot had: its text replaced and its
@@ -46,7 +46,7 @@ located elements, and a fresh parse numbers the same text differently.
 **A sequence** is a document and a list of edits. It runs in two phases.
 First the watch loop, with nothing else in between: compile, and for every
 edit change the files, `reset`, compile with the exports, `@library.evict(10)`
-(`cli/watch.mbt`). Then, for every step, a fresh world of the files as they
+(`internal/cli/watch.mbt`). Then, for every step, a fresh world of the files as they
 were at that step is compiled twice, as it is and with memoization off, and
 both must give what the loop gave (the documents that take long have the
 second only). The phases are not interleaved: a cache
@@ -147,7 +147,7 @@ host may hold a document while it compiles the next.
 compilations by a fingerprint today, so the stage does what it does. With
 one image per page (`typst watch main.typ page-{p}.png`) the CLI keeps the
 hash of every page and writes a page again only if its hash is not what
-it was after the compilation before (`cli/compile.mbt`, `ExportCache`).
+it was after the compilation before (`internal/cli/compile.mbt`, `ExportCache`).
 The watch loop of a sequence has that cache (`PageFiles` in
 `recompile_compare.mbt`): it renders the pages whose hash changed and
 keeps the image it had of every other page. A reference has no cache and

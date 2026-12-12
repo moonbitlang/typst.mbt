@@ -1011,8 +1011,8 @@ XML.
     stdout like PDF and PNG.
   - `--pages` selects the slides; a link to a page left out goes nowhere.
   - `--creation-timestamp` sets the deck's dates, as for PDF.
-  - `cli/help_gen.mbt` stays upstream's scraped text. `port_help`
-    (`cli/clap.mbt`) adds `pptx` to the possible formats when the help is
+  - `internal/cli/help_gen.mbt` stays upstream's scraped text. `port_help`
+    (`internal/cli/clap.mbt`) adds `pptx` to the possible formats when the help is
     printed, so regenerating the help needs no change.
 - Options: `page_size_policy`, `merge_subslides` (off by default), `strict`
   (warnings become errors).

@@ -1,0 +1,6 @@
+import {
+  "moonbitlang/typst/internal/cli" @typst_cli,
+  "moonbitlang/typst/kit/platform",
+}
+
+pkgtype(kind: "executable")

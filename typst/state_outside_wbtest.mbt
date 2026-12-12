@@ -288,7 +288,7 @@ let outside_svg : String =
 
 ///|
 /// The hashes of the pages of the world's document, as `typst watch` keeps
-/// them to decide whether a page is exported again (`cli/compile.mbt`,
+/// them to decide whether a page is exported again (`internal/cli/compile.mbt`,
 /// `ExportCache`).
 fn outside_page_hashes(world : ReadingWorld) -> Array[@library.U128] raise {
   let warned : @library.Warned[

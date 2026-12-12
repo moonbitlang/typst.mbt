@@ -4,7 +4,7 @@
 // What it guarantees:
 //
 // - Files reach the engine exactly as in `typst watch`. The world keeps
-//   them in the `@kit.FileStore` that `cli/world.mbt`'s `SystemWorld` uses
+//   them in the `@kit.FileStore` that `internal/cli/world.mbt`'s `SystemWorld` uses
 //   (a port of typst-kit's, which upstream's CLI uses), over a loader that
 //   reads memory instead of the file system. `RecompileWorld::reset` is
 //   `SystemWorld::reset`: every slot becomes stale, a file is loaded again

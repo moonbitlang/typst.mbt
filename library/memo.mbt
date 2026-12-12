@@ -74,7 +74,7 @@
 // any later compilation for which all of the above holds, [evict] makes
 // every entry older by one and drops those above `max_age`, and a hit
 // makes an entry young. A watching compiler calls `evict(10)` after every
-// recompilation (`cli/watch.mbt`); a process that never calls it keeps
+// recompilation (`internal/cli/watch.mbt`); a process that never calls it keeps
 // what it computed, at most [memo_max_entries] results per key. What
 // makes a kept result valid for the world of a later compilation is the
 // validation of its world reads in the scope of that compilation
@@ -300,7 +300,7 @@ let evictions : Ref[Int32] = { val: 0, }
 /// those that were not found for more than `max_age` calls are dropped; a
 /// result that is found is young again (`CacheData::evict` and `lookup`,
 /// `:150` and `:166`). `evict(0)` drops everything. A watching compiler
-/// calls it after every recompilation (`cli/watch.mbt`, where upstream
+/// calls it after every recompilation (`internal/cli/watch.mbt`, where upstream
 /// calls `comemo::evict(10)`); a process that never calls it keeps what it
 /// computed, as one using comemo does.
 ///

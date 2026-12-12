@@ -5,13 +5,14 @@ description: Compile Typst documents and inspect their contents using the MoonBi
 
 # typst.mbt
 
-Run this port with `moonx moonbitlang/typst/cli -- ...`. A separately
-installed `typst` executable may be a different implementation.
+Run this port with `moonx moonbitlang/typst/cmd -- ...`
+(`moonbitlang/typst/cli` is the same program, kept for compatibility). A
+separately installed `typst` executable may be a different implementation.
 Read the CLI help for commands, arguments and examples:
 
 ```sh
-moonx moonbitlang/typst/cli -- --help
-moonx moonbitlang/typst/cli -- <command> --help
+moonx moonbitlang/typst/cmd -- --help
+moonx moonbitlang/typst/cmd -- <command> --help
 ```
 
 ## Limits not explained by the upstream help
@@ -21,7 +22,7 @@ moonx moonbitlang/typst/cli -- <command> --help
   `init` require packages already present in local package or cache directories.
 - Compilation is single-threaded; `--jobs` is accepted but has no effect.
 - HTML watching requires `--no-serve`; the built-in HTTP server is unavailable.
-- `moonx` runs this CLI on Wasm, where stdout supports text only. Write PDF
-  and PNG output to files.
+- `moonx` runs this CLI on Wasm, where stdout supports text only. Write PDF,
+  PNG and PPTX output to files.
 - On Wasm, the local time zone is UTC, and file watching cannot detect
   replacement of a symlink's target.

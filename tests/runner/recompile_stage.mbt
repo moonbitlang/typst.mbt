@@ -15,7 +15,7 @@
 //
 // 1. The watch loop, with nothing else in between: the world
 //    (`recompile_world.mbt`) is compiled, and then for every edit changed,
-//    reset and compiled again, exactly as `cli/watch.mbt` does
+//    reset and compiled again, exactly as `internal/cli/watch.mbt` does
 //    (`world.reset()`, the compilation with its exports,
 //    `@library.evict(10)`). What every compilation gave is kept
 //    (`recompile_compare.mbt`), with a snapshot of the files. The loop
@@ -480,7 +480,7 @@ fn run_sequence(
     "\{dir}/\{document.name}/seed\{seed}-sequence-\{name}"
   })
 
-  // The watch loop (`cli/watch.mbt`).
+  // The watch loop (`internal/cli/watch.mbt`).
   let world = RecompileWorld::new(document.flavor, files, variant)
   // The page images that the loop has written so far (its export cache).
   let pages = PageFiles::new()

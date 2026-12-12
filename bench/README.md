@@ -26,7 +26,7 @@ file per page), `showcase` (→ PDF, with system fonts), `showcase-png`
 All but the showcase pass `--ignore-system-fonts`, so only the embedded
 fonts are used.
 
-To profile, run e.g. `moon run --profile --target native --release cli --
+To profile, run e.g. `moon run --profile --target native --release cmd --
 query --ignore-system-fonts bench/longer.typ heading` (macOS: needs Xcode's
 `xctrace`).
 

@@ -188,7 +188,7 @@ fn Pinned::document(self : Pinned) -> Document {
 
 ///|
 /// The SVG of a document of one page as `typst compile main.typ out.svg`
-/// writes it (`export_image` in `cli/compile.mbt`), which is what a
+/// writes it (`export_image` in `internal/cli/compile.mbt`), which is what a
 /// fixture holds. A document with another number of pages has none: the
 /// SVG of one page would not say all that the document shows.
 fn pinned_svg(doc : @layout.PagedDocument) -> String? {
