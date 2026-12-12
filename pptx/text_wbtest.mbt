@@ -1230,6 +1230,35 @@ test "an inline box's inset is no space, and a gap's space is plain and as wide 
 }
 
 ///|
+test "a gap that starts a line is a no-break space as wide as it" {
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 200pt, height: 150pt, margin: 10pt)
+        #|First \
+        #|#h(1fr) pushed right \
+        #|#h(2em) indented \
+        #|last
+      ),
+    ),
+    content=(
+      #|box 10,6.45 180x57.56
+      #|  par left spacing 14.39
+      #|    "First" Libertinus Serif 11 #000000 en
+      #|    <br>
+      #|    " " Libertinus Serif 11 #000000 en tracking 120.22
+      #|    "pushed right" Libertinus Serif 11 #000000 en
+      #|    <br>
+      #|    " " Libertinus Serif 11 #000000 en tracking 19.25
+      #|    "indented" Libertinus Serif 11 #000000 en
+      #|    <br>
+      #|    "last" Libertinus Serif 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
 test "inline equations and quotes continue the text around them" {
   inspect(
     boxes(
