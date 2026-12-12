@@ -22,6 +22,6 @@ tables p1 pass bands 9/9 y 1.0pt x 0.1pt
 tables p2 pass bands 6/6 y 0.6pt x 0.8pt
 tables p3 differ bands 5/5 y 1.9pt x 0.1pt y-over 1
 terms p1 differ bands 4/4 y 1.8pt x 0.2pt y-over 2
-terms p2 differ bands 3/3 y 1.4pt x 300.2pt y-over 1 x-over 1
+terms p2 differ bands 3/3 y 1.4pt x 0.2pt y-over 1
 terms p3 differ bands 3/4 y 1.4pt x 2.1pt y-over 1 x-over 1 unmatched 1
 terms p4 pass bands 1/1 y 0.5pt x 0.0pt

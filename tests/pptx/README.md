@@ -118,10 +118,10 @@ The harness is not in CI: it needs PowerPoint and a logged-in user.
 - **Term lists and gaps** (`terms` p1, p2). Lines of Aptos 18pt are pitched
   about 0.5pt wider than Typst's, so they drift 0.4 to 1.8pt by the fourth
   line.
-- **`h(1fr)` at the start of a line** (`terms` p2): after a `\` line break,
-  `#h(1fr) pushed right` lands at the left margin in PowerPoint, 300pt off.
-  `left#h(1fr)middle#h(1fr)right` on the next line is right. This looks
-  like an export bug.
+- **`h(1fr)` at the start of a line** (`terms` p2): the first run found
+  `#h(1fr) pushed right` after a `\` line break at the left margin, 300pt
+  off. The gap is now a no-break space as wide as it (§3.4), and the line
+  is within 0.2pt.
 - **Links** (`terms` p3): PowerPoint draws hyperlinks underlined in the
   theme's hyperlink colour, a known limit (§3.4). The underline of the
   wrapped URL is an extra band, and the lines drift as on p1.

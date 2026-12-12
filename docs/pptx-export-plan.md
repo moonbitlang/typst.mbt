@@ -782,7 +782,11 @@ XML.
     room: a no-break space as wide as it (`spc`) stands where it is
     drawn, so the text wraps around it as Typst wraps it. A gap between
     words that no space glyph fills (`h`, a term's separator, a heading's
-    number) is a space as wide as Typst made it, by `spc` too.
+    number) is a space as wide as Typst made it, by `spc` too. A line
+    after the first that starts past the paragraph's margin (an image, or
+    `h` such as `#h(1fr)` after `\`) starts with a no-break space as wide
+    as that lead, unless it starts with an equation, whose first item may
+    lie inside it.
   - WebP and `Pixel` images are encoded to PNG, converted from their ICC
     profile to sRGB (`moxcms`). Pixelated images (`scaling:
     "pixelated"`) are enlarged with whole pixels, to 512 pixels at most
@@ -1246,8 +1250,8 @@ repository.
   Aptos, Calibri, Times New Roman and Consolas, and 1 to 2pt off for
   Cambria, Arial and Verdana at 24 and 48pt. Relative spacing drifts up to
   2pt. Display equations sit 3 to 4pt low. Aptos 18pt lines are pitched
-  0.5pt wide. A line that starts with `h(1fr)` loses its gap. The
-  differences are listed in `tests/pptx/README.md`.
+  0.5pt wide. A line that starts with `h(1fr)` lost its gap; that is now
+  fixed. The differences are listed in `tests/pptx/README.md`.
 - **Merged subslides:** the merged slide must match the last page of its run,
   and the plan's builds are snapshot-tested (`present_wbtest.mbt`). That
   each click shows what the matching page shows is checked by hand in a
