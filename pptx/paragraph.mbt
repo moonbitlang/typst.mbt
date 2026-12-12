@@ -388,10 +388,10 @@ fn regions_of(block : Block, skip : Block?, out : Array[Region]) -> Unit {
 }
 
 ///|
-/// The frame of a paragraph's text, leaving out its equations, and the
-/// angle of the text.
+/// The frame of a paragraph's text, leaving out its inline equations, and
+/// the angle of the text.
 fn text_frame(unit : TextUnit) -> (Region, Double)? {
-  let text = unit.items.filter(i => i.ctx.equation == 0)
+  let text = unit.items.filter(i => i.ctx.equation == 0 || i.ctx.display)
   guard frame_of(text[:]) is Some(frame) else { return None }
   Some((frame, text[0].angle))
 }
@@ -507,8 +507,39 @@ fn extent_of(units : Array[TextUnit]) -> Extent {
 }
 
 ///|
+/// How far off centre a display equation's text may be, in em: the space
+/// layout puts around a fraction is 0.1 em on each side.
+let display_slack = 0.25
+
+///|
+/// The start margin of the column that a display equation's lines are
+/// centred in, if they are: the column ends where the box does, and starts
+/// where a list item's or an indented block's text does.
+fn centred_margin(
+  starts : Array[Double],
+  ends : Array[Double],
+  size : Double,
+) -> Double? {
+  let start = starts.fold(init=@double.infinity, @cmp.minimum)
+  let end = ends.fold(init=@double.infinity, @cmp.minimum)
+  let margin = start - end
+  // At a margin: aligned to it (a glyph's side bearing apart).
+  if start <= position_tolerance {
+    None
+  } else if margin.abs() <= display_slack * size {
+    Some(0.0)
+  } else if end <= display_slack * size {
+    None
+  } else if margin > 0.0 {
+    Some(margin)
+  } else {
+    None
+  }
+}
+
+///|
 /// The plan of a paragraph, and what box planning needs to know about it.
-fn analyse(unit : TextUnit) -> Paragraph {
+fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
   let lines = unit.lines
   let n = lines.length()
   let rtl = unit.rtl
@@ -537,7 +568,22 @@ fn analyse(unit : TextUnit) -> Paragraph {
   let widened = column != unit.column
   // Each line's distance from the start and the end of the column.
   let snap = (d : Double) => if d.abs() <= tol { 0.0 } else { d }
-  let extents = lines.map(Line::extent)
+  // A display equation's extent includes its fractions' bars.
+  let extents = lines.map(line => {
+    let extent = line.extent()
+    guard line.items is [first, ..] && first.ctx.display else { return extent }
+    unit.rules.fold(init=extent, (e, rule) => {
+      if rule.equation == first.ctx.equation &&
+        (rule.y - line.y).abs() <= first.size * 2.0 {
+        {
+          left: @cmp.minimum(e.left, rule.x0),
+          right: @cmp.maximum(e.right, rule.x1),
+        }
+      } else {
+        e
+      }
+    })
+  })
   let starts = extents.map(e => {
     snap(if rtl { right - e.right } else { e.left - left })
   })
@@ -546,7 +592,16 @@ fn analyse(unit : TextUnit) -> Paragraph {
   })
   let shown = lines.map(Line::shows_break)
   let stretched = lines[:n - 1].iter().any(Line::stretched)
-  let align = alignment(starts, ends, shown, unit.framed, stretched)
+  let centred = if lines[0].items[0].ctx.display {
+    centred_margin(starts, ends, size)
+  } else {
+    None
+  }
+  let align = if centred is Some(_) {
+    Center
+  } else {
+    alignment(starts, ends, shown, unit.framed, stretched)
+  }
   // In a list, the margin is where the item's text starts, and the first
   // line starts at the label.
   let text_starts = if unit.list is Some(_) {
@@ -566,9 +621,19 @@ fn analyse(unit : TextUnit) -> Paragraph {
       }
       (margin, @cmp.maximum(starts[0] - margin, -margin))
     }
-    Center | Right => (0.0, 0.0)
+    Center | Right => (centred.unwrap_or(0.0), 0.0)
   }
-  let (spacing, spans) = line_spacing(lines, single_spacing(unit.items))
+  // A display equation's line is as tall as the equation is above its
+  // baseline, so that the box holds it.
+  let single = if lines[0].items[0].ctx.display {
+    @cmp.maximum(
+      single_spacing(unit.items),
+      lines[0].y - ink_top(lines[0]) + exact_descent * size,
+    )
+  } else {
+    single_spacing(unit.items)
+  }
+  let (spacing, spans) = line_spacing(lines, single)
   // Spaces that Typst shrank to justify a line; PowerPoint keeps them whole.
   let shrunk = lines.map(Line::shrink)
   // The width each line leaves for its text, and how much more it needs
@@ -577,7 +642,7 @@ fn analyse(unit : TextUnit) -> Paragraph {
     match align {
       Left | Justify =>
         right - left - margin - (if i == 0 { indent } else { 0.0 })
-      Center | Right => right - left
+      Center | Right => right - left - margin
     }
   }
   let need = (0)
@@ -597,6 +662,9 @@ fn analyse(unit : TextUnit) -> Paragraph {
       // The label becomes the paragraph's bullet or number.
       guard !item.ctx.label else { continue }
       guard !(j == 0 && repeats_hyphen(lines, i)) else { continue }
+      // An equation PowerPoint shows is one piece, where its first item is.
+      let equation = equation_of(equations, item)
+      guard !(equation is Some(e) && e.placed) else { continue }
       let mut text = run_text(item.text)
       if i == n - 1 && j == line.logical.length() - 1 {
         text = text.trim_end(chars=" ").to_owned()
@@ -652,10 +720,23 @@ fn analyse(unit : TextUnit) -> Paragraph {
         _ => run_style(item)
       }
       tracked = Some(style.tracking)
-      push_run(pieces, text, style)
+      match equation {
+        Some(equation) => {
+          equation.placed = true
+          pieces.push(Math(equation, math_style(unit, item)))
+        }
+        None => push_run(pieces, text, style)
+      }
     }
     guard i < n - 1 else { break }
-    let last = run_style(line.logical[line.logical.length() - 1])
+    // PowerPoint breaks an equation's lines itself.
+    let end = line.logical[line.logical.length() - 1]
+    if equation_of(equations, end) is Some(_) &&
+      next_start(lines, i + 1) is [first, ..] &&
+      first.ctx.equation == end.ctx.equation {
+      continue
+    }
+    let last = run_style(end)
     // An empty line between: forced breaks.
     if spans[i] > 1 {
       for _ in 0..<spans[i] {
@@ -1183,4 +1264,87 @@ fn hole_run(style : RunStyle, item : Item, width : Double) -> RunStyle {
   // Most fonts' space is a quarter of an em.
   let advance = advance.unwrap_or(0.25) * item.size
   { ..style, tracking: width - advance, }
+}
+
+///|
+/// The equation that an item is part of, if PowerPoint shows it.
+fn equation_of(equations : Array[EquationPlan?], item : Item) -> EquationPlan? {
+  if item.ctx.equation == 0 {
+    None
+  } else {
+    equations[item.ctx.equation - 1]
+  }
+}
+
+///|
+/// The style of an equation's text: that of its item, at the size of its
+/// text. Its largest text is at that size unless all of it is smaller, as
+/// in a fraction alone in a line of text: then the text next to it has the
+/// equation's size. (A font's MATH table scales scripts to 60–75%.)
+fn math_style(unit : TextUnit, item : Item) -> RunStyle {
+  let equation = item.ctx.equation
+  let mut size = item.size
+  let mut first = unit.items.length()
+  let mut last = -1
+  for i, other in unit.items {
+    if other.ctx.equation == equation {
+      size = @cmp.maximum(size, other.size)
+      first = @cmp.minimum(first, i)
+      last = i
+    }
+  }
+  let beside = [unit.items.get(first - 1), unit.items.get(last + 1)]
+  for other in beside {
+    if other is Some(other) &&
+      other.ctx.equation == 0 &&
+      size < script_scale * other.size {
+      size = other.size
+      break
+    }
+  }
+  // The equation's colour is that of most of its glyphs: a `text` rule in
+  // it colours a part (its own runs say so).
+  let colors : Array[(Int32, Item)] = []
+  for other in unit.items {
+    if other.ctx.equation == equation {
+      let glyphs = other.source.glyphs.length()
+      match colors.search_by(entry => entry.1.color == other.color) {
+        Some(i) => colors[i] = (colors[i].0 + glyphs, colors[i].1)
+        None => colors.push((glyphs, other))
+      }
+    }
+  }
+  let item = colors.fold(init=(0, item), (best, entry) => {
+      if entry.0 > best.0 {
+        entry
+      } else {
+        best
+      }
+    }).1
+  {
+    ..run_style(item),
+    size,
+    tracking: 0.0,
+    baseline: 0,
+    underline: false,
+    strike: false,
+  }
+}
+
+///|
+/// Of a font's size, the size its MATH table scales scripts to at most.
+let script_scale = 0.75
+
+///|
+/// The top of the glyphs of a line, and of its fractions' bars.
+fn ink_top(line : Line) -> Double {
+  line.items.fold(init=line.y, (top, item) => {
+    let bbox = item.source.bbox()
+    let above = @cmp.minimum(bbox.min.y.to_pt(), bbox.max.y.to_pt())
+    if above.is_inf() {
+      top
+    } else {
+      @cmp.minimum(top, item.y + above * item.scale)
+    }
+  })
 }

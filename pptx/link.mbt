@@ -139,6 +139,7 @@ fn TextBoxPlan::lift_link(self : TextBoxPlan) -> (TextBoxPlan, LinkPlan)? {
       match piece {
         Run(text, style) => Run(text, unlinked(style))
         LineBreak(style) => LineBreak(unlinked(style))
+        Math(equation, style) => Math(equation, unlinked(style))
       }
     }),
   })

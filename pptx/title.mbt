@@ -70,7 +70,8 @@ fn TextBoxPlan::em(self : TextBoxPlan) -> Double {
   self.paragraphs.fold(init=0.0, (m, par) => {
     par.pieces.fold(init=m, (m, piece) => {
       match piece {
-        Run(_, style) | LineBreak(style) => @cmp.maximum(m, style.size)
+        Run(_, style) | LineBreak(style) | Math(_, style) =>
+          @cmp.maximum(m, style.size)
       }
     })
   })
@@ -179,6 +180,7 @@ fn TextBoxPlan::text(self : TextBoxPlan) -> String {
       match piece {
         Run(text, _) => out.write_string(text)
         LineBreak(_) => out.write_char(' ')
+        Math(equation, _) => out.write_string(linear(equation.formula))
       }
     }
     out.write_char(' ')

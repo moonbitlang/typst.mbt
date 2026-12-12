@@ -47,6 +47,7 @@ fn quoted(text : TextBoxPlan) -> String {
       .filter_map(piece => {
         match piece {
           Run(run, _) => Some(run)
+          Math(equation, _) => Some("$" + linear(equation.formula) + "$")
           _ => None
         }
       })

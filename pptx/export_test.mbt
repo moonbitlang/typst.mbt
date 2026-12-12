@@ -160,20 +160,20 @@ test "a gradient page fill is a gradient background, a tiling its average" {
 }
 
 ///|
-test "content that is not exported yet is reported once per kind" {
+test "content that the export cannot carry is reported once per kind" {
   let (deck, warnings, _) = export_markup(
     (
       #|Some text. #rect() #rect()
       #|#pagebreak()
-      #|$ a + b $
-      #|$ c + d $
+      #|$ a + #box[b] $
+      #|$ c + #box[d] $
     ),
   )
   inspect(deck is Some(_), content="true")
   debug_inspect(
     warnings,
     content=(
-      #|["PPTX export does not support equations yet"]
+      #|["PowerPoint's equations cannot hold `box`"]
     ),
   )
 }
@@ -181,7 +181,7 @@ test "content that is not exported yet is reported once per kind" {
 ///|
 test "strict export turns warnings into errors" {
   let (deck, warnings, errors) = export_markup(
-    "$ a $",
+    "$ a #box[b] $",
     options=@pptx.PptxOptions::new(strict=true),
   )
   inspect(deck is Some(_), content="false")
@@ -189,7 +189,7 @@ test "strict export turns warnings into errors" {
   debug_inspect(
     errors,
     content=(
-      #|["PPTX export does not support equations yet"]
+      #|["PowerPoint's equations cannot hold `box`"]
     ),
   )
 }
@@ -280,7 +280,7 @@ test "the same document gives the same bytes" {
 
 ///|
 test "warnings point at the content and strict errors keep the location" {
-  let report = @doc.Document([@doc.Markup("$ a $\n\n#rect()")]).compile_paged(
+  let report = @doc.Document([@doc.Markup("$ a #box[b] $\n\n#rect()")]).compile_paged(
     @doc.DocWorld::in_memory(),
   )
   let lenient = report.pptx()
@@ -308,7 +308,10 @@ test "warnings point at the content and strict errors keep the location" {
   debug_inspect(
     error.hints.map(h => h.message),
     content=(
-      #|["strict PPTX export turns warnings into errors"]
+      #|[
+      #|  "the equation is text",
+      #|  "strict PPTX export turns warnings into errors",
+      #|]
     ),
   )
 }
@@ -927,6 +930,51 @@ test "a link in a table's cell is a hyperlink" {
     deck.hyperlink_target(0, between(cell, "<a:hlinkClick r:id=\"", "\"")),
     content=(
       #|Some(ExternalUrl("https://typst.app"))
+    ),
+  )
+}
+
+///|
+test "an equation is PowerPoint's, with its text for other viewers" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#set text(fill: rgb("#1b4b8f"))
+      #|Area $A = pi r^2$ here.
+      #|$ x = (-b plus.minus sqrt(b^2 - 4 a c)) / (2 a) $
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  // One shape, written twice: with its equations, and with their text.
+  inspect(xml.split("<mc:AlternateContent").count() - 1, content="1")
+  let choice = between(xml, "<mc:Choice", "</mc:Choice>")
+  let fallback = between(xml, "<mc:Fallback>", "</mc:Fallback>")
+  inspect(choice.split("<a14:m>").count() - 1, content="2")
+  inspect(
+    choice.contains("<m:oMathPara>"),
+    content=(
+      #|false
+    ),
+  )
+  // A run of an equation: Cambria Math at the size and colour of its text.
+  inspect(
+    between(choice, "<m:r>", "</m:r>"),
+    content=(
+      #|<a:rPr lang="en" sz="1100" b="0" i="1"><a:solidFill><a:srgbClr val="1B4B8F"/></a:solidFill><a:latin typeface="Cambria Math"/><a:cs typeface="Cambria Math"/></a:rPr><m:t>A=π</m:t>
+    ),
+  )
+  inspect(fallback.contains("a14:m"), content="false")
+  inspect(
+    fallback
+    .split("<a:t>")
+    .drop(1)
+    .map(t => between(t.to_owned(), "", "</a:t>"))
+    .collect()
+    .join(" | "),
+    content=(
+      #|Area  | 𝐴 = 𝜋𝑟² |  here. | 𝑥 = (−𝑏±√(𝑏²−4𝑎𝑐))/(2𝑎)
     ),
   )
 }

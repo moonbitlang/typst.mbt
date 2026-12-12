@@ -151,9 +151,13 @@ fn continues_line(line : Line, items : Array[Item], i : Int32) -> Bool {
   let size = line.items.fold(init=item.size, (m, i) => @cmp.maximum(m, i.size))
   let dy = item.y - line.y
   if item.ctx.equation != 0 && items[i - 1].ctx.equation == item.ctx.equation {
-    // A limit or a fraction's part under the equation's other pieces;
-    // a broken equation goes on at the start of the next line.
-    if dy < line_down * size || over_equation(line, item) {
+    // A limit or a fraction's part under the equation's other pieces, or
+    // a piece further right, such as a tall delimiter that layout
+    // assembled with its baseline at its bottom piece's; a broken
+    // equation goes on at the start of the next line.
+    if dy < line_down * size ||
+      over_equation(line, item) ||
+      item.x >= line.x1 - line_back * size {
       return true
     }
   }
@@ -215,7 +219,8 @@ fn baseline(line : Line) -> Double {
 
 ///|
 /// Set the stacked pieces of inline equations in a line, which a run can
-/// only show side by side, until equations become OMML (plan §3.4).
+/// only show side by side: equations that PowerPoint's equations cannot
+/// show stay text (plan §3.4).
 ///
 /// The pieces above and below a rule, within its width, are a fraction's
 /// parts: it becomes `num/den`, each part in parentheses where it holds an
@@ -325,8 +330,8 @@ fn linear_stacks(line : Line, rules : Array[Rule]) -> Unit {
 ///|
 /// Mark the pieces of inline equations that layout made smaller and raised
 /// or lowered (exponents, indices, the parts of a fraction) as superscripts
-/// or subscripts, which PowerPoint can show. Until equations become OMML
-/// (plan §3.4), that is the closest a run can come.
+/// or subscripts, which PowerPoint can show. For an equation that stays
+/// text (plan §3.4), that is the closest a run can come.
 fn equation_scripts(line : Line) -> Unit {
   for item in line.items {
     guard item.ctx.equation != 0 && item.script == 0 else { continue }
@@ -638,7 +643,11 @@ fn split_at_leaps(unit : TextUnit) -> Array[TextUnit] {
       single_spacing(lines[i - 1].items),
       single_spacing(lines[i].items),
     )
-    if lines[i].y - lines[i - 1].y > leap_lines * single {
+    // The lines of an equation stay together, however tall it is.
+    let equation = lines[i].items[0].ctx.equation
+    let same = equation != 0 &&
+      lines[i - 1].items.iter().any(item => item.ctx.equation == equation)
+    if !same && lines[i].y - lines[i - 1].y > leap_lines * single {
       pieces.push([lines[i]])
     } else {
       pieces[pieces.length() - 1].push(lines[i])
@@ -682,7 +691,8 @@ fn split_at_gaps(unit : TextUnit) -> Array[TextUnit] {
     items,
     lines: split_lines(items, unit.rtl, unit.rules),
     par: None,
-    hug: true,
+    // A display equation keeps its column; its number hugs its text.
+    hug: !items.iter().all(i => i.ctx.display),
   })
 }
 

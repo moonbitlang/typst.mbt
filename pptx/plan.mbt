@@ -454,8 +454,8 @@ fn find_pending(
 fn BlockKind::pending(self : BlockKind) -> String? {
   match self {
     List(Bibliography) => Some("bibliographies")
-    Equation(_) => Some("equations")
     Root
+    | Equation(_)
     | List(Bullet | Numbered | Terms)
     | Detached(_)
     | Artifact(_)

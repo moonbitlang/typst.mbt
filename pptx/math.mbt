@@ -1,0 +1,1569 @@
+// Equations as PowerPoint's: OMML structures (ECMA-376 Part 1, §22.1)
+// read from the math elements of an equation's body.
+//
+// Typst lays an equation out from the same elements (`resolve_equation`),
+// so the structures follow its decisions: which attachments are limits,
+// which letters are upright, bold or double-struck, where a fraction's
+// parentheses go. Only the frame knows the styles from outside the
+// equation, and show rules may change what is drawn, so the formula is
+// checked against the characters Typst drew (`MathCheck`); an equation it
+// does not match stays text.
+
+///|
+/// An equation in PowerPoint's structures, each of which an OMML element
+/// writes (see `omml.mbt`).
+priv enum Formula {
+  /// Pieces side by side.
+  Row(Array[Formula])
+  Chars(MathRun)
+  Frac(Formula, Formula, FracKind)
+  /// Attachments to the right of a base (`m:sSub`, `m:sSup`, `m:sSubSup`).
+  Scripts(Formula, sub~ : Formula?, sup~ : Formula?)
+  /// Attachments to the left of a base (`m:sPre`).
+  PreScripts(Formula, sub~ : Formula?, sup~ : Formula?)
+  /// Limits under and over a base (`m:limLow`, `m:limUpp`).
+  Limits(Formula, under~ : Formula?, over~ : Formula?)
+  /// A large operator, its limits under and over it or beside it, and what
+  /// it applies to (`m:nary`).
+  Nary(String, sub~ : Formula?, sup~ : Formula?, limits~ : Bool, Formula)
+  /// An operator's name and what it applies to (`m:func`).
+  Func(Formula, Formula)
+  /// Parts between delimiters, with a separator between them (`m:d`).
+  /// An empty delimiter is none. `settable`: the element whose default
+  /// delimiters they are, which set rules from outside the equation may
+  /// change.
+  Delim(
+    open~ : String,
+    close~ : String,
+    sep~ : String,
+    Array[Formula],
+    settable~ : Settable,
+  )
+  /// A root with its index (`m:rad`).
+  Radical(Formula?, Formula)
+  /// Rows of cells (`m:m`).
+  Matrix(Array[Array[Formula]], ParAlign)
+  /// Lines aligned at their alignment points (`m:eqArr`).
+  Aligned(Array[Formula])
+  /// An accent over a base (`m:acc`).
+  Accent(String, Formula)
+  /// A line over or under a base (`m:bar`).
+  Bar(Formula, top~ : Bool)
+  /// A stretched character over or under a base (`m:groupChr`).
+  Brace(String, Formula, top~ : Bool)
+  /// Lines struck through a base (`m:borderBox`): rising, falling.
+  Cancel(Formula, up~ : Bool, down~ : Bool)
+  /// Where the lines of `Lines` align.
+  AlignPoint
+}
+
+///|
+priv enum FracKind {
+  Bar
+  Skewed
+  Linear
+  /// A binomial's.
+  NoBar
+}
+
+///|
+/// Text of an equation in one look.
+priv struct MathRun {
+  text : String
+  look : MathLook
+  /// The colour that the equation sets; `None` for the equation's.
+  color : Rgba?
+  /// The characters Typst draws for it (`to_style`).
+  drawn : String
+}
+
+///|
+/// How an equation's text is set.
+#derive(Eq)
+priv enum MathLook {
+  /// Characters that look alike in every style: operators, punctuation.
+  Any
+  /// OMML's default: letters in italic, the rest upright.
+  Default
+  Styled(MathFace, bold~ : Bool, italic~ : Bool)
+  /// Text rather than math (`m:nor`): upright and spaced as written.
+  Text
+  /// A style OMML has none of (Arabic letter forms, Hebrew): the
+  /// characters of the style, upright.
+  Literal
+}
+
+///|
+/// The element whose default delimiters a `Delim` has, if any.
+#derive(Eq)
+priv enum Settable {
+  Fixed
+  Mat
+  Vec
+  Cases
+}
+
+///|
+/// OMML's scripts (`m:scr`).
+#derive(Eq)
+priv enum MathFace {
+  Roman
+  Script
+  Fraktur
+  DoubleStruck
+  SansSerif
+  Monospace
+}
+
+///|
+/// The look of two runs as one, if they can be one. A character that no
+/// style changes joins only a run in OMML's default look: an operator in a
+/// normal-text (`m:nor`) or bold run would not be spaced, or drawn, as Typst
+/// draws it.
+fn MathLook::merge(self : MathLook, other : MathLook) -> MathLook? {
+  match (self, other) {
+    (Any, Any | Default) | (Default, Any) => Some(other.or_default(self))
+    (Any, _) | (_, Any) => None
+    (a, b) if a == b => Some(a)
+    _ => None
+  }
+}
+
+///|
+fn MathLook::or_default(self : MathLook, other : MathLook) -> MathLook {
+  if self is Default {
+    Default
+  } else {
+    other
+  }
+}
+
+///|
+/// The look of a character in Typst's style, and the character that look
+/// shows.
+fn math_look(c : Char, style : @library.MathStyle) -> (MathLook, String) {
+  let styled = @library.to_style(c, style)
+  let plain = c.to_string()
+  // A character that no style changes.
+  if styled == plain &&
+    @library.to_style(c, Italic) == plain &&
+    @library.to_style(c, Bold) == plain &&
+    @library.to_style(c, DoubleStruck) == plain {
+    return (Any, plain)
+  }
+  // OMML's default shows what Typst's italic does: Latin letters and
+  // lowercase Greek in italic, the rest as it is. (Word sets capital Greek
+  // upright.)
+  let italic = @library.to_style(c, Italic)
+  if styled == italic &&
+    (italic == plain || c is ('a'..<='z' | 'A'..<='Z' | 'α'..<='ω')) {
+    return (Default, plain)
+  }
+  let look : MathLook = match style {
+    Plain => Styled(Roman, bold=false, italic=false)
+    Bold => Styled(Roman, bold=true, italic=false)
+    Italic => Styled(Roman, bold=false, italic=true)
+    BoldItalic => Styled(Roman, bold=true, italic=true)
+    Script | Chancery | Roundhand => Styled(Script, bold=false, italic=false)
+    BoldScript | BoldChancery | BoldRoundhand =>
+      Styled(Script, bold=true, italic=false)
+    Fraktur => Styled(Fraktur, bold=false, italic=false)
+    BoldFraktur => Styled(Fraktur, bold=true, italic=false)
+    SansSerif => Styled(SansSerif, bold=false, italic=false)
+    SansSerifBold => Styled(SansSerif, bold=true, italic=false)
+    SansSerifItalic => Styled(SansSerif, bold=false, italic=true)
+    SansSerifBoldItalic => Styled(SansSerif, bold=true, italic=true)
+    Monospace => Styled(Monospace, bold=false, italic=false)
+    DoubleStruck => Styled(DoubleStruck, bold=false, italic=false)
+    // OMML has no italic double-struck letters.
+    DoubleStruckItalic => Literal
+    Isolated | Initial | Tailed | Stretched | Looped | Hebrew => Literal
+  }
+  // OMML styles Latin letters and digits, and Greek in its roman faces;
+  // other characters are as Typst styled them (`bb(pi)`, `planck`).
+  let ascii = c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')
+  let greek = c
+    is ('Α'..<='Ω' | 'α'..<='ω' | 'ϑ' | 'ϕ' | 'ϖ' | 'ϰ' | 'ϱ' | 'ϵ')
+  match look {
+    Styled(Roman, ..) if ascii || greek => (look, plain)
+    Styled(_, ..) if ascii => (look, plain)
+    _ => (Literal, styled)
+  }
+}
+
+///|
+/// A piece of a row while it is read: what it is, its class, and whether
+/// it is an operator that takes what follows it.
+priv struct Atom {
+  node : Formula
+  class : @unicode.MathClass?
+  head : Head
+}
+
+///|
+priv enum Head {
+  NoHead
+  /// A line break.
+  Break
+  /// A large operator (`Formula::Nary` with an empty operand).
+  NaryHead
+  /// An operator's name (`op`), which takes the piece after it.
+  FuncHead
+  /// Weak spacing, which a row's edges and other weak spacing absorb.
+  WeakSpace
+}
+
+///|
+/// Reads an equation's body.
+priv struct MathReader {
+  /// The first element without a structure in OMML, by name.
+  mut unsupported : String?
+  /// What OMML cannot show and the equation leaves out, for a warning.
+  lost : Array[String]
+  /// Where layout drew the glyphs of a source span, across the slide.
+  layout : (@syntax.Span) -> DrawnExtent?
+}
+
+///|
+/// Where glyphs are, across the slide, in points.
+priv struct DrawnExtent {
+  mut left : Double
+  mut right : Double
+  /// In how many text items.
+  mut items : Int32
+}
+
+///|
+/// The formula of an equation, or the name of an element that PowerPoint's
+/// equations have no structure for.
+fn read_equation(
+  equation : @library.EquationElem,
+  display : Bool,
+  layout : (@syntax.Span) -> DrawnExtent?,
+) -> Result[(Formula, Array[String]), String] {
+  let reader = { unsupported: None, lost: [], layout, }
+  let size : @library.MathSize = if display { Display } else { Text }
+  let chain = @library.StyleChain::empty().chain_one(
+    @library.EquationElem::set_size(size),
+  )
+  let lines = reader.lines(equation.body(), chain)
+  match reader.unsupported {
+    Some(name) => Err(name)
+    None => {
+      let formula = match lines {
+        [line] => line
+        lines => Aligned(lines)
+      }
+      Ok((formula, reader.lost))
+    }
+  }
+}
+
+///|
+/// The lines of content, at its line breaks.
+fn MathReader::lines(
+  self : MathReader,
+  content : @library.Content,
+  chain : @library.StyleChain,
+) -> Array[Formula] {
+  let atoms = []
+  self.atoms(content, chain, atoms)
+  // As Typst does: a line break at the end makes no line.
+  if atoms.last() is Some({ head: Break, .. }) {
+    atoms.pop() |> ignore
+  }
+  let lines = []
+  let line = []
+  for atom in atoms {
+    if atom.head is Break {
+      lines.push(assemble(line))
+      line.clear()
+    } else {
+      line.push(atom)
+    }
+  }
+  lines.push(assemble(line))
+  lines
+}
+
+///|
+/// The formula of content: its lines, stacked (`m:eqArr`) if it has more
+/// than one, as in a subscript under a sum.
+fn MathReader::formula(
+  self : MathReader,
+  content : @library.Content,
+  chain : @library.StyleChain,
+) -> Formula {
+  match self.lines(content, chain) {
+    [line] => line
+    lines => Aligned(lines)
+  }
+}
+
+///|
+/// The formula of a cell of a matrix, a vector or cases: Typst ignores line
+/// breaks in cells, with a warning of its own.
+fn MathReader::cell(
+  self : MathReader,
+  content : @library.Content,
+  chain : @library.StyleChain,
+) -> Formula {
+  let atoms = []
+  self.atoms(content, chain, atoms)
+  assemble(atoms.filter(a => !(a.head is Break)))
+}
+
+///|
+/// A row of atoms: operators take their operands, and runs in one look
+/// join.
+fn assemble(atoms : Array[Atom]) -> Formula {
+  // As Typst does: no weak spacing at a row's edges, nor two in a row.
+  let kept = []
+  for i, atom in atoms {
+    if !(atom.head is WeakSpace) ||
+      (i > 0 && i < atoms.length() - 1 && !(atoms[i - 1].head is WeakSpace)) {
+      kept.push(atom)
+    }
+  }
+  let atoms = kept
+  let (nodes, _) = assemble_from(atoms, 0, false)
+  join_runs(nodes)
+}
+
+///|
+/// Nodes as a row, with neighbouring runs of one colour and look joined.
+fn join_runs(nodes : Array[Formula]) -> Formula {
+  let row = []
+  for node in nodes {
+    match (row.last(), node) {
+      (Some(Chars(a)), Chars(b)) if a.color == b.color &&
+        a.look.merge(b.look) is Some(look) =>
+        row[row.length() - 1] = Chars({
+          ..a,
+          text: a.text + b.text,
+          look,
+          drawn: a.drawn + b.drawn,
+        })
+      _ => row.push(node)
+    }
+  }
+  match row {
+    [one] => one
+    row => Row(row)
+  }
+}
+
+///|
+/// The nodes of atoms from `start`; an operand stops before a relation, a
+/// binary operator or punctuation. Returns where it stopped.
+fn assemble_from(
+  atoms : Array[Atom],
+  start : Int32,
+  operand : Bool,
+) -> (Array[Formula], Int32) {
+  let nodes = []
+  let mut i = start
+  while i < atoms.length() {
+    let atom = atoms[i]
+    // A sign that starts the operand is unary; an alignment point or a
+    // line break ends it.
+    if operand &&
+      (
+        atom.class is Some(Relation | Binary | Punctuation) ||
+        (atom.class is Some(Vary) && i > start) ||
+        atom.node is AlignPoint ||
+        atom.head is Break
+      ) {
+      break
+    }
+    match atom.head {
+      Break => i += 1
+      NaryHead => {
+        let (body, next) = assemble_from(atoms, i + 1, true)
+        let body = join_runs(body)
+        nodes.push(with_operand(atom.node, body))
+        i = next
+      }
+      FuncHead =>
+        match atoms.get(i + 1) {
+          Some({ node, class, head: NoHead, }) if !(class
+            is Some(Relation | Binary | Vary | Punctuation | Closing)) &&
+            !(node is AlignPoint) => {
+            nodes.push(Func(atom.node, node))
+            i += 2
+          }
+          _ => {
+            nodes.push(atom.node)
+            i += 1
+          }
+        }
+      NoHead | WeakSpace => {
+        nodes.push(atom.node)
+        i += 1
+      }
+    }
+  }
+  (nodes, i)
+}
+
+///|
+fn with_operand(head : Formula, body : Formula) -> Formula {
+  match head {
+    Nary(op, sub~, sup~, limits~, _) => Nary(op, sub~, sup~, limits~, body)
+    head => Row([head, body])
+  }
+}
+
+///|
+/// The atoms of content, appended to `out`.
+fn MathReader::atoms(
+  self : MathReader,
+  content : @library.Content,
+  chain : @library.StyleChain,
+  out : Array[Atom],
+) -> Unit {
+  let atom = (node : Formula, class : @unicode.MathClass?) => {
+    out.push({ node, class, head: NoHead, })
+  }
+  if content.is_(@library.sequence_elem()) {
+    for child in @library.SequenceElem::children(content) {
+      self.atoms(child, chain, out)
+    }
+  } else if content.is_(@library.styled_elem()) {
+    self.atoms(
+      @library.StyledElem::child(content),
+      chain.chain(@library.StyledElem::styles(content)),
+      out,
+    )
+  } else if @library.EquationElem::of(content) is Some(equation) {
+    self.atoms(equation.body(), chain, out)
+  } else if @library.SymbolElem::of(content) is Some(symbol) {
+    self.symbol(symbol.text(), chain, out)
+  } else if @library.TextElem::of(content) is Some(text) {
+    atom(self.text(text.text(), chain), Some(Normal))
+  } else if content.is_(@library.space_elem()) {
+    ()
+  } else if content.is_(@library.linebreak_elem()) {
+    out.push({ node: Row([]), class: None, head: Break, })
+  } else if content.is_(@library.align_point_elem()) {
+    atom(AlignPoint, None)
+  } else if @library.HElem::of(content) is Some(h) {
+    match h.amount() {
+      Rel(rel) if rel.rel.is_zero() => {
+        // The size of the equation's text is the layout's: an absolute
+        // amount is in the equation's own `text` size.
+        let size = @library.TextElem::size_in(chain).resolve(chain).to_pt()
+        let space = math_space(rel.abs.em.get() + rel.abs.abs.to_pt() / size)
+        if space != "" {
+          out.push({
+            node: Chars({
+              text: space,
+              look: Any,
+              color: color_in(chain),
+              drawn: space,
+            }),
+            class: None,
+            head: if h.weak(chain) {
+              WeakSpace
+            } else {
+              NoHead
+            },
+          })
+        }
+      }
+      _ => ()
+    }
+  } else if @library.MathAttachElem::of(content) is Some(attach) {
+    out.push(self.attach(attach, chain))
+  } else if @library.PrimesElem::of(content) is Some(primes) {
+    atom(primes_run(primes.count().0.to_int(), chain), Some(Normal))
+  } else if @library.FracElem::of(content) is Some(frac) {
+    atom(self.frac(frac, chain), Some(Normal))
+  } else if @library.BinomElem::of(content) is Some(binom) {
+    let lower = binom.lower().map(c => self.formula(c, denominator(chain)))
+    let lower = match lower {
+      [one] => one
+      lower => {
+        let row = []
+        for i, part in lower {
+          if i > 0 {
+            row.push(
+              Chars({
+                text: ",",
+                look: Any,
+                color: color_in(chain),
+                drawn: ",",
+              }),
+            )
+          }
+          row.push(part)
+        }
+        Row(row)
+      }
+    }
+    let frac = Frac(self.formula(binom.upper(), numerator(chain)), lower, NoBar)
+    atom(
+      Delim(open="(", close=")", sep="", [frac], settable=Fixed),
+      Some(Normal),
+    )
+  } else if @library.LrElem::of(content) is Some(lr) {
+    atom(self.lr(lr.body(), chain), Some(Normal))
+  } else if @library.MidElem::of(content) is Some(mid) {
+    // A separator in `lr` (see `MathReader::lr`), elsewhere its body.
+    self.atoms(mid.body(), chain, out)
+  } else if @library.RootElem::of(content) is Some(root) {
+    let index = root
+      .index(chain)
+      .map(i => {
+        self.formula(
+          i,
+          chain.chain_one(@library.EquationElem::set_size(ScriptScript)),
+        )
+      })
+    atom(Radical(index, self.formula(root.radicand(), chain)), Some(Normal))
+  } else if @library.OpElem::of(content) is Some(op) {
+    let name = upright(self.formula(op.text(), chain))
+    out.push({ node: name, class: Some(Large), head: FuncHead, })
+  } else if @library.ClassElem::of(content) is Some(class) {
+    let start = out.length()
+    self.atoms(class.body(), chain, out)
+    // The class is the body's, as one piece.
+    if out.length() > start {
+      let body = assemble(out[start:].to_owned())
+      out.truncate(start)
+      atom(body, Some(class.class()))
+    }
+  } else if @library.LimitsElem::of(content) is Some(limits) {
+    self.atoms(limits.body(), chain, out)
+  } else if @library.ScriptsElem::of(content) is Some(scripts) {
+    self.atoms(scripts.body(), chain, out)
+  } else if @library.StretchElem::of(content) is Some(stretch) {
+    self.atoms(stretch.body(), chain, out)
+  } else if @library.AccentElem::of(content) is Some(accent) {
+    let base = self.formula(accent.base(), chain)
+    let c = accent.accent().0.to_string()
+    atom(
+      if accent.accent().is_bottom() {
+        Limits(
+          base,
+          under=Some(Chars({ text: c, look: Any, color: None, drawn: c, })),
+          over=None,
+        )
+      } else {
+        Accent(c, base)
+      },
+      Some(Normal),
+    )
+  } else if @library.MathOverlineElem::of(content) is Some(line) {
+    atom(Bar(self.formula(line.body(), chain), top=true), Some(Normal))
+  } else if @library.MathUnderlineElem::of(content) is Some(line) {
+    atom(Bar(self.formula(line.body(), chain), top=false), Some(Normal))
+  } else if self.brace(content, chain) is Some(node) {
+    atom(node, Some(Normal))
+  } else if @library.CancelElem::of(content) is Some(cancel) {
+    let body = self.formula(cancel.body(), chain)
+    let (up, down) = if cancel.cross(chain) {
+      (true, true)
+    } else if cancel.inverted(chain) {
+      (false, true)
+    } else {
+      (true, false)
+    }
+    if cancel.angle(chain) is Custom(_) {
+      self.lost.push("cancel lines at an angle")
+    }
+    atom(Cancel(body, up~, down~), Some(Normal))
+  } else if @library.MatElem::of(content) is Some(mat) {
+    let cells = denominator(chain)
+    let rows = mat.rows().map(row => row.map(c => self.cell(c, cells)))
+    if mat.augment(chain) is Some(_) {
+      self.lost.push("augmentation lines")
+    }
+    let settable = if mat.delim_local() is None { Mat } else { Fixed }
+    atom(
+      delimited(
+        mat.delim(chain),
+        Matrix(rows, align_of(mat.align(chain))),
+        settable,
+      ),
+      Some(Normal),
+    )
+  } else if @library.VecElem::of(content) is Some(vec) {
+    let rows = vec.children().map(c => [self.cell(c, denominator(chain))])
+    let settable = if vec.delim_local() is None { Vec } else { Fixed }
+    atom(
+      delimited(
+        vec.delim(chain),
+        Matrix(rows, align_of(vec.align(chain))),
+        settable,
+      ),
+      Some(Normal),
+    )
+  } else if @library.CasesElem::of(content) is Some(cases) {
+    let cells = denominator(chain)
+    let lines = Aligned(cases.children().map(c => self.cell(c, cells)))
+    let delim = cases.delim(chain)
+    let (open, close) = (
+      delim.open().map(c => c.to_string()).unwrap_or(""),
+      delim.close().map(c => c.to_string()).unwrap_or(""),
+    )
+    let settable = if cases.delim_local() is None { Cases } else { Fixed }
+    let node = if cases.reverse(chain) {
+      Delim(open="", close~, sep="", [lines], settable~)
+    } else {
+      Delim(open~, close="", sep="", [lines], settable~)
+    }
+    atom(node, Some(Normal))
+  } else if self.unsupported is None {
+    self.unsupported = Some(content.func().name())
+  }
+}
+
+///|
+/// The atoms of a symbol: a large operator takes what follows.
+fn MathReader::symbol(
+  self : MathReader,
+  text : String,
+  chain : @library.StyleChain,
+  out : Array[Atom],
+) -> Unit {
+  ignore(self)
+  let variant = @library.EquationElem::variant_in(chain)
+  let bold = @library.EquationElem::bold_in(chain)
+  let italic = @library.EquationElem::italic_in(chain)
+  let color = color_in(chain)
+  for cluster in @unicode.graphemes(text) {
+    if cluster.iter().all(@unicode.is_default_ignorable) {
+      continue
+    }
+    guard first_char(cluster) is Some(c) else { continue }
+    let class = @unicode.default_math_class(c)
+    let style = @library.MathStyle::select(c, variant, bold, italic)
+    // A styled operator (`bb(sum)`, drawn as ⅀) has no `m:nary` form.
+    if class is Some(Large) &&
+      nary_operator(c) &&
+      @library.to_style(c, style) == c.to_string() {
+      out.push({
+        node: Nary(
+          cluster.to_owned(),
+          sub=None,
+          sup=None,
+          limits=@library.MathLimits::for_char(c).active(chain),
+          Row([]),
+        ),
+        class,
+        head: NaryHead,
+      })
+      continue
+    }
+    out.push({
+      node: styled(cluster, variant, bold, italic, color),
+      class,
+      head: NoHead,
+    })
+  }
+}
+
+///|
+/// Text in an equation: a number is math, other text is text.
+fn MathReader::text(
+  self : MathReader,
+  text : String,
+  chain : @library.StyleChain,
+) -> Formula {
+  ignore(self)
+  let color = color_in(chain)
+  let lines = text.split("\n").map(s => s.to_owned()).to_array()
+  if lines.last() is Some("") {
+    lines.pop() |> ignore
+  }
+  let text = lines.join(" ")
+  let digits = text.iter().filter(c => c is ('0'..<='9')).count()
+  let dots = text.iter().filter(c => c == '.').count()
+  let number = digits > 0 && dots <= 1 && digits + dots == text.length()
+  let variant = @library.EquationElem::variant_in(chain)
+  let bold = @library.EquationElem::bold_in(chain)
+  let italic = match @library.EquationElem::italic_in(chain) {
+    Some(italic) => Some(italic)
+    None => Some(false)
+  }
+  if !number &&
+    variant is (None | Some(Plain)) &&
+    !bold &&
+    italic == Some(false) {
+    return Chars({ text, look: Text, color, drawn: text, })
+  }
+  styled(text, variant, bold, italic, color)
+}
+
+///|
+/// A run of text in Typst's math style: what OMML shows, and what Typst
+/// draws.
+fn styled(
+  text : StringView,
+  variant : @library.MathVariant?,
+  bold : Bool,
+  italic : Bool?,
+  color : Rgba?,
+) -> Formula {
+  // Characters in different looks (`cal("A1")`) are runs of their own.
+  let runs = []
+  for c in text {
+    let style = @library.MathStyle::select(c, variant, bold, italic)
+    let (look, shown) = math_look(c, style)
+    let drawn = @library.to_style(c, style)
+    match runs.last() {
+      Some(Chars(run)) if run.look.merge(look) is Some(look) =>
+        runs[runs.length() - 1] = Chars({
+          ..run,
+          text: run.text + shown,
+          look,
+          drawn: run.drawn + drawn,
+        })
+      _ => runs.push(Chars({ text: shown, look, color, drawn, }))
+    }
+  }
+  match runs {
+    [one] => one
+    runs => Row(runs)
+  }
+}
+
+///|
+/// A large operator that OMML's `m:nary` draws.
+fn nary_operator(c : Char) -> Bool {
+  c
+  is ('∏'
+  | '∐'
+  | '∑'
+  | '⋀'
+  | '⋁'
+  | '⋂'
+  | '⋃'
+  | '⨀'
+  | '⨁'
+  | '⨂'
+  | '⨄'
+  | '⨆') ||
+  c is ('∫'..<='∳') ||
+  c is ('⨋'..<='⨜')
+}
+
+///|
+/// The styles of a fraction's numerator, as Typst's.
+fn numerator(chain : @library.StyleChain) -> @library.StyleChain {
+  chain.chain_one(@library.style_for_numerator(chain))
+}
+
+///|
+/// The styles of a fraction's denominator and a matrix's cells, as Typst's.
+fn denominator(chain : @library.StyleChain) -> @library.StyleChain {
+  chain.chain(@library.style_for_denominator(chain))
+}
+
+///|
+/// The styles of a superscript and an upper limit, as Typst's.
+fn superscript(chain : @library.StyleChain) -> @library.StyleChain {
+  chain.chain_one(@library.style_for_superscript(chain))
+}
+
+///|
+/// The styles of a subscript and a lower limit, as Typst's.
+fn subscript(chain : @library.StyleChain) -> @library.StyleChain {
+  chain.chain(@library.style_for_subscript(chain))
+}
+
+///|
+/// The colour that a `text` rule in the equation sets.
+fn color_in(chain : @library.StyleChain) -> Rgba? {
+  guard chain.has(@library.text_elem(), @library.text_elem_fill) else {
+    return None
+  }
+  match @library.TextElem::fill_in(chain) {
+    Solid(color) => Some(rgba(color))
+    _ => None
+  }
+}
+
+///|
+fn primes_run(count : Int32, chain : @library.StyleChain) -> Formula {
+  let text = match count {
+    1 => "′"
+    2 => "″"
+    3 => "‴"
+    4 => "⁗"
+    n => "′".repeat(@cmp.maximum(n, 0))
+  }
+  Chars({ text, look: Any, color: color_in(chain), drawn: text, })
+}
+
+///|
+/// Spacing as Unicode's spaces, which OMML keeps: the nearest to `em`.
+fn math_space(em : Double) -> String {
+  let buf = StringBuilder()
+  let mut rest = em
+  while rest >= 0.9 {
+    buf.write_char('\u{2003}')
+    rest -= 1.0
+  }
+  let spaces : Array[(Double, Char)] = [
+    (1.0 / 24.0, '\u{200A}'),
+    (1.0 / 6.0, '\u{2009}'),
+    (2.0 / 9.0, '\u{205F}'),
+    (5.0 / 18.0, '\u{2005}'),
+    (1.0 / 3.0, '\u{2004}'),
+    (0.5, '\u{2002}'),
+  ]
+  if rest >= 0.03 {
+    let mut best = spaces[0]
+    for space in spaces {
+      if (space.0 - rest).abs() < (best.0 - rest).abs() {
+        best = space
+      }
+    }
+    buf.write_char(best.1)
+  }
+  buf.to_string()
+}
+
+///|
+fn align_of(align : @library.HAlignment) -> ParAlign {
+  match align {
+    Start | Left => Left
+    End | Right => Right
+    Center => Center
+  }
+}
+
+///|
+/// Content between a pair of delimiters, unless it has none.
+fn delimited(
+  pair : @library.DelimiterPair,
+  node : Formula,
+  settable : Settable,
+) -> Formula {
+  let open = pair.open().map(c => c.to_string()).unwrap_or("")
+  let close = pair.close().map(c => c.to_string()).unwrap_or("")
+  if open == "" && close == "" {
+    node
+  } else {
+    Delim(open~, close~, sep="", [node], settable~)
+  }
+}
+
+///|
+fn MathReader::frac(
+  self : MathReader,
+  frac : @library.FracElem,
+  chain : @library.StyleChain,
+) -> Formula {
+  let (num, den) = (numerator(chain), denominator(chain))
+  match frac.style(chain) {
+    Vertical =>
+      Frac(self.formula(frac.num(), num), self.formula(frac.denom(), den), Bar)
+    Skewed =>
+      Frac(
+        self.formula(frac.num(), num),
+        self.formula(frac.denom(), den),
+        Skewed,
+      )
+    Horizontal => {
+      // Layout puts back the parentheses that the fraction took off.
+      let part = (content : @library.Content, deparenthesized : Bool) => {
+        let part = self.formula(content, chain)
+        if deparenthesized {
+          Delim(open="(", close=")", sep="", [part], settable=Fixed)
+        } else {
+          part
+        }
+      }
+      Frac(
+        part(frac.num(), frac.num_deparenthesized(chain)),
+        part(frac.denom(), frac.denom_deparenthesized(chain)),
+        Linear,
+      )
+    }
+  }
+}
+
+///|
+/// The parts of `lr` between its delimiters, at its `mid` separators.
+fn MathReader::lr(
+  self : MathReader,
+  body : @library.Content,
+  chain : @library.StyleChain,
+) -> Formula {
+  let mut body = body
+  while @library.EquationElem::of(body) is Some(equation) {
+    body = equation.body()
+  }
+  if @library.LrElem::of(body) is Some(inner) {
+    body = inner.body()
+  }
+  let children = []
+  flatten(body, chain, children)
+  let symbol = (entry : (@library.Content, @library.StyleChain)) => {
+    match @library.SymbolElem::of(entry.0) {
+      Some(symbol) if symbol.text().char_length() == 1 => Some(symbol.text())
+      _ => None
+    }
+  }
+  let class = (text : String) => {
+    first_char(text).bind(@unicode.default_math_class)
+  }
+  let mut open = ""
+  let mut close = ""
+  let mut first = 0
+  let mut end = children.length()
+  // As Typst does: any delimiter at either end (`lr(]a, b[)`), when there
+  // is more than one piece.
+  let delimiter = (c : @library.Content) => {
+    match symbol((c, chain)) {
+      Some(s) if class(s) is Some(Opening | Closing | Fence) => Some(s)
+      _ => None
+    }
+  }
+  if children.length() >= 2 {
+    if delimiter(children[0].0) is Some(s) {
+      open = s
+      first = 1
+    }
+    if end > first && delimiter(children[end - 1].0) is Some(s) {
+      close = s
+      end -= 1
+    }
+  }
+  if open == "" && close == "" {
+    return self.formula(body, chain)
+  }
+  // The separators, if they are all one character.
+  let mids = children[first:end]
+    .iter()
+    .filter_map(entry => {
+      @library.MidElem::of(entry.0).map(mid => mid.body().plain_text())
+    })
+    .to_array()
+  let sep = match mids {
+    [] => ""
+    [s, ..] as all if all.iter().all(m => m == s) && s.char_length() == 1 => s
+    _ => ""
+  }
+  let parts = []
+  let part = []
+  for entry in children[first:end] {
+    if sep != "" && @library.MidElem::of(entry.0) is Some(_) {
+      parts.push(part.copy())
+      part.clear()
+    } else {
+      part.push(entry)
+    }
+  }
+  parts.push(part)
+  Delim(
+    open~,
+    close~,
+    sep~,
+    parts.map(part => {
+      let atoms = []
+      for entry in part {
+        self.atoms(entry.0, entry.1, atoms)
+      }
+      assemble(atoms)
+    }),
+    settable=Fixed,
+  )
+}
+
+///|
+/// The children of content in sequences, with the styles around each.
+fn flatten(
+  content : @library.Content,
+  chain : @library.StyleChain,
+  out : Array[(@library.Content, @library.StyleChain)],
+) -> Unit {
+  if content.is_(@library.sequence_elem()) {
+    for child in @library.SequenceElem::children(content) {
+      flatten(child, chain, out)
+    }
+  } else if content.is_(@library.styled_elem()) {
+    flatten(
+      @library.StyledElem::child(content),
+      chain.chain(@library.StyledElem::styles(content)),
+      out,
+    )
+  } else if content.is_(@library.space_elem()) {
+    ()
+  } else {
+    out.push((content, chain))
+  }
+}
+
+///|
+/// A brace, bracket, parenthesis or shell over or under content, with its
+/// annotation.
+fn MathReader::brace(
+  self : MathReader,
+  content : @library.Content,
+  chain : @library.StyleChain,
+) -> Formula? {
+  let (body, annotation, c, top) = if @library.OverbraceElem::of(content)
+    is Some(e) {
+    (e.body(), e.annotation(chain), "⏞", true)
+  } else if @library.UnderbraceElem::of(content) is Some(e) {
+    (e.body(), e.annotation(chain), "⏟", false)
+  } else if @library.OverbracketElem::of(content) is Some(e) {
+    (e.body(), e.annotation(chain), "⎴", true)
+  } else if @library.UnderbracketElem::of(content) is Some(e) {
+    (e.body(), e.annotation(chain), "⎵", false)
+  } else if @library.OverparenElem::of(content) is Some(e) {
+    (e.body(), e.annotation(chain), "⏜", true)
+  } else if @library.UnderparenElem::of(content) is Some(e) {
+    (e.body(), e.annotation(chain), "⏝", false)
+  } else if @library.OvershellElem::of(content) is Some(e) {
+    (e.body(), e.annotation(chain), "⏠", true)
+  } else if @library.UndershellElem::of(content) is Some(e) {
+    (e.body(), e.annotation(chain), "⏡", false)
+  } else {
+    return None
+  }
+  let brace = Brace(c, self.formula(body, chain), top~)
+  let annotation = annotation.map(a => {
+    self.formula(a, if top { superscript(chain) } else { subscript(chain) })
+  })
+  Some(
+    match annotation {
+      None => brace
+      Some(a) if top => Limits(brace, under=None, over=Some(a))
+      Some(a) => Limits(brace, under=Some(a), over=None)
+    },
+  )
+}
+
+///|
+/// An attachment: scripts, pre-scripts and limits, merged as Typst merges
+/// nested attachments.
+fn MathReader::attach(
+  self : MathReader,
+  elem : @library.MathAttachElem,
+  chain : @library.StyleChain,
+) -> Atom {
+  let sup_chain = superscript(chain)
+  let sub_chain = subscript(chain)
+  let mut t = elem.t(sup_chain)
+  let mut b = elem.b(sub_chain)
+  let mut tl = elem.tl(sup_chain)
+  let mut bl = elem.bl(sub_chain)
+  let mut tr = elem.tr(sup_chain)
+  let mut br = elem.br(sub_chain)
+  let mut base = elem.base()
+  // Typst merges the attachments of nested attachments into the innermost
+  // where they don't collide (`resolve_inner_attach`).
+  while true {
+    while @library.EquationElem::of(base) is Some(equation) {
+      base = equation.body()
+    }
+    guard @library.MathAttachElem::of(base) is Some(inner) else { break }
+    let inner_slots = [
+      inner.t(sup_chain),
+      inner.b(sub_chain),
+      inner.tl(sup_chain),
+      inner.bl(sub_chain),
+      inner.tr(sup_chain),
+      inner.br(sub_chain),
+    ]
+    let slots = [t, b, tl, bl, tr, br]
+    guard slots
+      .iter()
+      .zip(inner_slots.iter())
+      .all(p => p.0 is None || p.1 is None) else {
+      break
+    }
+    let merged = slots.mapi((i, slot) => {
+      if slot is None {
+        inner_slots[i]
+      } else {
+        slot
+      }
+    })
+    t = merged[0]
+    b = merged[1]
+    tl = merged[2]
+    bl = merged[3]
+    tr = merged[4]
+    br = merged[5]
+    base = inner.base()
+  }
+  // The base's atom, and whether its attachments are limits.
+  let atoms = []
+  self.atoms(base, chain, atoms)
+  let atoms = atoms.filter(a => !(a.head is Break))
+  let (atom, limits) = match atoms {
+    [one] => {
+      // Layout shows what styles from outside the equation decided.
+      let attachments = [t, b, tr, br].filter_map(a => a)
+      let limits = match self.drawn_limits(base, attachments) {
+        Some(limits) => limits
+        None => limits_of(base, one, chain)
+      }
+      (one, limits)
+    }
+    atoms =>
+      ({ node: assemble(atoms), class: Some(Normal), head: NoHead, }, false)
+  }
+  // As Typst does: a top attachment beside the base goes to its right,
+  // after primes.
+  if !limits {
+    match (t, tr) {
+      (Some(top), Some(right)) if right.is_(@library.primes_elem()) => {
+        tr = Some(right.add(top))
+        t = None
+      }
+      (Some(top), None) => {
+        tr = Some(top)
+        t = None
+      }
+      _ => ()
+    }
+    if br is None {
+      br = b
+      b = None
+    }
+  }
+  let script = (c : @library.Content?, chain) => {
+    c.map(c => self.formula(c, chain))
+  }
+  let (t, b) = (script(t, sup_chain), script(b, sub_chain))
+  let (tr, br) = (script(tr, sup_chain), script(br, sub_chain))
+  let (tl, bl) = (script(tl, sup_chain), script(bl, sub_chain))
+  // A large operator: its limits are OMML's.
+  if atom.node is Nary(op, _, ..) && tl is None && bl is None {
+    let node = if limits {
+      Nary(op, sub=b, sup=t, limits=true, Row([]))
+    } else {
+      Nary(op, sub=br, sup=tr, limits=false, Row([]))
+    }
+    if (limits && tr is None && br is None) ||
+      (!limits && t is None && b is None) {
+      return { ..atom, node, }
+    }
+  }
+  let mut node = atom.node
+  if t is Some(_) || b is Some(_) {
+    node = Limits(node, under=b, over=t)
+  }
+  if tr is Some(_) || br is Some(_) {
+    node = Scripts(node, sub=br, sup=tr)
+  }
+  if tl is Some(_) || bl is Some(_) {
+    node = PreScripts(node, sub=bl, sup=tl)
+  }
+  // An operator's name with limits still takes what follows it.
+  { ..atom, node, head: if atom.head is FuncHead { FuncHead } else { NoHead }, }
+}
+
+///|
+/// Whether an attachment to a base is a limit (`MathLimits::active`).
+fn limits_of(
+  base : @library.Content,
+  atom : Atom,
+  chain : @library.StyleChain,
+) -> Bool {
+  let mut base = base
+  let mut chain = chain
+  while true {
+    if base.is_(@library.styled_elem()) {
+      chain = chain.chain(@library.StyledElem::styles(base))
+      base = @library.StyledElem::child(base)
+    } else if @library.EquationElem::of(base) is Some(equation) {
+      base = equation.body()
+    } else if @library.StretchElem::of(base) is Some(stretch) {
+      base = stretch.body()
+    } else if base.is_(@library.sequence_elem()) &&
+      @library.SequenceElem::children(base).filter(c => {
+        !c.is_(@library.space_elem())
+      })
+      is [one] {
+      base = one
+    } else {
+      break
+    }
+  }
+  let limits : @library.MathLimits = if @library.LimitsElem::of(base) is Some(l) {
+    if l.inline(chain) {
+      Always
+    } else {
+      Display
+    }
+  } else if @library.ScriptsElem::of(base) is Some(_) {
+    Never
+  } else if @library.OpElem::of(base) is Some(op) {
+    if op.limits(chain) {
+      Display
+    } else {
+      Never
+    }
+  } else if @library.ClassElem::of(base) is Some(class) {
+    @library.MathLimits::for_class(class.class())
+  } else {
+    match atom.node {
+      Chars({ text, .. }) | Nary(text, _, ..) if text.char_length() == 1 =>
+        @library.MathLimits::for_char(first_char(text).unwrap())
+      _ => Never
+    }
+  }
+  limits.active(chain)
+}
+
+///|
+/// Whether layout drew attachments as limits, centred under and over
+/// their base, or as scripts beside it, if their glyphs show it.
+fn MathReader::drawn_limits(
+  self : MathReader,
+  base : @library.Content,
+  attachments : Array[@library.Content],
+) -> Bool? {
+  let extent = (contents : Array[@library.Content], once : Bool) => {
+    let spans = []
+    contents.each(c => leaf_spans(c, spans))
+    let mut out : (Double, Double)? = None
+    for span in spans {
+      match (self.layout)(span) {
+        // Content drawn twice (a variable used twice) is not one place.
+        Some(e) if once && e.items > 1 => return None
+        Some(e) =>
+          out = match out {
+            None => Some((e.left, e.right))
+            Some((l, r)) =>
+              Some((@cmp.minimum(l, e.left), @cmp.maximum(r, e.right)))
+          }
+        None => if once { return None }
+      }
+    }
+    out
+  }
+  guard extent([base], true) is Some((left, right)) &&
+    extent(attachments, false) is Some((a_left, a_right)) else {
+    return None
+  }
+  let centre = (left + right) / 2.0
+  Some(((a_left + a_right) / 2.0 - centre).abs() < (right - left) / 4.0 + 0.5)
+}
+
+///|
+/// The spans of the symbols and text in content, which its glyphs carry.
+fn leaf_spans(content : @library.Content, out : Array[@syntax.Span]) -> Unit {
+  if content.is_(@library.sequence_elem()) {
+    @library.SequenceElem::children(content).each(c => leaf_spans(c, out))
+  } else if content.is_(@library.styled_elem()) {
+    leaf_spans(@library.StyledElem::child(content), out)
+  } else if @library.EquationElem::of(content) is Some(e) {
+    leaf_spans(e.body(), out)
+  } else if @library.LimitsElem::of(content) is Some(e) {
+    leaf_spans(e.body(), out)
+  } else if @library.ScriptsElem::of(content) is Some(e) {
+    leaf_spans(e.body(), out)
+  } else if @library.ClassElem::of(content) is Some(e) {
+    leaf_spans(e.body(), out)
+  } else if @library.OpElem::of(content) is Some(e) {
+    leaf_spans(e.text(), out)
+  } else if (
+      content.is_(@library.symbol_elem()) || content.is_(@library.text_elem())
+    ) &&
+    !content.span().is_detached() {
+    out.push(content.span())
+  }
+}
+
+///|
+fn first_char(s : StringView) -> Char? {
+  for c in s {
+    return Some(c)
+  }
+  None
+}
+
+///|
+/// An operator's name, upright as math rather than set as text.
+fn upright(name : Formula) -> Formula {
+  match name {
+    // A name with a space (`limsup`) stays normal text, which keeps it.
+    Chars({ look: Text, text, .. } as run) if !text.contains(" ") =>
+      Chars({ ..run, look: Styled(Roman, bold=false, italic=false), })
+    Row(nodes) => Row(nodes.map(upright))
+    other => other
+  }
+}
+
+///|
+/// The formula of an equation if it shows the characters that Typst drew,
+/// in any order and leaving out spaces. Set rules from outside the
+/// equation that change the delimiters of matrices, vectors or cases
+/// (`set math.mat(delim: "[")`) show in what Typst drew, and the formula
+/// takes them.
+fn match_drawn(formula : Formula, drawn : String) -> Formula? {
+  let got = drawn_chars(drawn)
+  let expected = drawn_chars(chars_of(formula))
+  if expected == got {
+    return Some(formula)
+  }
+  let (missing, extra) = difference(expected, got)
+  let pairs : Array[(Settable, String, String, Int32)] = []
+  settable_pairs(formula, pairs)
+  for pair in pairs {
+    let (kind, open, close, count) = pair
+    let delims = drawn_chars((open + close).repeat(count))
+    guard delims == missing else { continue }
+    // The delimiters Typst drew instead: an opening and a closing one, the
+    // same fence on both sides, or none. The repaired formula must show
+    // what Typst drew.
+    let (new_open, new_close) = match extra.length() {
+      0 => ("", "")
+      _ => {
+        let distinct = []
+        for c in extra {
+          if !distinct.contains(c) {
+            distinct.push(c)
+          }
+        }
+        let class = (c : Char) => @unicode.default_math_class(c)
+        match distinct {
+          [fence] if open != "" && close != "" =>
+            (fence.to_string(), fence.to_string())
+          // One side: an opening delimiter on the left, a closing one on
+          // the right (`cases(reverse: true)`), a fence where it was.
+          [one] if open == "" || close == "" => {
+            let one = one.to_string()
+            match class(one.get_char(0).unwrap()) {
+              Some(Opening) => (one, "")
+              Some(Closing) => ("", one)
+              _ if open == "" => ("", one)
+              _ => (one, "")
+            }
+          }
+          [a, b] if class(a) is Some(Opening) && class(b) is Some(Closing) =>
+            (a.to_string(), b.to_string())
+          [a, b] if class(b) is Some(Opening) && class(a) is Some(Closing) =>
+            (b.to_string(), a.to_string())
+          _ => continue
+        }
+      }
+    }
+    let repaired = with_delims(formula, kind, new_open, new_close)
+    if drawn_chars(chars_of(repaired)) == got {
+      return Some(repaired)
+    }
+  }
+  None
+}
+
+///|
+fn chars_of(formula : Formula) -> String {
+  let out = StringBuilder()
+  formula_chars(formula, out)
+  out.to_string()
+}
+
+///|
+/// The characters of text that are drawn, sorted.
+fn drawn_chars(text : String) -> Array[Char] {
+  // Layout draws a dotless letter as the letter with the font's `dtls`
+  // feature.
+  let out = text
+    .iter()
+    .filter(c => !math_blank(c))
+    .map(c => {
+      match c {
+        'ı' => 'i'
+        'ȷ' => 'j'
+        '𝚤' => '𝑖'
+        '𝚥' => '𝑗'
+        c => c
+      }
+    })
+    .to_array()
+  out.sort()
+  out
+}
+
+///|
+/// What sorted `a` has that sorted `b` has not, and the other way round.
+fn difference(a : Array[Char], b : Array[Char]) -> (Array[Char], Array[Char]) {
+  let only_a = []
+  let only_b = []
+  let mut i = 0
+  let mut j = 0
+  while i < a.length() || j < b.length() {
+    if j >= b.length() || (i < a.length() && a[i] < b[j]) {
+      only_a.push(a[i])
+      i += 1
+    } else if i >= a.length() || b[j] < a[i] {
+      only_b.push(b[j])
+      j += 1
+    } else {
+      i += 1
+      j += 1
+    }
+  }
+  (only_a, only_b)
+}
+
+///|
+/// The delimiters of a formula that set rules may change, with how many
+/// times each pair is there.
+fn settable_pairs(
+  formula : Formula,
+  out : Array[(Settable, String, String, Int32)],
+) -> Unit {
+  let opt = (f : Formula?) => if f is Some(f) { settable_pairs(f, out) }
+  match formula {
+    Delim(open~, close~, parts, settable~, ..) => {
+      if settable != Fixed {
+        match out.search_by(p => p.0 == settable) {
+          Some(i) => out[i] = (settable, open, close, out[i].3 + 1)
+          None => out.push((settable, open, close, 1))
+        }
+      }
+      parts.each(p => settable_pairs(p, out))
+    }
+    Row(nodes) | Aligned(nodes) => nodes.each(n => settable_pairs(n, out))
+    Matrix(rows, _) => rows.each(row => row.each(c => settable_pairs(c, out)))
+    Chars(_) | AlignPoint => ()
+    Frac(a, b, _) | Func(a, b) => {
+      settable_pairs(a, out)
+      settable_pairs(b, out)
+    }
+    Scripts(base, sub~, sup~) | PreScripts(base, sub~, sup~) => {
+      settable_pairs(base, out)
+      opt(sub)
+      opt(sup)
+    }
+    Limits(base, under~, over~) => {
+      settable_pairs(base, out)
+      opt(under)
+      opt(over)
+    }
+    Nary(_, sub~, sup~, body, ..) => {
+      opt(sub)
+      opt(sup)
+      settable_pairs(body, out)
+    }
+    Radical(index, body) => {
+      opt(index)
+      settable_pairs(body, out)
+    }
+    Accent(_, base) | Bar(base, ..) | Brace(_, base, ..) | Cancel(base, ..) =>
+      settable_pairs(base, out)
+  }
+}
+
+///|
+/// The formula with the settable delimiters `open` and `close` replaced.
+fn with_delims(
+  formula : Formula,
+  kind : Settable,
+  new_open : String,
+  new_close : String,
+) -> Formula {
+  let go = (f : Formula) => with_delims(f, kind, new_open, new_close)
+  let opt = (f : Formula?) => f.map(go)
+  match formula {
+    Delim(open=o, close=c, sep~, parts, settable~) => {
+      let parts = parts.map(go)
+      if settable == kind {
+        match parts {
+          // Delimiters set to none.
+          [part] if new_open == "" && new_close == "" => part
+          parts => Delim(open=new_open, close=new_close, sep~, parts, settable~)
+        }
+      } else {
+        Delim(open=o, close=c, sep~, parts, settable~)
+      }
+    }
+    Row(nodes) => Row(nodes.map(go))
+    Aligned(nodes) => Aligned(nodes.map(go))
+    Matrix(rows, align) => Matrix(rows.map(row => row.map(go)), align)
+    Chars(_) | AlignPoint => formula
+    Frac(a, b, kind) => Frac(go(a), go(b), kind)
+    Func(a, b) => Func(go(a), go(b))
+    Scripts(base, sub~, sup~) => Scripts(go(base), sub=opt(sub), sup=opt(sup))
+    PreScripts(base, sub~, sup~) =>
+      PreScripts(go(base), sub=opt(sub), sup=opt(sup))
+    Limits(base, under~, over~) =>
+      Limits(go(base), under=opt(under), over=opt(over))
+    Nary(op, sub~, sup~, limits~, body) =>
+      Nary(op, sub=opt(sub), sup=opt(sup), limits~, go(body))
+    Radical(index, body) => Radical(opt(index), go(body))
+    Accent(c, base) => Accent(c, go(base))
+    Bar(base, top~) => Bar(go(base), top~)
+    Brace(c, base, top~) => Brace(c, go(base), top~)
+    Cancel(base, up~, down~) => Cancel(go(base), up~, down~)
+  }
+}
+
+///|
+fn math_blank(c : Char) -> Bool {
+  c is (' ' | '\t' | '\n' | '\u{A0}' | '\u{205F}' | '\u{3000}') ||
+  c is ('\u{2000}'..<='\u{200B}')
+}
+
+///|
+/// The characters that Typst draws for a formula.
+fn formula_chars(formula : Formula, out : StringBuilder) -> Unit {
+  let opt = (f : Formula?) => if f is Some(f) { formula_chars(f, out) }
+  match formula {
+    Row(nodes) => nodes.each(n => formula_chars(n, out))
+    Chars(run) => out.write_string(run.drawn)
+    AlignPoint => ()
+    Frac(num, den, kind) => {
+      formula_chars(num, out)
+      formula_chars(den, out)
+      match kind {
+        Linear => out.write_char('/')
+        Skewed => out.write_char('\u{2044}')
+        Bar | NoBar => ()
+      }
+    }
+    Scripts(base, sub~, sup~) | PreScripts(base, sub~, sup~) => {
+      formula_chars(base, out)
+      opt(sub)
+      opt(sup)
+    }
+    Limits(base, under~, over~) => {
+      formula_chars(base, out)
+      opt(under)
+      opt(over)
+    }
+    Nary(op, sub~, sup~, body, ..) => {
+      out.write_string(op)
+      opt(sub)
+      opt(sup)
+      formula_chars(body, out)
+    }
+    Func(name, body) => {
+      formula_chars(name, out)
+      formula_chars(body, out)
+    }
+    Delim(open~, close~, sep~, parts, ..) => {
+      out.write_string(open)
+      out.write_string(close)
+      for i, part in parts {
+        if i > 0 {
+          out.write_string(sep)
+        }
+        formula_chars(part, out)
+      }
+    }
+    Radical(index, body) => {
+      out.write_char('√')
+      opt(index)
+      formula_chars(body, out)
+    }
+    Matrix(rows, _) => rows.each(row => row.each(c => formula_chars(c, out)))
+    Aligned(lines) => lines.each(l => formula_chars(l, out))
+    Accent(c, base) | Brace(c, base, ..) => {
+      out.write_string(c)
+      formula_chars(base, out)
+    }
+    Bar(base, ..) | Cancel(base, ..) => formula_chars(base, out)
+  }
+}

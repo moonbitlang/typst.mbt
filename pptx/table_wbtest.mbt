@@ -982,9 +982,9 @@ test "cell text: small insets, inline fills, numbered lists, em insets" {
       #|text "x"
       #|table 10,10 cols 80 80 rows 17.51
       #|  cell 0,0 lines #000000 1
-      #|    text "𝑥 + 𝑦" inset 5 0.05 5 2.8
+      #|    text "$𝑥 + 𝑦$" inset 5 0.05 5 2.8
       #|  cell 0,1 lines #000000 1
-      #|    text "𝑧" inset 5 0.05 5 2.8
+      #|    text "$𝑧$" inset 5 0.05 5 2.8
       #|
     ),
   )

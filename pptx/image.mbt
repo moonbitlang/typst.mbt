@@ -29,8 +29,9 @@ priv struct Crop {
 ///|
 /// The pictures on a page, in drawing order.
 ///
-/// Images in equations wait for their phase, as their shapes do (plan
-/// §5). An image in a table's cell is a picture over the table.
+/// An image in an equation is left out: PowerPoint's equations cannot
+/// hold one, so the equation is text, with a warning. An image in a
+/// table's cell is a picture over the table.
 fn plan_pictures(
   page : PageModel,
   fit : PageFit,

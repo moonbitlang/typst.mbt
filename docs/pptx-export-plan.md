@@ -269,9 +269,9 @@ XML.
     code, inline equations, inline quotes and footnote markers.
   - The rest of a paragraph split by an overlapping end tag (formatting
     across a paragraph break) goes back into that paragraph.
-  - A shape or image separates paragraphs. So does a display equation,
-    which is left out until OMML (§3.4) because its pieces in drawing order
-    are not its text.
+  - A shape or image separates paragraphs. A display equation is a
+    paragraph of its own (§3.4); a list item's label before it stays a
+    paragraph of its own, as before a figure.
   - Consecutive paragraphs share a box when they are in the same container,
     the same column and at the same angle, neither is a heading, and the
     space between them is at most two line spacings (and within
@@ -454,8 +454,8 @@ XML.
     alpha is flattened over white, since PowerPoint draws highlights opaque.
   - Synthesised `sub`/`super` shrink the text, so the run is written at the
     size of the text next to it, with `baseline` −25% / +30% (PowerPoint's
-    own). OpenType `subs`/`sups` keep their size. Until equations are OMML,
-    inline equations are linearised: the pieces above and below a
+    own). OpenType `subs`/`sups` keep their size. An equation that stays
+    text (§3.4) is linearised: the pieces above and below a
     fraction's bar (a horizontal line in the equation), within its width,
     become `num/den`, with parentheses around a part that holds an
     operator, inner fractions first; smaller pieces over or under a piece
@@ -490,8 +490,6 @@ XML.
     `latin`/`ea`/`cs` fonts, as a hand-made file has, needs the faces
     chosen per script slot (planned with phase 5's font work).
   - A centred page with no line at a margin gets Typst's default margins.
-  - Inline equations are runs until OMML: a fraction reads as a
-    superscript and a subscript.
   - Text in a highlight that font fallback split, or a highlight with
     `extent`, `radius` or `stroke`, is not recognised as highlighted: its
     shape is drawn behind the text instead.
@@ -672,7 +670,8 @@ XML.
     at its last item: a shape drawn after text is on top of it, and an
     inline box's fill is under its line.
   - Decorations are run properties (§3.2); shapes in tables are drawn
-    over the table, and shapes in equations wait for phase 8.
+    over the table. An equation's lines are its OMML's, or `num/den` in
+    the runs of an equation kept as text.
 - **Text in shapes:**
   - A paragraph is drawn on the last shape drawn before it whose box holds
     the glyphs of each of its items; the page's background and watermark
@@ -766,26 +765,98 @@ XML.
     on its longer side, as large as it may be shown). PDF images become
     SVG through `hayro_svg`, the same way.
   - Media goes through `embed_image_mut`, which de-duplicates by content.
-  - Known limits: alt text (office.mbt's `Picture` has no `descr` yet),
-    and images in equations, which wait for phase 8. Images in table
-    cells are pictures over the table.
+  - Known limits: alt text (office.mbt's `Picture` has no `descr` yet).
+    An image in an equation is left out (the equation is text, with a
+    warning). Images in table cells are pictures over the table.
   - Verification note: LibreOffice's PDF export drops SVG gradients,
     also for an SVG file on its own; its screen rendering draws them.
-- **Equations:**
+- **Equations** (`math.mbt`, `omml.mbt`):
   - The MathML route is dropped. `html/mathml.mbt` needs an engine and style
     chain that a `PagedDocument` doesn't have. It also drops skewed
     fractions, bars, cancel, matrix augment and equation numbers, which OMML
-    can express.
-  - Convert to OMML directly.
-    - Preferred: from the math layout items (`MathItem`, 18 `MathKind`
-      variants), kept per equation location during layout behind an
-      export option.
-    - Fallback: from `EquationElem.body` in the tag, for when no items were
-      kept. This handles the standard math syntax but not `context` or
-      custom show rules.
-  - Inline equations sit in the paragraph as `MathContent`. Display equations
-    get their own paragraph in `m:oMathPara`.
-  - Constructs that can't be mapped use OMML's linear format, with a warning.
+    can express. Keeping the math layout items (`MathItem`) per equation
+    during layout would tie export to layout caches; the equation's tag
+    holds its element, and Typst resolves its items from the same elements.
+  - `math.mbt` reads `EquationElem.body` into a `Formula`, OMML's
+    structures as a tree, once the equation's text is collected (the
+    collector's `EquationDrawing`). It follows `resolve_equation`'s
+    decisions, with the library's own styles for scripts, fractions and
+    cells (`style_for_*`):
+    - attachments merge as Typst merges them, nested ones included; where
+      layout drew them decides between limits (`m:limLow`/`m:limUpp`),
+      centred under and over the base, and scripts (`m:sSub`/`m:sSup`/
+      `m:sSubSup`; `m:sPre` for pre-scripts) beside it: each glyph carries
+      the span of its symbol, so styles from outside the equation
+      (`math.display` on inline equations, `set math.limits`) show. Without
+      spans (`eval`, content drawn twice), `MathLimits` decides with the
+      equation's size;
+    - a large operator in `m:nary` takes what follows it up to a relation,
+      a binary operator, punctuation, an alignment point or a line break
+      as its operand, its limits under and
+      over it (`undOvr`) or beside it (`subSup`); an `op` is `m:func` with
+      the piece after it;
+    - `lr` is `m:d`, with `mid` as its separator when they are one
+      character; matrices and vectors are `m:m` in their delimiters, cases
+      an `m:eqArr` after a brace; fractions are `m:f` (`skw`, `lin` with
+      the parentheses layout puts back, `noBar` for a binomial); roots,
+      accents, over/underlines (`m:bar`), braces (`m:groupChr`, with the
+      annotation as a limit) and cancel (`m:borderBox` strikes); line
+      breaks in a sub-formula (a sum's stacked conditions) stack it in an
+      `m:eqArr`;
+    - letters keep Typst's style (`MathStyle::select`): OMML's default
+      where it shows Typst's italic (Latin letters and lowercase Greek),
+      else `m:sty`/`m:scr` where OMML styles the letter (Latin letters and
+      digits, Greek in roman faces), else the character Typst styled
+      (`bb(pi)`, `planck`, a styled operator as `bb(sum)`); quoted text is
+      `m:nor`, and operators stay out of it and out of bold runs; spacing
+      is Unicode's spaces, without weak spacing at a row's edges; a `text`
+      fill inside the equation colours its runs;
+    - a display equation's lines with alignment points are one `m:eqArr`
+      (`&` in a run, Word's form); without, each line is an `m:oMath`.
+  - The tag holds no style chain, so set rules from outside the equation
+    and show rules reach only the layout. The formula must show the
+    characters Typst drew for the equation (in any order, without
+    spaces); delimiters that set rules changed for an element's default
+    ones (`set math.mat(delim: "[")`, one element kind at a time, an
+    opening delimiter on the left and a closing one on the right) are taken
+    from the drawing. Any other difference, or an element OMML has no
+    structure for (`box`, `context`, images), keeps the equation as text
+    (linearised runs, §3.2) with a warning; so do warnings for what OMML
+    leaves out only when the equation is OMML. A numbered equation's
+    number is the text whose glyphs come from none of the equation's
+    content: it stays text beside the equation.
+  - Inline equations are one `MathContent` piece in the paragraph, where
+    their first item is; a break that layout made inside one is
+    PowerPoint's to make. Its size is that of its largest text, or of the
+    text beside it when all of it is smaller (a fraction alone), and its
+    colour that of most of its glyphs. A display equation is a paragraph of
+    its own, `m:oMathPara` when nothing else is in it (`jc` `center` for
+    several lines, which Typst centres each), centred in the column that
+    ends where the box does and starts where a list item's or indented
+    block's text does (within 0.25 em: layout centres the equation with
+    the space around its fractions), else aligned to the margin it is at.
+    An equation's pieces are one line, whatever their baselines (a tall
+    delimiter's is at its bottom piece), and a delimiter assembled from
+    pieces is as wide as its widest piece. Its line is as tall as the
+    equation above its baseline, so that the box holds it.
+  - Runs and structures carry DrawingML run properties as PowerPoint
+    writes them: Cambria Math, the size of the equation's largest text,
+    its colour. The `mc:Fallback` run, for viewers without OMML
+    (LibreOffice and Keynote read only it), is the equation as Typst draws
+    its characters, with Unicode superscripts and subscripts where they
+    have the script's characters, else close to UnicodeMath.
+  - Verification: LibreOffice Impress shows only the fallback; LibreOffice
+    Writer reads OMML in DOCX, so the deck's equations are checked by
+    rendering them in a DOCX (it shows `&` and a `lim` under an `m:func`
+    name, both PowerPoint's own forms, less well).
+  - Known limits: cancel lines at an angle, matrix augmentation lines and
+    `lr(size:)` are not kept. Other `set math.*` rules from outside the
+    equation that keep its characters (`cancel(cross:)`, `mat(align:)`,
+    `cases(gap:)`) are not seen, and a display style on an inline equation
+    only moves its limits (OMML has no display style inline). A display
+    equation kept as text is its runs in drawing order (a matrix reads by
+    column). An absolute `h` in an equation is in em of the equation's own
+    `text` size.
 - **Code (`raw` blocks):** a monospace text box, with syntax colours as run
   colours and lines as paragraphs.
 - **Links** (`link.mbt`):
@@ -1059,6 +1130,10 @@ in phase V.
    back to one slide per page with a warning otherwise.
 3. Weights other than regular and bold: use the full face name (exact, but
    depends on installed fonts) or round to regular/bold (portable)?
-4. Equations: keep `MathItem`s per equation during layout behind an export
-   option (preferred), or convert from `EquationElem.body` only?
+4. ~~Equations: keep `MathItem`s per equation during layout, or convert
+   from `EquationElem.body`?~~ Decided in phase 8: from the body, checked
+   against the layout (§3.4). Keeping items would make the export an output
+   of layout, tied to its caches; the drawing settles what the body leaves
+   open (limits, delimiters, the number). Revisit if styles from outside
+   equations that keep their characters turn out to matter in real decks.
 5. CLI timing. Recommendation: library and `doc/` first.

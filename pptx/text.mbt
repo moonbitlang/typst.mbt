@@ -130,6 +130,34 @@ priv enum Piece {
   Run(String, RunStyle)
   /// A line break that PowerPoint would not make itself.
   LineBreak(RunStyle)
+  /// An equation, in the style of its text.
+  Math(EquationPlan, RunStyle)
+}
+
+///|
+/// An equation that PowerPoint's equations show.
+priv struct EquationPlan {
+  formula : Formula
+  /// Whether it is a block of its own.
+  display : Bool
+  /// Whether a paragraph holds it already: the rest of its items are in
+  /// it.
+  mut placed : Bool
+}
+
+///|
+/// An equation while its text is collected: what Typst drew for it.
+priv struct EquationDrawing {
+  equation : @library.EquationElem
+  display : Bool
+  span : @syntax.Span
+  /// If it has a number, which is not part of it: the spans of its content,
+  /// which the number's text has none of.
+  numbered : Set[@syntax.Span]?
+  /// The characters Typst drew for it, in drawing order.
+  drawn : StringBuilder
+  /// Where its glyphs are, by their source.
+  glyphs : Map[@syntax.Span, DrawnExtent]
 }
 
 ///|
@@ -174,10 +202,12 @@ priv struct Context {
   highlight : Rgba?
   /// -1 in a subscript, 1 in a superscript.
   script : Int32
-  /// The inline equation the item is part of, numbered from 1; 0 outside
+  /// The equation the item is part of, numbered from 1; 0 outside
   /// equations. An equation's pieces are placed freely and stay on their
   /// line.
   equation : Int32
+  /// Whether the equation is a block of its own, which is a paragraph.
+  display : Bool
   /// The table or grid cell the item is in.
   cell : Block?
   /// Whether the item is code.
@@ -316,7 +346,11 @@ priv struct Collector {
   mut drawn_over : Bool
   /// The last paragraph started, which a continuation goes on.
   mut last_par : TextUnit?
-  mut equations : Int32
+  /// The page's equations, by number, if PowerPoint can show them.
+  equations : Array[EquationPlan?]
+  /// What Typst drew for the page's equations, by number, until they are
+  /// checked.
+  drawings : Array[EquationDrawing?]
   /// A list item's label, which goes into the item's first paragraph if
   /// that is in the list's box; otherwise it is a paragraph of its own
   /// (`flush_label`).
@@ -342,7 +376,8 @@ fn plan_text(
     side: None,
     drawn_over: false,
     last_par: None,
-    equations: 0,
+    equations: [],
+    drawings: [],
     label: None,
   }
   let ctx = {
@@ -352,6 +387,7 @@ fn plan_text(
     highlight: None,
     script: 0,
     equation: 0,
+    display: false,
     cell: None,
     code: false,
     backdrop: false,
@@ -403,7 +439,7 @@ fn plan_text(
   fit_to_surfaces(units, surfaces, shapes)
   let paragraphs = plan_markers(
     units.mapi((i, unit) => {
-      ..analyse(unit),
+      ..analyse(unit, collector.equations),
       surface: surfaces[i].map(k => shapes[k].order),
       slot: units[i].slot,
     }),
@@ -453,10 +489,12 @@ fn Collector::walk(
   for i, child in block.children {
     match child {
       Leaf({ item: Text(text), pos, region, order, }) => {
+        let ctx = self.number(text, ctx)
         // Text outside paragraphs goes on while it stays in the frame it
         // started in (an inline box is in it, another block is not), or
         // goes on the same line out of the inline box it started in.
         let item = self.item(text, pos, region, order, ctx)
+        self.draw(item)
         if self.open is Some(unit) &&
           physical_equal(unit.container, container) &&
           (unit.items.is_empty() || goes_on(unit.items, item)) {
@@ -487,9 +525,22 @@ fn Collector::walk(
       Leaf(_) => ()
       Sub(sub) =>
         match sub.kind {
-          // Until equations become OMML (plan §3.4), a display equation is
-          // left out: its pieces in drawing order are not its text.
-          Equation(true) => self.barrier()
+          // A display equation is a paragraph of its own.
+          Equation(true) => {
+            self.close()
+            // A list item's label stays apart, as before a figure.
+            self.flush_label()
+            let ctx = self.within(sub, ctx)
+            self.start(container, ctx, Body, None)
+            self.walk(sub, container, ctx)
+            self.close()
+            self.check(ctx.equation)
+          }
+          Equation(false) => {
+            let ctx = self.within(sub, ctx)
+            self.walk(sub, container, ctx)
+            self.check(ctx.equation)
+          }
           // The rest of a paragraph that an overlapping end tag split.
           Par if sub.continued && self.continues(sub, container) => {
             self.gather(sub, self.within(sub, ctx))
@@ -526,12 +577,8 @@ fn Collector::walk(
           // Inline content continues the text around it. Text with no
           // paragraph has an image only in an inline box: a block image
           // would make paragraphs of the text around it.
-          Inline(_)
-          | Footnote
-          | Code(false)
-          | Equation(false)
-          | Quote(false)
-          | Image => self.walk(sub, container, self.within(sub, ctx))
+          Inline(_) | Footnote | Code(false) | Quote(false) | Image =>
+            self.walk(sub, container, self.within(sub, ctx))
           _ => {
             self.close()
             // A list's items and nested lists share its boxes.
@@ -665,15 +712,24 @@ fn frame_of(items : ArrayView[Item]) -> Region? {
 fn Collector::gather(self : Collector, block : Block, ctx : Context) -> Unit {
   for child in block.children {
     match child {
-      Leaf({ item: Text(text), pos, region, order, }) =>
-        self.add(self.item(text, pos, region, order, ctx))
+      Leaf({ item: Text(text), pos, region, order, }) => {
+        let item = self.item(text, pos, region, order, self.number(text, ctx))
+        self.draw(item)
+        self.add(item)
+      }
       Leaf({ item: Shape(shape, _), pos, region, .. }) if ctx.equation != 0 =>
         self.rule(shape, pos, region, ctx)
       Leaf({ item: Image(_, size, _), pos, region, .. }) if ctx.equation == 0 =>
         self.hole((0.0, 0.0, size.x.to_pt(), size.y.to_pt()), pos, region)
       Leaf({ item: Shape(shape, _), pos, region, .. }) =>
         self.hole(geometry_bounds(shape.geometry), pos, region)
-      Leaf(_) | Sub({ kind: Equation(true), .. }) => ()
+      Leaf(_) => ()
+      // A display equation in a heading or a `par` is in its paragraph.
+      Sub({ kind: Equation(_), .. } as sub) => {
+        let ctx = self.within(sub, ctx)
+        self.gather(sub, ctx)
+        self.check(ctx.equation)
+      }
       Sub(sub) => self.gather(sub, self.within(sub, ctx))
     }
   }
@@ -877,9 +933,34 @@ fn Collector::within(self : Collector, block : Block, ctx : Context) -> Context 
     Inline(Link) => { ..ctx, link: self.links.within(block, ctx.link), }
     Inline(Sub) => { ..ctx, script: -1, }
     Inline(Super) => { ..ctx, script: 1, }
-    Equation(false) => {
-      self.equations += 1
-      { ..ctx, equation: self.equations, }
+    Equation(display) => {
+      self.equations.push(None)
+      self.drawings.push(
+        block.elem
+        .bind(@library.EquationElem::of)
+        .map(equation => {
+          equation,
+          display,
+          span: block.span(),
+          numbered: if display &&
+            equation.numbering(@library.StyleChain::empty()) is Some(_) {
+            let spans = Set([])
+            equation
+            .body()
+            .traverse(c => {
+              spans.insert(c.span())
+              true
+            })
+            |> ignore
+            Some(spans)
+          } else {
+            None
+          },
+          drawn: StringBuilder(),
+          glyphs: {},
+        }),
+      )
+      { ..ctx, equation: self.equations.length(), display, }
     }
     TableCell(_) | GridCell(_) => { ..ctx, cell: Some(block), }
     Code(_) => { ..ctx, code: true, }
@@ -990,7 +1071,7 @@ fn Collector::item(
     scale,
     x,
     y,
-    width: text.width().to_pt() * scale,
+    width: item_width(text, ctx) * scale,
     frame_x: column_of(region.frame(), self.fit, angle),
     tracking: tracking_of(text),
     source: text,
@@ -1075,4 +1156,129 @@ fn Collector::paint(
       { r: 0, g: 0, b: 0, a: 255, }
     }
   }
+}
+
+///|
+/// The text of an equation's number is not the equation's: none of its
+/// glyphs comes from the equation's content.
+fn Collector::number(
+  self : Collector,
+  text : @library.TextItem,
+  ctx : Context,
+) -> Context {
+  guard ctx.equation != 0 &&
+    self.drawings[ctx.equation - 1] is Some(drawing) &&
+    drawing.numbered is Some(spans) &&
+    !text.glyphs.is_empty() &&
+    text.glyphs
+    .iter()
+    .all(g => !g.span.is_detached() && !spans.contains(g.span)) else {
+    return ctx
+  }
+  { ..ctx, equation: 0, display: false, }
+}
+
+///|
+/// Note an equation's item: its characters, and where its glyphs are.
+fn Collector::draw(self : Collector, item : Item) -> Unit {
+  guard item.ctx.equation != 0 &&
+    self.drawings[item.ctx.equation - 1] is Some(drawing) else {
+    return
+  }
+  let text = item.source
+  drawing.drawn.write_string(text.text)
+  let to_pt = text.size.to_pt() * item.scale
+  let seen : Set[@syntax.Span] = Set([])
+  let mut cursor = item.x
+  for glyph in text.glyphs {
+    let at = cursor + glyph.x_offset.get() * to_pt
+    let advance = glyph.x_advance.get() * to_pt
+    // A piece of an assembled delimiter has no advance.
+    let (left, right) = match text.font.glyph_bounding_box(glyph.id) {
+      Some(rect) =>
+        (
+          at + text.font.to_em(rect.x_min.to_double()).get() * to_pt,
+          at + text.font.to_em(rect.x_max.to_double()).get() * to_pt,
+        )
+      None => (at, at + advance)
+    }
+    cursor += advance
+    guard !glyph.span.is_detached() else { continue }
+    match drawing.glyphs.get(glyph.span) {
+      Some(extent) => {
+        extent.left = @cmp.minimum(extent.left, left)
+        extent.right = @cmp.maximum(extent.right, right)
+        if !seen.contains(glyph.span) {
+          extent.items += 1
+        }
+      }
+      None => drawing.glyphs[glyph.span] = { left, right, items: 1, }
+    }
+    seen.insert(glyph.span)
+  }
+}
+
+///|
+/// Read an equation into a formula for PowerPoint, unless its formula
+/// cannot show what Typst drew: set rules from outside the equation and
+/// show rules reach only the layout. Then it stays text, with a warning.
+fn Collector::check(self : Collector, equation : Int32) -> Unit {
+  guard self.drawings[equation - 1] is Some(drawing) else { return }
+  self.drawings[equation - 1] = None
+  guard drawing.drawn.to_string() is drawn && drawn != "" else { return }
+  let span = drawing.span
+  let layout = (span : @syntax.Span) => drawing.glyphs.get(span)
+  match read_equation(drawing.equation, drawing.display, layout) {
+    Ok((formula, lost)) =>
+      match match_drawn(formula, drawn) {
+        Some(formula) => {
+          for what in lost {
+            self.warnings.once(
+              span,
+              "PowerPoint's equations have no \{what}",
+              hint="the equation leaves them out",
+            )
+          }
+          self.equations[equation - 1] = Some({
+            formula,
+            display: drawing.display,
+            placed: false,
+          })
+        }
+        None =>
+          self.warnings.once(
+            span,
+            "PPTX export could not match an equation to its layout",
+            hint="the equation is text; rules from outside it, such as show rules, may change it",
+          )
+      }
+    Err(name) =>
+      self.warnings.once(
+        span,
+        "PowerPoint's equations cannot hold `\{name}`",
+        hint="the equation is text",
+      )
+  }
+}
+
+///|
+/// A text item's width. The pieces of a delimiter that math layout
+/// assembled have no advance; the delimiter is as wide as its widest piece
+/// (`assemble` in `layout/math_glyph.mbt`).
+fn item_width(text : @library.TextItem, ctx : Context) -> Double {
+  let width = text.width().to_pt()
+  guard ctx.equation != 0 else { return width }
+  let to_pt = text.size.to_pt()
+  let mut cursor = 0.0
+  let mut reach = width
+  for glyph in text.glyphs {
+    let advance = text.font
+      .x_advance(glyph.id)
+      .map(em => em.get())
+      .unwrap_or(0.0)
+    let at = cursor + glyph.x_offset.get() * to_pt
+    reach = @cmp.maximum(reach, at + advance * to_pt)
+    cursor += glyph.x_advance.get() * to_pt
+  }
+  reach
 }

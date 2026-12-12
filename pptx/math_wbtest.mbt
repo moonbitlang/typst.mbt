@@ -1,0 +1,648 @@
+///|
+/// The equations of a page's text, in compact OMML: a run is its text,
+/// after its OMML style in brackets; a property with a value is
+/// `name=value`; DrawingML's run properties are left out. Warnings follow.
+fn equations(markup : String, fallback~ : Bool = false) -> String raise {
+  let report = @doc.Document([@doc.Markup(markup)]).compile_paged(
+    @doc.DocWorld::in_memory(),
+  )
+  guard report.errors.length() == 0 else {
+    fail(report.errors.map(e => e.message).join(" | "))
+  }
+  let document = report.unwrap()
+  let warnings = Warnings::new()
+  let plan = plan_deck(
+    document.info(),
+    walk(document),
+    PptxOptions::default(),
+    warnings,
+  )
+  let out = StringBuilder()
+  for slide in plan.slides {
+    for shape in slide.shapes {
+      guard shape.text() is Some(text) else { continue }
+      for par in text.paragraphs {
+        for piece in par.pieces {
+          guard piece is Math(equation, style) else { continue }
+          let text = { size: style.size, color: style.color, lang: style.lang, }
+          let display = equation.display && par.pieces.length() == 1
+          let omml = omml_of(equation.formula, text, display~, align=par.align)
+          out.write_string(
+            if fallback {
+              linear(equation.formula)
+            } else {
+              compact(omml)
+            },
+          )
+          out.write_string("\n")
+        }
+      }
+    }
+  }
+  for diag in warnings.diagnostics() {
+    out.write_string("warning: \{diag.message}\n")
+  }
+  out.to_string()
+}
+
+///|
+fn compact(element : @xml.XmlElement) -> String {
+  let name = element.name.local_name
+  let value = element.attributes.iter().find_first(a => a.0.local_name == "val")
+  let children = element.children.filter(node => {
+    match node {
+      Element(child) =>
+        child.name.uri == @oxml.math_ns && child.name.local_name != "ctrlPr"
+      Text(_) => true
+      _ => false
+    }
+  })
+  match (name, value, children) {
+    ("r", _, _) => {
+      let style = children
+        .filter_map(n => {
+          if n is Element({ name, .. } as e) && name.local_name == "rPr" {
+            Some(e)
+          } else {
+            None
+          }
+        })
+        .map(e => {
+          e.children
+          .filter_map(n => if n is Element(e) { Some(compact(e)) } else { None })
+          .join(" ")
+        })
+      let text = children
+        .filter_map(n => {
+          if n is Element({ name, children, .. }) && name.local_name == "t" {
+            Some(children)
+          } else {
+            None
+          }
+        })
+        .map(c => c.map(n => if n is Text(t) { t } else { "" }).join(""))
+        .join("")
+      let style = if style.is_empty() {
+        ""
+      } else {
+        "[" + style.join(" ") + "]"
+      }
+      style + repr(text)
+    }
+    (_, Some((_, v)), []) => "\{name}=\{v}"
+    (_, _, []) => name
+    _ => {
+      let inner = children.filter_map(node => {
+        match node {
+          Element(child) => {
+            let s = compact(child)
+            // Properties with nothing but run properties say nothing.
+            if child.name.local_name.has_suffix("Pr") &&
+              s == child.name.local_name {
+              None
+            } else {
+              Some(s)
+            }
+          }
+          Text(t) => Some(repr(t))
+          _ => None
+        }
+      })
+      if inner.is_empty() {
+        name
+      } else {
+        "\{name}(\{inner.join(" ")})"
+      }
+    }
+  }
+}
+
+///|
+test "scripts, primes and pre-scripts" {
+  inspect(
+    equations(
+      (
+        #|$x^2$ $x_i^2$ $x'$ $f''(x)$ $x'^2$ $attach(x, tl: a, bl: b, tr: c)$
+      ),
+    ),
+    content=(
+      #|oMath(sSup(e("x") sup("2")))
+      #|oMath(sSubSup(e("x") sub("i") sup("2")))
+      #|oMath(sSup(e("x") sup("′")))
+      #|oMath(sSup(e("f") sup("″")) d(e("x")))
+      #|oMath(sSup(e("x") sup("′2")))
+      #|oMath(sPre(sub("b") sup("a") e(sSup(e("x") sup("c")))))
+      #|
+    ),
+  )
+}
+
+///|
+test "fractions and binomials" {
+  inspect(
+    equations(
+      (
+        #|$a/b$ $(a+b)/c$ $frac(a, b, style: "skewed")$
+        #|$frac(a + b, c, style: "horizontal")$ $binom(n, k)$ $binom(n, k, l)$
+      ),
+    ),
+    content=(
+      #|oMath(f(num("a") den("b")))
+      #|oMath(f(num("a+b") den("c")))
+      #|oMath(f(fPr(type=skw) num("a") den("b")))
+      #|oMath(f(fPr(type=lin) num("a+b") den("c")))
+      #|oMath(d(e(f(fPr(type=noBar) num("n") den("k")))))
+      #|oMath(d(e(f(fPr(type=noBar) num("n") den("k" "," "l")))))
+      #|
+    ),
+  )
+}
+
+///|
+test "large operators take what follows them up to a relation" {
+  inspect(
+    equations(
+      (
+        #|$sum_(i=0)^n i^2 = x$ $integral_0^1 f(x) dif x$ $sum a + sum b$
+        #|$ sum_(i=0)^n a_i $ $ limits(integral)_0^1 x $ $ scripts(sum)_i x $
+        #|$ product = 1 $ $ union.big x $
+      ),
+    ),
+    content=(
+      #|oMath(nary(naryPr(chr=∑ limLoc=subSup) sub("i=0") sup("n") e(sSup(e("i") sup("2")))) "=x")
+      #|oMath(nary(naryPr(chr=∫ limLoc=subSup) sub("0") sup("1") e("f" d(e("x")) " " [sty=p]"d" "x")))
+      #|oMath(nary(naryPr(chr=∑ limLoc=subSup subHide=1 supHide=1) sub sup e("a")) "+" nary(naryPr(chr=∑ limLoc=subSup subHide=1 supHide=1) sub sup e("b")))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(nary(naryPr(chr=∑ limLoc=undOvr) sub("i=0") sup("n") e(sSub(e("a") sub("i"))))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(nary(naryPr(chr=∫ limLoc=undOvr) sub("0") sup("1") e("x"))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(nary(naryPr(chr=∑ limLoc=subSup supHide=1) sub("i") sup e("x"))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(nary(naryPr(chr=∏ limLoc=undOvr subHide=1 supHide=1) sub sup e) "=1"))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(nary(naryPr(chr=⋃ limLoc=undOvr subHide=1 supHide=1) sub sup e("x"))))
+      #|
+    ),
+  )
+}
+
+///|
+test "operators' names take the piece after them" {
+  inspect(
+    equations(
+      (
+        #|$sin x$ $lim_(x -> 0) f(x)$ $ lim_(x -> 0) f(x) $ $log_2 x$
+        #|$max(a, b)$ $sin = 1$ $op("argmax", limits: #true)_x y$
+      ),
+    ),
+    content=(
+      #|oMath(func(fName([sty=p]"sin") e("x")))
+      #|oMath(func(fName(sSub(e([sty=p]"lim") sub("x→0"))) e("f")) d(e("x")))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(func(fName(limLow(e([sty=p]"lim") lim("x→0"))) e("f")) d(e("x"))))
+      #|oMath(func(fName(sSub(e([sty=p]"log") sub("2"))) e("x")))
+      #|oMath(func(fName([sty=p]"max") e(d(e("a,b")))))
+      #|oMath([sty=p]"sin" "=1")
+      #|oMath(func(fName(sSub(e([sty=p]"argmax") sub("x"))) e("y")))
+      #|
+    ),
+  )
+}
+
+///|
+test "delimiters, separators and roots" {
+  inspect(
+    equations(
+      (
+        #|$(x)$ $[a, b)$ $|x|$ $lr(chevron.l a mid(|) b chevron.r)$
+        #|$abs(x) + norm(y)$ $( a$ $sqrt(x)$ $root(3, x)$ $floor(x/2)$
+      ),
+    ),
+    content=(
+      #|oMath(d(e("x")))
+      #|oMath(d(dPr(begChr=[) e("a,b")))
+      #|oMath("|x|")
+      #|oMath(d(dPr(begChr=⟨ endChr=⟩) e("a") e("b")))
+      #|oMath(d(dPr(begChr=| endChr=|) e("x")) "+" d(dPr(begChr=‖ endChr=‖) e("y")))
+      #|oMath("(a")
+      #|oMath(rad(radPr(degHide=1) deg e("x")))
+      #|oMath(rad(deg("3") e("x")))
+      #|oMath(d(dPr(begChr=⌊ endChr=⌋) e(f(num("x") den("2")))))
+      #|
+    ),
+  )
+}
+
+///|
+test "matrices, vectors and cases" {
+  inspect(
+    equations(
+      (
+        #|$mat(1, 2; 3, 4)$ $mat(delim: "[", align: #left, a, b; c)$
+        #|$mat(delim: #none, a)$ $vec(1, 2)$
+        #|$cases(x & "if" x > 0, 0 & "else")$ $cases(reverse: #true, a, b)$
+        #|$mat(augment: #1, 1, 2; 3, 4)$
+      ),
+    ),
+    content=(
+      #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e("1") e("2")) mr(e("3") e("4"))))))
+      #|oMath(d(dPr(begChr=[ endChr=]) e(m(mPr(mcs(mc(mcPr(count=2 mcJc=left)))) mr(e("a") e("b")) mr(e("c") e)))))
+      #|oMath(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("a"))))
+      #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("1")) mr(e("2"))))))
+      #|oMath(d(dPr(begChr={ endChr=) e(eqArr(e("x" "&" [nor]"if" "x>0") e("0" "&" [nor]"else")))))
+      #|oMath(d(dPr(begChr= endChr=}) e(eqArr(e("a") e("b")))))
+      #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e("1") e("2")) mr(e("3") e("4"))))))
+      #|warning: PowerPoint's equations have no augmentation lines
+      #|
+    ),
+  )
+}
+
+///|
+test "accents, lines, braces and cancels" {
+  inspect(
+    equations(
+      (
+        #|$hat(x)$ $tilde(a b)$ $arrow(F)$ $overline(z)$ $underline(y)$
+        #|$overbrace(a + b, "sum")$ $underbracket(c)$ $overparen(d, e)$
+        #|$cancel(x)$ $cancel(y, inverted: #true)$ $cancel(z, cross: #true)$
+        #|$cancel(w, angle: #45deg)$
+      ),
+    ),
+    content=(
+      #|oMath(acc(accPr(chr=̂) e("x")))
+      #|oMath(acc(accPr(chr=̃) e("ab")))
+      #|oMath(acc(accPr(chr=⃗) e("F")))
+      #|oMath(bar(barPr(pos=top) e("z")))
+      #|oMath(bar(barPr(pos=bot) e("y")))
+      #|oMath(limUpp(e(groupChr(groupChrPr(chr=⏞ pos=top vertJc=bot) e("a+b"))) lim([nor]"sum")))
+      #|oMath(groupChr(groupChrPr(chr=⎵ pos=bot vertJc=top) e("c")))
+      #|oMath(limUpp(e(groupChr(groupChrPr(chr=⏜ pos=top vertJc=bot) e("d"))) lim("e")))
+      #|oMath(borderBox(borderBoxPr(hideTop=1 hideBot=1 hideLeft=1 hideRight=1 strikeBLTR=1) e("x")))
+      #|oMath(borderBox(borderBoxPr(hideTop=1 hideBot=1 hideLeft=1 hideRight=1 strikeTLBR=1) e("y")))
+      #|oMath(borderBox(borderBoxPr(hideTop=1 hideBot=1 hideLeft=1 hideRight=1 strikeBLTR=1 strikeTLBR=1) e("z")))
+      #|oMath(borderBox(borderBoxPr(hideTop=1 hideBot=1 hideLeft=1 hideRight=1 strikeBLTR=1) e("w")))
+      #|warning: PowerPoint's equations have no cancel lines at an angle
+      #|
+    ),
+  )
+}
+
+///|
+test "styles of letters and text" {
+  inspect(
+    equations(
+      (
+        #|$x Gamma gamma upright(x) bold(x) bold(Gamma) italic(Gamma)$
+        #|$cal(A) bb(R) frak(g) sans(x) mono(x) bold(1) 12.5$
+        #|$x "if" y "for all" z$ $a #text(fill: red)[$b$] c$
+      ),
+    ),
+    content=(
+      #|oMath("x" [sty=p]"Γ" "γ" [sty=p]"x" [sty=bi]"x" [sty=b]"Γ" [sty=i]"Γ")
+      #|oMath([scr=script sty=p]"A" [scr=double-struck sty=p]"R" [scr=fraktur sty=p]"g" [scr=sans-serif sty=i]"x" [scr=monospace sty=p]"x" [sty=b]"1" "12.5")
+      #|oMath("x" [nor]"if" "y" [nor]"for all" "z")
+      #|oMath("a" "b" "c")
+      #|
+    ),
+  )
+}
+
+///|
+test "spacing becomes Unicode's spaces" {
+  inspect(
+    equations(
+      (
+        #|$a quad b thin c wide d #h(0.5em) e$
+      ),
+    ),
+    content=(
+      #|oMath("a b c  d e")
+      #|
+    ),
+  )
+}
+
+///|
+test "lines of a display equation: aligned, or each its own" {
+  inspect(
+    equations(
+      (
+        #|$ a &= b + c \
+        #|    &= d $
+        #|$ x + y \
+        #|  z $
+        #|$ a & b \ c $
+      ),
+    ),
+    content=(
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(eqArr(e("a" "&" "=b+c") e("&" "=d"))))
+      #|oMathPara(oMathParaPr(jc=center) oMath("x+y") oMath("z"))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(eqArr(e("a" "&" "b") e("c"))))
+      #|
+    ),
+  )
+}
+
+///|
+test "an equation that PowerPoint cannot hold stays text" {
+  inspect(
+    equations(
+      (
+        #|$a + #box[b]$ $c$
+      ),
+    ),
+    content=(
+      #|oMath("c")
+      #|warning: PowerPoint's equations cannot hold `box`
+      #|
+    ),
+  )
+}
+
+///|
+test "set rules from outside an equation reach its delimiters" {
+  // Only the layout knows them; the formula takes the delimiters Typst
+  // drew, and an equation that a show rule changes otherwise stays text.
+  inspect(
+    equations(
+      (
+        #|#set math.mat(delim: "[")
+        #|#set math.vec(delim: none)
+        #|$mat(1, 2) + (x)$ $vec(a, b)$
+        #|#set math.cases(delim: "[")
+        #|$cases(a, b)$
+        #|#show "x": "y"
+        #|$x + 1$
+      ),
+    ),
+    content=(
+      #|oMath(d(dPr(begChr=[ endChr=]) e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e("1") e("2"))))) "+" d(e("x")))
+      #|oMath(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("a")) mr(e("b"))))
+      #|oMath(d(dPr(begChr=[ endChr=) e(eqArr(e("a") e("b")))))
+      #|warning: PPTX export could not match an equation to its layout
+      #|
+    ),
+  )
+}
+
+///|
+test "operands and operators' names end at an alignment point" {
+  inspect(
+    equations(
+      (
+        #|$ sum_(k=1)^n k &= 1 + dots.c + n \
+        #|  &= (n(n+1))/2 $
+        #|$ cases(sum_(i=1)^n a_i & x > 0, 0 & "else") $
+        #|$ sin &= x $
+      ),
+    ),
+    content=(
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(eqArr(e(nary(naryPr(chr=∑ limLoc=undOvr) sub("k=1") sup("n") e("k")) "&" "=1+⋯+n") e("&" "=" f(num("n" d(e("n+1"))) den("2"))))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(d(dPr(begChr={ endChr=) e(eqArr(e(nary(naryPr(chr=∑ limLoc=subSup) sub("i=1") sup("n") e(sSub(e("a") sub("i")))) "&" "x>0") e("0" "&" [nor]"else"))))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath([sty=p]"sin" "=x"))
+      #|
+    ),
+  )
+}
+
+///|
+test "operators keep out of text and bold runs" {
+  inspect(
+    equations(
+      (
+        #|$"area" = pi r^2$ $"NaCl" + "H"_2"O"$ $bold(v) = (v_1, v_2)$
+      ),
+    ),
+    content=(
+      #|oMath([nor]"area" "=π" sSup(e("r") sup("2")))
+      #|oMath([nor]"NaCl" "+" sSub(e([nor]"H") sub("2")) [nor]"O")
+      #|oMath([sty=bi]"v" "=" d(e(sSub(e("v") sub("1")) "," sSub(e("v") sub("2")))))
+      #|
+    ),
+  )
+}
+
+///|
+test "cells are in a fraction's style: limits beside" {
+  inspect(
+    equations(
+      (
+        #|$ mat(sum_(i=1)^n a_i, 0; 0, 1) $
+      ),
+    ),
+    content=(
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(d(e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e(nary(naryPr(chr=∑ limLoc=subSup) sub("i=1") sup("n") e(sSub(e("a") sub("i"))))) e("0")) mr(e("0") e("1")))))))
+      #|
+    ),
+  )
+}
+
+///|
+test "limits are where layout drew them" {
+  // Styles from outside the equation decide; the drawing shows them.
+  inspect(
+    equations(
+      (
+        #|#show math.equation.where(block: false): math.display
+        #|Text $sum_(i=1)^n i$.
+        #|#set math.limits(inline: false)
+        #|#show math.equation.where(block: false): it => it
+        #|$limits(sum)_i x$
+      ),
+    ),
+    content=(
+      #|oMath(nary(naryPr(chr=∑ limLoc=undOvr) sub("i=1") sup("n") e("i")))
+      #|oMath(nary(naryPr(chr=∑ limLoc=undOvr supHide=1) sub("i") sup e("x")))
+      #|
+    ),
+  )
+}
+
+///|
+test "a reversed cases' brace stays on the right" {
+  inspect(
+    equations(
+      (
+        #|#set math.cases(reverse: true)
+        #|$cases(a, b)$
+      ),
+    ),
+    content=(
+      #|oMath(d(dPr(begChr= endChr=}) e(eqArr(e("a") e("b")))))
+      #|
+    ),
+  )
+}
+
+///|
+test "equations from eval, empty matrices, nested attachments, dotless letters" {
+  inspect(
+    equations(
+      (
+        #|#eval("$x^2 + 1$", mode: "markup")
+        #|$mat()$ $vec()$ $cases()$
+        #|$attach(attach(x, t: 1), b: 2)$ $dotless.i + dotless.j$
+      ),
+    ),
+    content=(
+      #|oMath(sSup(e("x") sup("2")) "+1")
+      #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e)))))
+      #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e)))))
+      #|oMath(d(dPr(begChr={ endChr=) e(eqArr(e))))
+      #|oMath(sSubSup(e("x") sub("2") sup("1")))
+      #|oMath([sty=p]"𝚤" "+" [sty=p]"𝚥")
+      #|
+    ),
+  )
+}
+
+///|
+test "weak spacing goes at a row's edges" {
+  inspect(
+    equations(
+      (
+        #|$(dif y)/(dif x)$ $integral f dif x$
+      ),
+    ),
+    content=(
+      #|oMath(f(num([sty=p]"d" "y") den([sty=p]"d" "x")))
+      #|oMath(nary(naryPr(chr=∫ limLoc=subSup subHide=1 supHide=1) sub sup e("f " [sty=p]"d" "x")))
+      #|
+    ),
+  )
+}
+
+///|
+test "the text of equations for other viewers" {
+  inspect(
+    equations(
+      (
+        #|$"CO"_2$ $x_"max"$ $x_"for all"$ $sum_(i=1)^n a_i = b$
+        #|$sqrt(x) + root(3, y)$ $overline(z)$ $mat(1, 2; 3, 4)$ $a/(b+c)$
+        #|$ a &= b \ &= c $
+      ),
+      fallback=true,
+    ),
+    content=(
+      #|CO₂
+      #|𝑥_max
+      #|𝑥_(for all)
+      #|∑ᵢ₌₁ⁿ 𝑎ᵢ = 𝑏
+      #|√𝑥 + ∛𝑦
+      #|𝑧̅
+      #|(1, 2; 3, 4)
+      #|𝑎/(𝑏+𝑐)
+      #|𝑎 = 𝑏; = 𝑐
+      #|
+    ),
+  )
+}
+
+///|
+test "letters that OMML's styles do not reach are as Typst styled them" {
+  inspect(
+    equations(
+      (
+        #|$bb(pi) bb(italic(d)) planck bb(R) cal("A1") bb(sum) x$
+      ),
+    ),
+    content=(
+      #|oMath([sty=p]"ℼⅆℏ" [scr=double-struck sty=p]"R" [scr=script sty=p]"A" "1" [sty=p]"⅀" "x")
+      #|
+    ),
+  )
+}
+
+///|
+test "names with spaces, and limits through variables and stretch" {
+  inspect(
+    equations(
+      (
+        #|#let L = $lim$
+        #|$ limsup_(n -> oo) a_n $ $ #L _(x -> 0) f(x) $ $op("ess sup") x$
+      ),
+    ),
+    content=(
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(func(fName(limLow(e([sty=p]"lim sup") lim("n→∞"))) e(sSub(e("a") sub("n"))))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(func(fName(limLow(e([sty=p]"lim") lim("x→0"))) e("f")) d(e("x"))))
+      #|oMath(func(fName([nor]"ess sup") e("x")))
+      #|
+    ),
+  )
+}
+
+///|
+test "lr takes delimiters of any side; breaks stack sub-formulas" {
+  inspect(
+    equations(
+      (
+        #|$lr(chevron.r a, b chevron.l)$
+        #|$ sum_(i = 1 \ i != j)^n a_i $ $ a + b \ $
+      ),
+    ),
+    content=(
+      #|oMath(d(dPr(begChr=⟩ endChr=⟨) e("a,b")))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(nary(naryPr(chr=∑ limLoc=undOvr) sub(eqArr(e("i=1") e("i≠j"))) sup("n") e(sSub(e("a") sub("i"))))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath("a+b"))
+      #|
+    ),
+  )
+}
+
+///|
+test "set rules repair delimiters per element, not those set in place" {
+  inspect(
+    equations(
+      (
+        #|#set math.mat(delim: "[")
+        #|$mat(1, 2) vec(3, 4)$ $mat(1) + mat(delim: "(", 2)$
+      ),
+    ),
+    content=(
+      #|oMath(d(dPr(begChr=[ endChr=]) e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e("1") e("2"))))) d(e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("3")) mr(e("4"))))))
+      #|oMath(d(dPr(begChr=[ endChr=]) e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("1"))))) "+" d(e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("2"))))))
+      #|
+    ),
+  )
+}
+
+///|
+test "display equations in headings, numbers by function, right-aligned" {
+  inspect(
+    equations(
+      (
+        #|#set math.equation(numbering: n => [(#n)])
+        #|= $ E = m c^2 $
+        #|$ y = 2 $
+        #|#set math.equation(numbering: none)
+        #|#show math.equation: set align(right)
+        #|$ x = 1 $
+      ),
+    ),
+    content=(
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath("E=m" sSup(e("c") sup("2"))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath("y=2"))
+      #|oMathPara(oMathParaPr(jc=right) oMath("x=1"))
+      #|
+    ),
+  )
+}
+
+///|
+test "more text for other viewers: signs, primes, braces, colours" {
+  inspect(
+    equations(
+      (
+        #|$a = -b$ $x^2 = -1$ $a, -b$ $x'^2$ $overbrace(a + b, n)$
+        #|$overline(cal(A))$ $#text(fill: red)[$a$] + b$
+      ),
+      fallback=true,
+    ),
+    content=(
+      #|𝑎 = −𝑏
+      #|𝑥² = −1
+      #|𝑎,−𝑏
+      #|𝑥′²
+      #|(𝑎+𝑏)ⁿ
+      #|𝒜︀̅
+      #|𝑎 + 𝑏
+      #|
+    ),
+  )
+}

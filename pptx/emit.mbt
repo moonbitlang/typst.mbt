@@ -684,10 +684,27 @@ fn paragraph(
       Run(text, style) =>
         RunContent({ properties: run(style), text, extension: [], })
       LineBreak(style) => Break(run(style))
+      Math(equation, style) => {
+        let text = { size: style.size, color: style.color, lang: style.lang, }
+        let omml = omml_of(
+          equation.formula,
+          text,
+          // A display equation alone in its paragraph is PowerPoint's.
+          display=equation.display && plan.pieces.length() == 1,
+          align=plan.align,
+        )
+        MathContent(
+          @slide.MathZone::new(
+            omml,
+            linear(equation.formula),
+            properties=run(style),
+          ),
+        )
+      }
     }
   })
   let last = match plan.pieces.last() {
-    Some(Run(_, style) | LineBreak(style)) => Some(run(style))
+    Some(Run(_, style) | LineBreak(style) | Math(_, style)) => Some(run(style))
     None => None
   }
   // A list's levels have margins of their own in the master's styles.

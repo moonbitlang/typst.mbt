@@ -349,7 +349,7 @@ fn plan_markers(paragraphs : Array[Paragraph]) -> Array[Paragraph] {
         for piece in plan.pieces {
           match piece {
             Run(text, style) => push_run(pieces, text, style)
-            LineBreak(_) => pieces.push(piece)
+            LineBreak(_) | Math(_, _) => pieces.push(piece)
           }
         }
         { ..par, plan: { ..plan, marker: Some(NoMarker), pieces, }, }

@@ -33,9 +33,10 @@ priv struct Seat {
 ///|
 /// The shapes on a page, in drawing order.
 ///
-/// Decorations are properties of the text; equations keep their lines
-/// until their phase (plan §5). A table's lines and fills are here too,
-/// until `plan_tables` takes those its cells draw.
+/// Decorations are properties of the text, and an equation's lines are
+/// PowerPoint's equation's, or `num/den` in the runs of one kept as text.
+/// A table's lines and fills are here too, until `plan_tables` takes those
+/// its cells draw.
 fn plan_shapes(
   page : PageModel,
   fit : PageFit,
