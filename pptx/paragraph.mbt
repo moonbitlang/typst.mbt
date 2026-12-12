@@ -717,18 +717,29 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
             }
         }
       } else if j == 0 && i > 0 && !rtl {
-        // An image that starts a line, past the start of the others.
+        // A line that starts past the start of the others: after an image
+        // that starts it, or after `h` (`#h(1fr)` at the start of a line
+        // pushes it right). The first line's start is the indent. The lead
+        // is that of the line's leftmost item: the first in reading order
+        // can be further right (a styled word of a right-to-left run). An
+        // equation's first item can be inside its extent, so a line that
+        // starts with one is left alone unless an image is before it.
         let start = left + margin
-        if unit.holes
+        let lead = line.x0 - start
+        let image = unit.holes
           .iter()
           .any(h => {
-            h.x1 <= item.x + tol && h.x0 >= start - tol && h.holds(line.y)
-          }) &&
-          item.x - start > tol {
+            h.x1 <= line.x0 + tol && h.x0 >= start - tol && h.holds(line.y)
+          })
+        let spaced = align is (Left | Justify) &&
+          item.ctx.equation == 0 &&
+          line.items[0].ctx.equation == 0 &&
+          lead > space_gap * item.size.abs()
+        if lead > tol && (image || spaced) {
           push_run(
             pieces,
             "\u{A0}",
-            gap_run(gap_style(None), item, '\u{A0}', item.x - start),
+            gap_run(gap_style(None), item, '\u{A0}', lead),
           )
         }
       }
