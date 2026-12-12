@@ -38,7 +38,7 @@ fn Decorations::draws_at(
   children : Array[Child],
   i : Int32,
 ) -> Bool {
-  guard children[i] is Leaf({ item: Shape(shape, _), pos, region, }) else {
+  guard children[i] is Leaf({ item: Shape(shape, _), pos, region, .. }) else {
     return false
   }
   let x0 = pos.x.to_pt()
@@ -56,7 +56,7 @@ fn Decorations::draws_at(
     let mut j = i + step
     while j >= 0 && j < children.length() {
       match children[j] {
-        Leaf({ item: Text(text), pos: at, region: other, }) => {
+        Leaf({ item: Text(text), pos: at, region: other, .. }) => {
           let start = at.x.to_pt()
           if physical_equal(other, region) &&
             @cmp.minimum(x0, x1) >= start - tol &&

@@ -30,6 +30,10 @@ priv struct TextBoxPlan {
   /// Whether PowerPoint wraps lines at the box's width. A box that hugs
   /// lines Typst did not wrap does not wrap them either.
   wrap : Bool
+  /// Whether Typst wrapped any of its lines.
+  typst_wrapped : Bool
+  /// The width of its widest line, in points.
+  widest : Double
   /// What the box's text is: a heading's font is the theme's heading
   /// font, and a slide's title can be one.
   role : TextRole
@@ -37,7 +41,35 @@ priv struct TextBoxPlan {
   artifact : Bool
   /// The slide placeholder the box is, if it is one.
   placeholder : Placeholder?
+  /// Where its items are in the page's drawing order.
+  drawn : Drawn
+  /// The shape its text is drawn on, by its place in the drawing order.
+  surface : Int32?
   paragraphs : Array[ParPlan]
+}
+
+///|
+/// Where a text's items are in the page's drawing order: a shape drawn
+/// before the first is under all of it, one drawn after the last over it.
+priv struct Drawn {
+  first : Int32
+  last : Int32
+}
+
+///|
+fn Drawn::of(items : Array[Item]) -> Drawn {
+  items.fold(init={ first: items[0].order, last: items[0].order, }, (d, i) => {
+    first: @cmp.minimum(d.first, i.order),
+    last: @cmp.maximum(d.last, i.order),
+  })
+}
+
+///|
+fn Drawn::join(self : Drawn, other : Drawn) -> Drawn {
+  {
+    first: @cmp.minimum(self.first, other.first),
+    last: @cmp.maximum(self.last, other.last),
+  }
 }
 
 ///|
@@ -197,6 +229,8 @@ priv struct Item {
   /// The space that `text(tracking: ..)` added after each glyph, in em;
   /// `None` for an item too short to tell (a hyphen).
   tracking : Double?
+  /// Its place in the page's drawing order.
+  order : Int32
 }
 
 ///|
@@ -250,6 +284,10 @@ priv struct Collector {
   mut open : TextUnit?
   /// The unit of text in the open unit turned or scaled unlike it.
   mut side : TextUnit?
+  /// Whether something is drawn after the open unit's text, which parts it
+  /// from what follows unless that goes on along its line (the fill of an
+  /// inline box).
+  mut drawn_over : Bool
   /// The last paragraph started, which a continuation goes on.
   mut last_par : TextUnit?
   mut equations : Int32
@@ -264,6 +302,7 @@ priv struct Collector {
 fn plan_text(
   page : PageModel,
   fit : PageFit,
+  shapes : Array[GeomPlan],
   warnings : Warnings,
 ) -> Array[TextBoxPlan] {
   let collector = {
@@ -273,6 +312,7 @@ fn plan_text(
     entries: [],
     open: None,
     side: None,
+    drawn_over: false,
     last_par: None,
     equations: 0,
     label: None,
@@ -318,12 +358,25 @@ fn plan_text(
   })
   assign_columns(units, page.root, page.size, fit)
   // Paragraphs, stacked into boxes.
-  let paragraphs = plan_markers(units.map(analyse))
+  let surfaces = units.map(unit => surface(unit, shapes))
+  fit_to_surfaces(units, surfaces, shapes)
+  let paragraphs = plan_markers(
+    units.mapi((i, unit) => {
+      ..analyse(unit),
+      surface: surfaces[i].map(k => shapes[k].order),
+    }),
+  )
   let boxes = []
   let group : Array[Paragraph] = []
   let flush = () => {
     if !group.is_empty() {
-      boxes.push(box_of(group))
+      let box = box_of(group)
+      // A box of spaces between boxes and shapes shows nothing.
+      if box.paragraphs
+        .iter()
+        .any(par => !par.pieces.is_empty() || par.marker is Some(_)) {
+        boxes.push(box)
+      }
       group.clear()
     }
   }
@@ -357,23 +410,31 @@ fn Collector::walk(
 ) -> Unit {
   for i, child in block.children {
     match child {
-      Leaf({ item: Text(text), pos, region, }) => {
+      Leaf({ item: Text(text), pos, region, order, }) => {
         // Text outside paragraphs goes on while it stays in the frame it
         // started in (an inline box is in it, another block is not), or
         // goes on the same line out of the inline box it started in.
-        let item = self.item(text, pos, region, ctx)
-        if !(self.open is Some(unit) &&
+        let item = self.item(text, pos, region, order, ctx)
+        if self.open is Some(unit) &&
           physical_equal(unit.container, container) &&
-          (unit.items.is_empty() || goes_on(unit.items, item))) {
+          (unit.items.is_empty() || goes_on(unit.items, item)) {
+          self.drawn_over = false
+        } else {
+          self.close()
           self.start(container, ctx, Body, None)
         }
         self.add(item)
       }
-      Leaf({ item: Shape(shape, _), pos, region, }) if ctx.equation != 0 =>
+      Leaf({ item: Shape(shape, _), pos, region, .. }) if ctx.equation != 0 =>
         self.rule(shape, pos, region, ctx)
       Leaf({ item: Shape(_, _), .. }) if ctx.deco.draws_at(block.children, i) =>
         ()
-      Leaf({ item: Shape(_, _) | Image(_, _, _), .. }) => self.barrier()
+      Leaf({ item: Shape(_, _) | Image(_, _, _), .. }) =>
+        if self.open is Some(_) {
+          self.drawn_over = true
+        } else {
+          self.barrier()
+        }
       Leaf(_) => ()
       Sub(sub) =>
         match sub.kind {
@@ -549,9 +610,9 @@ fn frame_of(items : ArrayView[Item]) -> Region? {
 fn Collector::gather(self : Collector, block : Block, ctx : Context) -> Unit {
   for child in block.children {
     match child {
-      Leaf({ item: Text(text), pos, region, }) =>
-        self.add(self.item(text, pos, region, ctx))
-      Leaf({ item: Shape(shape, _), pos, region, }) if ctx.equation != 0 =>
+      Leaf({ item: Text(text), pos, region, order, }) =>
+        self.add(self.item(text, pos, region, order, ctx))
+      Leaf({ item: Shape(shape, _), pos, region, .. }) if ctx.equation != 0 =>
         self.rule(shape, pos, region, ctx)
       Leaf(_) | Sub({ kind: Equation(true), .. }) => ()
       Sub(sub) => self.gather(sub, self.within(sub, ctx))
@@ -639,6 +700,10 @@ fn Collector::continues(
 ///|
 /// Stop collecting into the open unit.
 fn Collector::close(self : Collector) -> Unit {
+  if self.drawn_over {
+    self.entries.push(Barrier)
+    self.drawn_over = false
+  }
   self.open = None
   self.side = None
 }
@@ -769,6 +834,7 @@ fn Collector::item(
   text : @library.TextItem,
   pos : @library.Point,
   region : Region,
+  order : Int32,
   ctx : Context,
 ) -> Item {
   let span = if !text.glyphs.is_empty() {
@@ -838,6 +904,7 @@ fn Collector::item(
     tracking: tracking_of(text),
     source: text,
     region,
+    order,
   }
 }
 

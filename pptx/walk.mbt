@@ -51,6 +51,8 @@ priv struct Walker {
   by_loc : Map[@library.Location, Block]
   /// The blocks of the current page, by location.
   on_page : Map[@library.Location, Block]
+  /// The number of frame items drawn so far on the current page.
+  mut drawn : Int32
 }
 
 ///|
@@ -62,6 +64,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
     root: Block::new(Root, None),
     by_loc: Map([]),
     on_page: Map([]),
+    drawn: 0,
   }
   let pages : Array[PageModel] = document
     .pages()
@@ -74,6 +77,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
         page: true,
         hard: true,
         turned: false,
+        clip: None,
         parent: None,
       }
       walker.visit_frame(page.frame, region)
@@ -98,6 +102,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
 fn Walker::start_page(self : Walker) -> Unit {
   self.root = Block::new(Root, None)
   self.on_page.clear()
+  self.drawn = 0
   let open = self.stack.copy()
   self.stack.clear()
   for entry in open {
@@ -167,6 +172,7 @@ fn Walker::visit_frame(
           page: false,
           hard: group.frame.kind() is Hard,
           turned: !group.transform.is_identity(),
+          clip: group.clip,
           parent: Some(region),
         }
         match group.parent {
@@ -181,8 +187,12 @@ fn Walker::visit_frame(
           self.push(block)
         }
       Tag(End(loc, _, flags)) => if flags.tagged { self.close(loc) }
-      Text(_) | Shape(_, _) | Image(_, _, _) | Link(_, _) =>
-        self.current().children.push(Leaf({ item, pos, region, }))
+      Text(_) | Shape(_, _) | Image(_, _, _) | Link(_, _) => {
+        self.current().children.push(
+          Leaf({ item, pos, region, order: self.drawn, }),
+        )
+        self.drawn += 1
+      }
     }
   }
 }

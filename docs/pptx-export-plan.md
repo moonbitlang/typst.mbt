@@ -165,7 +165,7 @@ pptx/
   lib.mbt          pub fn pptx(document, options) -> Warned[Result[Bytes, Array[SourceDiagnostic]]]
   walk.mbt         frame + Tag walker -> per-page block tree (§3.1)
   blocks.mbt       Block types: Title, Par, List, Table, Figure/Image, Equation, Code, Shape, Artifact
-  geom.mbt         classify untagged shapes: rect, roundRect + adjust, ellipse, line, other
+  geometry.mbt     classify untagged shapes: rect, roundRect + adjust, ellipse, line, other
   text.mbt         text items -> paragraphs, with their formatting (§3.2)
   lines.mbt        paragraphs -> lines in drawing and reading order
   paragraph.mbt    lines -> columns, alignment, breaks; paragraphs -> boxes
@@ -198,14 +198,15 @@ The tags don't cover everything, so the walker needs more than a stack:
     `align`, `pad`, `stack` and `columns` have no tag capability.
   - Rounded rects, ellipses and polygons all become `Geometry::Curve`. So do
     table borders, underlines and fraction bars.
-  - `geom.mbt` therefore classifies shapes from their geometry:
-    - a rectangle;
-    - a rounded rectangle, with its radius giving `avLst`;
-    - an ellipse (four cubic arcs with the kappa ratio);
-    - a line;
-    - anything else becomes `custGeom`.
-  - A filled or stroked shape that encloses exactly one text block becomes a
-    shape with a text body. That match uses bboxes, not tags.
+  - `geometry.mbt` therefore classifies shapes from their outline, sampled
+    along each piece: an outline whose every point is on the shape and
+    whose length goes around it once is
+    - an ellipse (a circle is an ellipse, not a square with round corners);
+    - a rectangle, or a rounded rectangle whose quarter arcs give `avLst`;
+    - a line, for a single straight piece;
+    - and anything else becomes `custGeom`.
+  - A filled or stroked shape that holds exactly one text box becomes a
+    shape with a text body. That match uses geometry, not tags (§3.4).
 - **List items.** `list_like_grouping` detaches the item tags. Item
   boundaries come from the `PdfMarkerTag` `ListItemLabel`/`ListItemBody`
   (and `TermsItemLabel`/`TermsItemBody`) markers. Nesting depth comes from
@@ -489,9 +490,8 @@ XML.
   - Inline equations are runs until OMML: a fraction reads as a
     superscript and a subscript.
   - Text in a highlight that font fallback split, or a highlight with
-    `extent`, `radius` or `stroke`, is not recognised as highlighted (a
-    "shapes" warning); decoration matching moves into one pass with shapes
-    in phase 5.
+    `extent`, `radius` or `stroke`, is not recognised as highlighted: its
+    shape is drawn behind the text instead.
 
 ### 3.3 Slides, titles and layouts
 
@@ -549,8 +549,8 @@ XML.
     steps of one wins, then the smaller first number. Letters stop at `z`:
     after it Typst counts `aa`, `ab` and PowerPoint `aa`, `bb`.
   - Any other label ("Step 1:", a multi-character marker) stays text, with
-    a tab to the margin; a label that is not text (a shape or image) is
-    dropped until phase 5.
+    a tab to the margin; a label that is a shape is drawn as a shape, and
+    one that is an image waits for phase 6.
   - `startAt` follows PowerPoint's counting: paragraphs of a box at one
     level with one scheme and start count on, deeper levels don't
     interrupt, and any other paragraph at that level or above starts a
@@ -581,19 +581,80 @@ XML.
   - cell fill, insets, alignment and per-side borders, applying the grid's
     stroke precedence;
   - the header row flag when the grid has a header.
-- **Shapes** (classified as in §3.1):
-  - `rect` and `roundRect` (with adjust), `ellipse`, `line`, and `custGeom`
-    with points relative to the shape box.
-  - Even-odd fill rule and gradients that are relative to the parent get the
-    closest native form and a warning.
-- **Paint:**
+- **Shapes** (`shape.mbt`, classified as in §3.1):
+  - `rect` and `roundRect` (with adjust), `ellipse`, a line as a straight
+    connector (`cxnSp`, flipped to run either way), and `custGeom` with
+    points relative to the shape box. A shape keeps its kind under
+    rotation, scaling and mirroring (`flipH`); corners stay round only
+    under a uniform scale. A `custGeom` keeps its rotation too, so it has
+    a rotation handle, and its box is its path's, not its control
+    points'; only a skewed shape has its points on the slide.
+  - An outline is a preset when every point of it is on that shape and it
+    goes around it once, enclosing its area: a path that doubles back is
+    a freeform.
+  - A filled bar no thicker than 4pt and four times as long is a line, as
+    a border or a rule is drawn by hand.
+  - Layout draws a rounded rectangle's fill and its stroke as two curves
+    along one outline; drawn one after the other, they are one shape.
+  - Shapes are in the slide's drawing order with the text boxes, each box
+    at its last item: a shape drawn after text is on top of it, and an
+    inline box's fill is under its line.
+  - Decorations are run properties (§3.2), and shapes in equations and
+    tables wait for phases 7 and 8.
+- **Text in shapes:**
+  - A paragraph is drawn on the last shape drawn before it whose box holds
+    the glyphs of each of its items; the page's background and watermark
+    hold none. Paragraphs on different shapes don't share a box.
+  - The columns of the paragraphs on a shape are inferred once for the
+    shape: the shape, less the least distance of their lines from either
+    side, when that is the same on both sides. A column that reaches past
+    the shape is the page's (the content of a `rect` or a `circle` is not
+    a block); one as wide as the shape is a frame with its inset in it,
+    which only lines nearer one side reveal; one inside the inset stays.
+    Turns compare in PowerPoint's 1/60000 degree.
+  - The shape takes the box as its text body when it is a rectangle, a
+    rounded rectangle or an ellipse turned as the text and not mirrored,
+    no other box overlaps it, no shape is drawn over the text in between,
+    and the box fits from top to bottom. A title placeholder takes the
+    shape's geometry and fill (a touying header bar), unless the shape is
+    over three times the title's height (a full-page panel).
+  - Insets are measured from the preset's text rectangle (smaller than the
+    box for `ellipse` and `roundRect`), anchored at the top, so each line
+    stays where Typst put it. The box narrows to the shape only where no
+    line moves (from the right of left-aligned text, equally for centred
+    text); text Typst wrapped is never narrowed, since PowerPoint fits
+    whole spaces.
+  - Lines Typst did not wrap take insets a person would set: the same on
+    both sides of left- or right-aligned text where that leaves an em of
+    room, PowerPoint's default 0.1in for centred text already as far from
+    both sides, and a line alone centred in its shape is centred.
+- **Paint** (`paint.mbt`, for shapes, lines and slide backgrounds):
   - Colours are converted with `color.to_rgb()` (sRGB plus alpha, through
     `Color::with_alpha`).
-  - For linear and radial gradients, add stops to approximate interpolation
-    in Oklab and other spaces (port the `svg/paint.mbt` helpers). Radial
-    gradients use `fillToRect` for their centre.
-  - Conic gradients become the nearest linear gradient, and tiling becomes a
-    solid fill of its average colour. Both get a warning.
+  - Linear and radial gradients get stops between Typst's where
+    interpolating in sRGB would differ by more than 1% (the bisection of
+    `svg/paint.mbt`, coarser), so a gradient in Oklab has a few stops, as
+    one made by hand does.
+  - A linear gradient's angle is the angle seen (`scaled="0"`), from
+    corner to corner, as Typst corrects it for the aspect ratio. A radial
+    gradient radiates from `fillToRect`'s point to the farthest corner, so
+    its stops are scaled by its radius over that distance, and cut at the
+    corner with the colour there when the radius reaches past it; a focal
+    point is dropped with a warning. The bisection starts from the stops'
+    own colours, so hard stops stay hard.
+  - Conic gradients become a linear gradient at their angle, and a tiling
+    the average colour of the solid fills and strokes in its cell and its
+    groups, weighted by the area they cover. A gradient relative to
+    the shape's parent spans the shape. All three get a warning.
+  - Strokes keep width, cap, join, miter limit and dashes (`custDash`, in
+    multiples of the width). Typst's round and square caps reach into the
+    gaps, PowerPoint's are part of the dash, so dashes grow by a width and
+    gaps shrink by one; a dash pattern's phase is dropped. A line's width
+    is its thickness across the line, under a non-uniform scale too.
+  - Known limits: the fill rule (Typst's even-odd and non-zero differ for
+    a path whose subpaths overlap; `custGeom` has no fill rule, §6.6),
+    and a rounded rectangle whose stroke is much thicker than its
+    corners' radius, which layout draws as a filled ring, a `custGeom`.
 - **Clipping:**
   - An image inside a clip uses picture `srcRect` cropping, plus
     `roundRect`/`ellipse` geometry when the clip is a rounded rect or an
@@ -850,7 +911,14 @@ in phase V.
   - a label kept as text lines up the item's text at the margin through
     its tab;
   - a title placeholder keeps its look after "Reset slide" except for its
-    position, and after applying another theme.
+    position, and after applying another theme;
+  - shapes (§3.4): a linear gradient with `scaled="0"` runs from corner to
+    corner of a wide shape at the angle Typst draws; a radial gradient
+    (`path="circle"`) reaches the corners and stretches with the shape;
+    round-capped dashes keep their caps within the dash; text in an
+    ellipse or a rounded rectangle starts at its text rectangle; which
+    fill rule a `custGeom` path with overlapping subpaths uses (warn on
+    the other).
 - **Editability A/B (once per milestone):** for one touying deck, rebuild it
   by hand in PowerPoint and compare the shape counts, placeholders used and
   text-box counts with the exported deck.

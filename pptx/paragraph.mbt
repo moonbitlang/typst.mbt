@@ -62,6 +62,11 @@ priv struct Paragraph {
   /// The paragraph's number, in a numbered list whose labels PowerPoint
   /// can number.
   numbered : Numbered?
+  /// Where its items are in the page's drawing order.
+  drawn : Drawn
+  /// The shape it is drawn on, by its place in the drawing order (see
+  /// `surface`).
+  surface : Int32?
   column : Extent
   angle : Double
   /// The first baseline, and the last as PowerPoint puts it: every line
@@ -666,6 +671,8 @@ fn analyse(unit : TextUnit) -> Paragraph {
     list: unit.list,
     label: lines[0].logical.filter(i => i.ctx.label),
     numbered: None,
+    drawn: Drawn::of(unit.items),
+    surface: None,
     column,
     angle: unit.items[0].angle,
     first: lines[0].y,
@@ -910,6 +917,7 @@ fn joins(prev : Paragraph, next : Paragraph) -> Bool {
   prev.role == Body &&
   next.role == Body &&
   physical_equal(prev.container, next.container) &&
+  prev.surface == next.surface &&
   !restarts(prev, next) &&
   (prev.column.left - next.column.left).abs() <= position_tolerance &&
   (prev.column.right - next.column.right).abs() <= position_tolerance &&
@@ -1041,26 +1049,27 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
   let left = first.column.left - more.left - spare.left
   let right = first.column.right + more.right + spare.right
   let widest = paragraphs.fold(init=0.0, (m, p) => @cmp.maximum(m, p.widest))
-  let wrap = paragraphs.iter().any(p => p.wraps) || right - left > widest + 1.0
+  let wraps = paragraphs.iter().any(p => p.wraps)
+  let wrap = wraps || right - left > widest + 1.0
   // Turn the box's centre into place; PowerPoint turns the box about it.
   let width = right - left
   let (cx, cy) = (left + width / 2.0, top + height / 2.0)
   let (c, s) = (@math.cos(first.angle), @math.sin(first.angle))
   let (px, py) = (c * cx - s * cy, s * cx + c * cy)
-  // In PowerPoint's unit, 1/60000 degree, so that a full turn is 0.
-  let turn = 360L * 60000L
-  let rotation = (first.angle * 180.0 / @math.PI * 60000.0).round().to_int64() %
-    turn
   {
     x: emu(px - width / 2.0),
     y: emu(py - height / 2.0),
     w: emu(width),
     h: emu(height),
-    rotation: ((rotation + turn) % turn).to_double() / 60000.0,
+    rotation: normal_turn(first.angle * 180.0 / @math.PI),
     wrap,
+    typst_wrapped: wraps,
+    widest,
     role: first.role,
     artifact: first.artifact,
     placeholder: None,
+    drawn: paragraphs.fold(init=first.drawn, (d, p) => d.join(p.drawn)),
+    surface: first.surface,
     paragraphs: plans,
   }
 }

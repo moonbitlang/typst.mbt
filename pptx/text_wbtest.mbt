@@ -23,8 +23,8 @@ fn boxes(markup : String) -> String raise {
       out.write_string("slide \{i + 1}\n")
     }
     for shape in slide.shapes {
-      match shape {
-        TextBox(text) => dump_box(text, out)
+      if shape.text() is Some(text) {
+        dump_box(text, out)
       }
     }
   }
@@ -1471,12 +1471,12 @@ test "turned text in a line is a box of its own, and the line keeps its place" {
       #|box 10,5.05 32.01x14.39 nowrap
       #|  par left spacing 14.39
       #|    "Before" Libertinus Serif 11 #000000 en
-      #|box 71.94,5.05 25.11x14.39 nowrap
-      #|  par left spacing 14.39
-      #|    " after." Libertinus Serif 11 #000000 en
       #|box 42.7,5.23 29.93x14.39 rot 30 nowrap
       #|  par left spacing 14.39
       #|    "turned" Libertinus Serif 11 #000000 en
+      #|box 71.94,5.05 25.11x14.39 nowrap
+      #|  par left spacing 14.39
+      #|    " after." Libertinus Serif 11 #000000 en
       #|box 10,25.49 39.1x14.39 nowrap
       #|  par left spacing 14.39
       #|    "Full turn" Libertinus Serif 11 #000000 en

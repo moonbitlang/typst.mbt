@@ -109,37 +109,52 @@ test "page fills that differ stay on their slides" {
 }
 
 ///|
-test "gradient and tiling page fills degrade with a warning" {
+test "a gradient page fill is a gradient background, a tiling its average" {
+  // Typst interpolates in Oklab and PowerPoint in sRGB: the gradient gets
+  // stops between red and blue. A tiling without fills has no average and
+  // leaves the master's background.
   let (deck, warnings, _) = export_markup(
     (
-      #|#set page(width: 960pt, height: 540pt, fill: gradient.linear(red, blue))
+      #|#set page(width: 960pt, height: 540pt, fill: gradient.linear(red, blue, angle: 90deg))
+      #|#pagebreak()
+      #|#set page(fill: tiling(size: (10pt, 10pt))[#rect(width: 5pt, height: 10pt, fill: blue, stroke: none)])
       #|#pagebreak()
       #|#set page(fill: tiling(size: (10pt, 10pt))[x])
     ),
   )
   guard deck is Some(deck) else { fail("no deck") }
+  let bg = between(slide_xml(deck, 0), "<p:bg>", "</p:bg>")
   inspect(
-    background(deck, 0),
+    [
+      between(bg, "<a:gsLst>", "<a:gs pos=\"12500\">"),
+      (bg.split("<a:gs ").count() - 1).to_string() + " stops",
+      "<a:lin" + between(bg, "<a:lin", "/>") + "/>",
+    ].join("\n"),
+    content=(
+      #|<a:gs pos="0"><a:srgbClr val="FF4136"/></a:gs>
+      #|10 stops
+      #|<a:lin ang="5400000" scaled="0"/>
+    ),
+  )
+  inspect(
+    background(deck, 1),
     content=(
       #|Some(
       #|  SolidFill(
       #|    {
-      #|      base: Srgb({ r: 163, g: 112, b: 149 }),
-      #|      transforms: [],
+      #|      base: Srgb({ r: 0, g: 116, b: 217 }),
+      #|      transforms: [Alpha(Percentage(50.196))],
       #|      extension: [],
       #|    },
       #|  ),
       #|)
     ),
   )
-  inspect(background(deck, 1), content="inherit")
+  inspect(background(deck, 2), content="inherit")
   debug_inspect(
     warnings,
     content=(
-      #|[
-      #|  "PPTX export does not support gradient page backgrounds yet",
-      #|  "PowerPoint has no equivalent of a tiling page background",
-      #|]
+      #|["PowerPoint has no equivalent of a tiling"]
     ),
   )
 }
@@ -158,10 +173,7 @@ test "content that is not exported yet is reported once per kind" {
   debug_inspect(
     warnings,
     content=(
-      #|[
-      #|  "PPTX export does not support shapes yet",
-      #|  "PPTX export does not support tables yet",
-      #|]
+      #|["PPTX export does not support tables yet"]
     ),
   )
 }
@@ -272,10 +284,20 @@ test "warnings point at the content and strict errors keep the location" {
     @doc.DocWorld::in_memory(),
   )
   let lenient = report.pptx()
-  inspect(lenient.warnings.length(), content="2")
+  inspect(
+    lenient.warnings.length(),
+    content=(
+      #|1
+    ),
+  )
   inspect(lenient.warnings[0].location is Some(_), content="true")
   let strict = report.pptx(options=@pptx.PptxOptions::new(strict=true))
-  inspect(strict.errors.length(), content="2")
+  inspect(
+    strict.errors.length(),
+    content=(
+      #|1
+    ),
+  )
   let error = strict.errors[0]
   inspect(error.severity is Error, content="true")
   inspect(
@@ -557,4 +579,137 @@ fn paragraph_properties(xml : String, name : String) -> String {
   .drop(1)
   .map(p => "<a:pPr" + between(p.to_owned(), "", "</a:pPr>") + "</a:pPr>")
   .join("\n")
+}
+
+///|
+test "shapes are PowerPoint's shapes, with their text and in drawing order" {
+  let (deck, warnings, errors) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#block(fill: luma(230), stroke: 1pt + blue, inset: 8pt, radius: 6pt)[In a block]
+      #|#place(dx: 200pt, dy: 0pt, circle(radius: 20pt, fill: gradient.linear(red, blue, space: rgb)))
+      #|#place(dx: 250pt, dy: 0pt, line(end: (40pt, 30pt), stroke: (thickness: 2pt, dash: "dashed", cap: "round")))
+      #|#place(dx: 300pt, dy: 0pt, polygon(fill: green, (0pt, 0pt), (30pt, 0pt), (15pt, 25pt)))
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(errors.length(), content="0")
+  debug_inspect(
+    warnings,
+    content=(
+      #|[]
+    ),
+  )
+  let xml = slide_xml(deck, 0)
+  let tree = between(xml, "<p:spTree>", "</p:spTree>")
+  // Each shape's name and geometry, in order.
+  let names = tree
+    .split("<p:cNvPr ")
+    .drop(1)
+    .map(s => between(s.to_owned(), "name=\"", "\""))
+    .collect()
+  inspect(
+    names.join(", "),
+    content=(
+      #|, Rounded Rectangle 1, Oval 2, Straight Connector 3, Freeform 4
+    ),
+  )
+  let block = between(tree, "<p:sp>", "</p:sp>")
+  inspect(
+    between(block, "<a:prstGeom", "</a:prstGeom>"),
+    content=(
+      #| prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 23668"/></a:avLst>
+    ),
+  )
+  inspect(
+    between(block, "<a:ln", "</a:ln>"),
+    content=(
+      #| w="12700" cap="flat"><a:solidFill><a:srgbClr val="0074D9"/></a:solidFill><a:prstDash val="solid"/><a:miter lim="400000"/>
+    ),
+  )
+  inspect(
+    between(block, "<a:bodyPr", ">"),
+    content=(
+      #| wrap="none" lIns="81141" tIns="18277" rIns="81141" bIns="53201" anchor="t"
+    ),
+  )
+  let line = between(tree, "<p:cxnSp>", "</p:cxnSp>")
+  inspect(
+    between(line, "<a:ln", "</a:ln>"),
+    content=(
+      #| w="25400" cap="rnd"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:custDash><a:ds d="250000" sp="50000"/></a:custDash><a:miter lim="400000"/>
+    ),
+  )
+  inspect(
+    between(tree, "<a:custGeom>", "</a:custGeom>"),
+    content=(
+      #|<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="381000" h="317500" stroke="0" extrusionOk="0"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="381000" y="0"/></a:lnTo><a:lnTo><a:pt x="190500" y="317500"/></a:lnTo><a:close/></a:path></a:pathLst>
+    ),
+  )
+}
+
+///|
+test "a title in a coloured bar is a title placeholder filled as the bar" {
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 960pt, height: 540pt, margin: (x: 0pt, top: 0pt, bottom: 40pt))
+      #|#block(width: 100%, fill: navy, inset: (x: 40pt, y: 20pt))[#text(fill: white)[= Results]]
+      #|#pad(x: 40pt)[Body text.]
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let title = between(slide_xml(deck, 0), "<p:sp>", "</p:sp>")
+  inspect(
+    between(title, "<p:nvPr>", "</p:nvPr>"),
+    content=(
+      #|<p:ph type="title"/>
+    ),
+  )
+  inspect(
+    between(title, "<p:spPr>", "</p:spPr>"),
+    content=(
+      #|<a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="634149"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="001F3F"/></a:solidFill><a:ln><a:noFill/></a:ln>
+    ),
+  )
+}
+
+///|
+test "radial fills, mirrored shapes and open freeforms are PowerPoint's own" {
+  let (deck, _, errors) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#place(rect(width: 60pt, height: 40pt, fill: gradient.radial(white, red, center: (30%, 40%), space: rgb)))
+      #|#place(dx: 100pt, scale(x: -100%, rect(width: 60pt, height: 30pt, fill: blue)))
+      #|#place(dx: 200pt, curve(stroke: 2pt + green, curve.move((0pt, 0pt)), curve.cubic((10pt, -20pt), (30pt, 20pt), (40pt, 0pt))))
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(errors.length(), content="0")
+  let xml = slide_xml(deck, 0)
+  let shapes = between(xml, "<p:spTree>", "</p:spTree>")
+    .split("<p:sp>")
+    .drop(1)
+    .map(s => s.to_owned())
+    .collect()
+  // Typst's radius is half the box's, PowerPoint's path reaches the
+  // farthest corner from the focus.
+  inspect(
+    between(shapes[0], "<a:gradFill", "</a:gradFill>"),
+    content=(
+      #| rotWithShape="1"><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="54233"><a:srgbClr val="FF4136"/></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="30000" t="40000" r="70000" b="60000"/></a:path>
+    ),
+  )
+  inspect(
+    between(shapes[1], "<a:xfrm", "</a:xfrm>"),
+    content=(
+      #| flipH="1"><a:off x="1524000" y="254000"/><a:ext cx="762000" cy="381000"/>
+    ),
+  )
+  // Control points may lie outside the box, which is the curve's.
+  inspect(
+    between(shapes[2], "<a:xfrm>", "</a:pathLst>"),
+    content=(
+      #|<a:off x="2794000" y="180677"/><a:ext cx="508000" cy="146647"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="508000" h="146647" fill="none" extrusionOk="0"><a:moveTo><a:pt x="0" y="73323"/></a:moveTo><a:cubicBezTo><a:pt x="127000" y="-180677"/><a:pt x="381000" y="327323"/><a:pt x="508000" y="73323"/></a:cubicBezTo></a:path>
+    ),
+  )
 }

@@ -56,17 +56,24 @@ fn TextBoxPlan::as_title(
 ) -> TextBoxPlan {
   let box = { ..self, placeholder: Some(placeholder), }
   guard !self.wrap && self.paragraphs is [par] else { return box }
-  let em = par.pieces.fold(init=0.0, (m, piece) => {
-    match piece {
-      Run(_, style) | LineBreak(style) => @cmp.maximum(m, style.size)
-    }
-  })
-  let more = emu(em)
+  let more = emu(self.em())
   match (par.align, par.rtl) {
     (Left, _) | (Justify, false) => { ..box, w: box.w + more, }
     (Right, _) | (Justify, true) => { ..box, x: box.x - more, w: box.w + more, }
     (Center, _) => { ..box, x: box.x - more / 2L, w: box.w + more, }
   }
+}
+
+///|
+/// The size of the box's largest text, in points.
+fn TextBoxPlan::em(self : TextBoxPlan) -> Double {
+  self.paragraphs.fold(init=0.0, (m, par) => {
+    par.pieces.fold(init=m, (m, piece) => {
+      match piece {
+        Run(_, style) | LineBreak(style) => @cmp.maximum(m, style.size)
+      }
+    })
+  })
 }
 
 ///|

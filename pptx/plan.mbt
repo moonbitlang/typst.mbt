@@ -43,6 +43,27 @@ priv struct SlidePlan {
 priv enum ShapePlan {
   /// A text box, or a placeholder of the slide's layout.
   TextBox(TextBoxPlan)
+  /// A rectangle, an ellipse, a line or a freeform, perhaps with text in
+  /// it.
+  Geom(GeomPlan)
+}
+
+///|
+/// The text of a shape, if it has any.
+fn ShapePlan::text(self : ShapePlan) -> TextBoxPlan? {
+  match self {
+    TextBox(text) => Some(text)
+    Geom(geom) => geom.text.map(seat => seat.text)
+  }
+}
+
+///|
+fn ShapePlan::order(self : ShapePlan) -> Int32 {
+  match self {
+    // Over whatever is drawn among its text.
+    TextBox(text) => text.drawn.last
+    Geom(geom) => geom.order
+  }
 }
 
 ///|
@@ -52,22 +73,6 @@ priv struct ThemeFonts {
   major : String
   /// The body font.
   minor : String
-}
-
-///|
-#derive(Eq)
-priv enum FillPlan {
-  SolidPlan(Rgba)
-}
-
-///|
-/// An sRGB colour with alpha, each 0 to 255.
-#derive(Eq)
-priv struct Rgba {
-  r : Int32
-  g : Int32
-  b : Int32
-  a : Int32
 }
 
 ///|
@@ -95,16 +100,24 @@ fn plan_deck(
     fills.iter().all(fill => fill == fills[0])
   let master_background = if shared { fills[0] } else { None }
   let slides = pages.mapi((i, page) => {
-    let boxes = plan_text(page, page_fit(page.size, width, height), warnings)
-    {
-      background: if shared {
-        None
-      } else {
-        fills[i]
-      },
-      layout: plan_title(page.root, boxes),
-      shapes: boxes.map(box => TextBox(box)),
+    let fit = page_fit(page.size, width, height)
+    let geoms = plan_shapes(page, fit, warnings)
+    let boxes = plan_text(page, fit, geoms, warnings)
+    let layout = plan_title(page.root, boxes)
+    let hosted = hosts(geoms, boxes)
+    let shapes = []
+    for i, box in boxes {
+      match hosted[i] {
+        Some((k, seat)) => geoms[k] = { ..geoms[k], text: Some(seat), }
+        None => shapes.push(TextBox(box))
+      }
     }
+    for geom in geoms {
+      shapes.push(Geom(geom))
+    }
+    // Later shapes on top; the order of a page's items is unique.
+    shapes.sort_by((a, b) => a.order().compare(b.order()))
+    { background: if shared { None } else { fills[i] }, layout, shapes, }
   })
   {
     width,
@@ -138,16 +151,13 @@ fn theme_fonts(slides : Array[SlidePlan]) -> ThemeFonts? {
   let body : Map[String, Int32] = Map([])
   for slide in slides {
     for shape in slide.shapes {
-      match shape {
-        TextBox(text) => {
-          let counts = if text.role == Body { body } else { heading }
-          for par in text.paragraphs {
-            for piece in par.pieces {
-              if piece is Run(run, style) {
-                counts[style.font] = counts.get(style.font).unwrap_or(0) +
-                  run.length()
-              }
-            }
+      guard shape.text() is Some(text) else { continue }
+      let counts = if text.role == Body { body } else { heading }
+      for par in text.paragraphs {
+        for piece in par.pieces {
+          if piece is Run(run, style) {
+            counts[style.font] = counts.get(style.font).unwrap_or(0) +
+              run.length()
           }
         }
       }
@@ -275,33 +285,15 @@ fn plan_fills(
   warnings : Warnings,
 ) -> Array[FillPlan?] {
   pages.map(page => {
-    match page.fill {
-      None => None
-      Some(Solid(color)) => Some(SolidPlan(rgba(color)))
-      Some(Gradient(gradient)) => {
-        warnings.once(
-          @syntax.Span::detached(),
-          "PPTX export does not support gradient page backgrounds yet",
-          hint="the slide background is the gradient's middle colour",
-        )
-        Some(SolidPlan(rgba(gradient.sample(Ratio(@library.Ratio::new(0.5))))))
-      }
-      Some(Tiling(_)) => {
-        warnings.once(
-          @syntax.Span::detached(),
-          "PowerPoint has no equivalent of a tiling page background",
-          hint="the slide shows the master background instead",
-        )
-        None
-      }
-    }
+    page.fill.bind(fill => {
+      plan_paint(
+        fill,
+        @syntax.Span::detached(),
+        warnings,
+        what="slide background",
+      )
+    })
   })
-}
-
-///|
-fn rgba(color : @library.Color) -> Rgba {
-  let c = @library.Color::Process(Rgb(color.to_rgb())).to_vec4_u8()
-  { r: c[0], g: c[1], b: c[2], a: c[3], }
 }
 
 ///|
@@ -375,12 +367,7 @@ fn pad(n : Int32, width : Int32) -> String {
 /// degradation (plan §0.1).
 fn report_pending(pages : Array[PageModel], warnings : Warnings) -> Unit {
   for page in pages {
-    find_pending(
-      page.root,
-      @syntax.Span::detached(),
-      Decorations::none(),
-      warnings,
-    )
+    find_pending(page.root, @syntax.Span::detached(), warnings)
   }
 }
 
@@ -388,30 +375,17 @@ fn report_pending(pages : Array[PageModel], warnings : Warnings) -> Unit {
 fn find_pending(
   block : Block,
   outer : @syntax.Span,
-  deco : Decorations,
   warnings : Warnings,
 ) -> Unit {
   let span = if block.span().is_detached() { outer } else { block.span() }
-  let deco = deco.within(block.kind)
   // Content that draws nothing (hidden content, a hidden touying heading)
   // loses nothing.
   if block.kind.pending() is Some(what) && block.has_leaves() {
     warnings.once(span, "PPTX export does not support \{what} yet")
   }
-  for i, child in block.children {
+  for child in block.children {
     match child {
-      Sub(sub) => find_pending(sub, span, deco, warnings)
-      // Decorations are properties of the text (see `text.mbt`).
-      Leaf({ item: Shape(_, _), .. }) if deco.draws_at(block.children, i) => ()
-      Leaf({ item: Shape(_, at), .. }) =>
-        warnings.once(
-          if at.is_detached() {
-            span
-          } else {
-            at
-          },
-          "PPTX export does not support shapes yet",
-        )
+      Sub(sub) => find_pending(sub, span, warnings)
       Leaf({ item: Image(_, _, at), .. }) =>
         warnings.once(
           if at.is_detached() {

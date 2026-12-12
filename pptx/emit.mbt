@@ -30,6 +30,7 @@ fn emit(plan : DeckPlan) -> Bytes raise @presentation.PptxError {
     let shapes = slide.shapes.mapi((j, shape) => {
       match shape {
         TextBox(text) => text_box(text, first_id + j, plan.fonts)
+        Geom(geom) => geom_shape(geom, first_id + j, plan.fonts)
       }
     })
     deck.update_slide_mut(i, {
@@ -95,8 +96,35 @@ fn background(fill : FillPlan) -> @slide.Background {
 
 ///|
 fn fill_of(fill : FillPlan) -> @oxml.Fill {
+  let gradient = (stops : Array[StopPlan], direction) => {
+    @oxml.Fill::GradientFill({
+      stops: stops.map(stop => {
+        position: Percentage(stop.position),
+        color: color_of(stop.color),
+      }),
+      direction,
+      rotate_with_shape: Some(true),
+      flip: None,
+      extension: [],
+    })
+  }
   match fill {
     SolidPlan(color) => SolidFill(color_of(color))
+    // Not scaled: the angle is as it looks, as Typst's is.
+    LinearPlan(angle, stops) => gradient(stops, Linear(Angle(angle), false))
+    // The focus is the point the gradient radiates from.
+    RadialPlan(cx, cy, stops) =>
+      gradient(
+        stops,
+        PathCircle(
+          Some({
+            left: Percentage(cx * 100.0),
+            top: Percentage(cy * 100.0),
+            right: Percentage((1.0 - cx) * 100.0),
+            bottom: Percentage((1.0 - cy) * 100.0),
+          }),
+        ),
+      )
   }
 }
 
@@ -144,10 +172,6 @@ fn core_properties(properties : PropertiesPlan) -> @presentation.CoreProperties 
 }
 
 ///|
-/// A text box as PowerPoint makes one, without insets or autofit, so that
-/// its lines are where the plan put them; or a placeholder of the slide's
-/// layout, which sets everything the layout would, so that it looks the
-/// same whatever the layout and master hold.
 fn text_box(
   plan : TextBoxPlan,
   id : Int32,
@@ -162,44 +186,252 @@ fn text_box(
     cy=Emu(plan.h),
     "",
   )
-  let shape = match plan.placeholder {
-    None => box
-    Some(placeholder) => {
-      let (name, kind) = match placeholder {
-        Title => ("Title", "title")
-        CenterTitle => ("Title", "ctrTitle")
-      }
-      {
-        ..box,
-        name: "\{name} \{id - 1}",
-        placeholder: Some({ ph_type: kind, idx: 0, }),
-        // The layout's: a placeholder is not a text box (`txBox`).
-        geometry: None,
-        extension: [],
-      }
-    }
+  let box = {
+    ..box,
+    transform: box.transform.map(t => turned(t, plan.rotation)),
+    text_body: Some(text_body(plan, fonts, (0L, 0L, 0L, 0L))),
   }
+  AutoShape(
+    match plan.placeholder {
+      None => box
+      // The layout's geometry: a placeholder is not a text box (`txBox`).
+      Some(placeholder) =>
+        {
+          ..as_placeholder(box, placeholder, id),
+          geometry: None,
+          extension: [],
+        }
+    },
+  )
+}
+
+///|
+/// A shape as a placeholder of the slide's layout.
+fn as_placeholder(
+  shape : @slide.AutoShape,
+  placeholder : Placeholder,
+  id : Int32,
+) -> @slide.AutoShape {
+  let kind = match placeholder {
+    Title => "title"
+    CenterTitle => "ctrTitle"
+  }
+  {
+    ..shape,
+    name: "Title \{id - 1}",
+    placeholder: Some({ ph_type: kind, idx: 0, }),
+  }
+}
+
+///|
+fn turned(transform : @slide.Transform, rotation : Double) -> @slide.Transform {
+  if rotation == 0.0 {
+    transform
+  } else {
+    transform.with_rotation(Angle(rotation))
+  }
+}
+
+///|
+/// A box's text as a shape's text body, `insets` in from the shape's left,
+/// top, right and bottom edges.
+fn text_body(
+  plan : TextBoxPlan,
+  fonts : ThemeFonts?,
+  insets : (Int64, Int64, Int64, Int64),
+) -> @slide.TextBody {
+  let (left, top, right, bottom) = insets
   let properties = @slide.BodyProperties::default()
     .with_wrap(if plan.wrap { WrapSquare } else { WrapNone })
-    .with_insets(left=Emu(0), top=Emu(0), right=Emu(0), bottom=Emu(0))
+    .with_insets(
+      left=Emu(left),
+      top=Emu(top),
+      right=Emu(right),
+      bottom=Emu(bottom),
+    )
     .with_anchor(AnchorTop)
     .with_auto_fit(NoAutoFit)
-  AutoShape({
-    ..shape,
-    transform: if plan.rotation == 0.0 {
-      shape.transform
-    } else {
-      shape.transform.map(t => t.with_rotation(Angle(plan.rotation)))
-    },
-    text_body: Some({
-      body_properties: Some(properties),
-      list_style: None,
-      paragraphs: plan.paragraphs.map(par => {
-        paragraph(par, fonts, placeholder=plan.placeholder is Some(_))
-      }),
-      extension: [],
+  {
+    body_properties: Some(properties),
+    list_style: None,
+    paragraphs: plan.paragraphs.map(par => {
+      paragraph(par, fonts, placeholder=plan.placeholder is Some(_))
     }),
-  })
+    extension: [],
+  }
+}
+
+///|
+/// A rectangle, an ellipse, a line or a freeform, and the text in it.
+fn geom_shape(plan : GeomPlan, id : Int32, fonts : ThemeFonts?) -> @slide.Shape {
+  let at = plan.at
+  let transform = turned(
+    @slide.Transform::new(
+      offset={ x: Emu(at.x), y: Emu(at.y), },
+      extent={ cx: Emu(at.w), cy: Emu(at.h), },
+      flip_h=at.flip_h,
+      flip_v=at.flip_v,
+    ),
+    at.rotation,
+  )
+  let (geometry, name) : (@slide.Geometry, String) = match plan.kind {
+    RectGeom => (Preset(Rect, []), "Rectangle")
+    RoundRectGeom(adj) =>
+      (
+        Preset(RoundRect, [{ name: "adj", fmla: "val \{adj}", }]),
+        "Rounded Rectangle",
+      )
+    EllipseGeom => (Preset(Ellipse, []), "Oval")
+    LineGeom => (Preset(Line, []), "Straight Connector")
+    CustomGeom(ops) =>
+      (
+        Custom({
+          adjust_values: [],
+          guides: [],
+          connection_sites: [],
+          // Text goes in the whole shape, as in PowerPoint's freeforms.
+          rect: Some({
+            l: GuideRef("l"),
+            t: GuideRef("t"),
+            r: GuideRef("r"),
+            b: GuideRef("b"),
+          }),
+          paths: [
+            {
+              w: Emu(at.w),
+              h: Emu(at.h),
+              fill: if plan.fill is Some(_) {
+                PathFillNorm
+              } else {
+                PathFillNone
+              },
+              stroke: plan.stroke is Some(_),
+              extrusion_ok: false,
+              commands: ops.map(path_command),
+              extension: [],
+            },
+          ],
+          extension: [],
+        }),
+        "Freeform",
+      )
+  }
+  let stroke = line_of(plan.stroke)
+  // A line a person draws is a connector.
+  if plan.kind is LineGeom && plan.text is None {
+    return Connector({
+      id,
+      name: "\{name} \{id - 1}",
+      transform: Some(transform),
+      geometry: Some(geometry),
+      stroke: Some(stroke),
+      effects: None,
+      start: None,
+      end: None,
+      hyperlink: None,
+      extension: [],
+    })
+  }
+  let shape : @slide.AutoShape = {
+    id,
+    name: "\{name} \{id - 1}",
+    placeholder: None,
+    transform: Some(transform),
+    geometry: Some(geometry),
+    fill: Some(
+      match plan.fill {
+        Some(fill) => fill_of(fill)
+        None => NoFill
+      },
+    ),
+    stroke: Some(stroke),
+    effects: None,
+    text_body: plan.text.map(seat => {
+      text_body(
+        seat.text,
+        fonts,
+        (seat.left, seat.top, seat.right, seat.bottom),
+      )
+    }),
+    hyperlink: None,
+    extension: [],
+  }
+  AutoShape(
+    match plan.text {
+      Some({ text: { placeholder: Some(placeholder), .. }, .. }) =>
+        as_placeholder(shape, placeholder, id)
+      _ => shape
+    },
+  )
+}
+
+///|
+fn path_command(op : PathOp) -> @slide.PathCommand {
+  let point = (x : Int64, y : Int64) => @slide.PathPoint::{
+    x: Literal(Emu(x)),
+    y: Literal(Emu(y)),
+  }
+  match op {
+    MoveOp(x, y) => MoveTo(point(x, y))
+    LineOp(x, y) => LnTo(point(x, y))
+    CubicOp(ax, ay, bx, by, x, y) =>
+      CubicBezTo(point(ax, ay), point(bx, by), point(x, y))
+    CloseOp => Close
+  }
+}
+
+///|
+/// A shape's outline; an explicit `noFill` when it has none, so that no
+/// theme or style draws one.
+fn line_of(stroke : StrokePlan?) -> @oxml.Stroke {
+  let none : @oxml.Stroke = {
+    width: None,
+    cap: None,
+    compound: None,
+    alignment: None,
+    fill: Some(NoFill),
+    dash: None,
+    join: None,
+    head_end: None,
+    tail_end: None,
+    extension: [],
+  }
+  guard stroke is Some(stroke) else { return none }
+  {
+    ..none,
+    width: Some(Emu(stroke.width)),
+    cap: Some(
+      match stroke.cap {
+        Butt => CapFlat
+        Round => CapRound
+        Square => CapSquare
+      },
+    ),
+    fill: Some(fill_of(stroke.paint)),
+    // In percent of the line's width.
+    dash: Some(
+      match stroke.dash {
+        None => DashSolid
+        Some(lengths) =>
+          DashCustom(
+            (0)
+            .until(lengths.length() / 2)
+            .map(k => @oxml.DashStop::{
+              dash: @units.Percentage(lengths[2 * k] * 100.0),
+              space: @units.Percentage(lengths[2 * k + 1] * 100.0),
+            })
+            .collect(),
+          )
+      },
+    ),
+    join: Some(
+      match stroke.join {
+        Miter => JoinMiter(Some(Percentage(stroke.miter_limit * 100.0)))
+        Round => JoinRound
+        Bevel => JoinBevel
+      },
+    ),
+  }
 }
 
 ///|

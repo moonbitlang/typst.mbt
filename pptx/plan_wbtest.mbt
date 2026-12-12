@@ -37,7 +37,7 @@ fn sizes(plan : DeckPlan) -> String {
 fn fill_str(fill : FillPlan?) -> String {
   match fill {
     None => "none"
-    Some(SolidPlan(c)) => "solid \{c.r} \{c.g} \{c.b} \{c.a}"
+    Some(fill) => fill.describe()
   }
 }
 
@@ -97,7 +97,12 @@ test "a background shared by every page goes on the master" {
     page(960.0, 540.0, fill=blue),
     page(960.0, 540.0, fill=blue),
   ])
-  inspect(fill_str(plan.master_background), content="solid 16 32 48 255")
+  inspect(
+    fill_str(plan.master_background),
+    content=(
+      #|#102030
+    ),
+  )
   debug_inspect(
     plan.slides.map(s => fill_str(s.background)),
     content=(
@@ -116,7 +121,7 @@ test "different backgrounds stay on their slides" {
   debug_inspect(
     plan.slides.map(s => fill_str(s.background)),
     content=(
-      #|["solid 16 32 48 128", "none"]
+      #|["#102030/80", "none"]
     ),
   )
 }

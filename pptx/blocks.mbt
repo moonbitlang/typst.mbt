@@ -43,6 +43,9 @@ priv struct Placed {
   /// The item's position in the frame of its region.
   pos : @library.Point
   region : Region
+  /// The item's place in the page's drawing order: items drawn later are
+  /// on top.
+  order : Int32
 }
 
 ///|
@@ -65,6 +68,9 @@ priv struct Region {
   hard : Bool
   /// Whether the group turns or scales its frame.
   turned : Bool
+  /// The outline the group clips its frame to, in the region's
+  /// coordinates.
+  clip : @library.Curve?
   /// The region the group is in; `None` for the page.
   parent : Region?
 }
