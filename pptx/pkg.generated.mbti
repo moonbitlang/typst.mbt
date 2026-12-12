@@ -1,0 +1,29 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "moonbitlang/typst/pptx"
+
+import {
+  "moonbitlang/typst/layout",
+  "moonbitlang/typst/library",
+}
+
+// Values
+pub fn pptx(@layout.PagedDocument, PptxOptions) -> @library.Warned[Result[Bytes, Array[@library.SourceDiagnostic]]]
+
+// Errors
+
+// Types and methods
+pub struct PptxOptions {
+  // private fields
+}
+pub fn PptxOptions::default() -> Self
+pub fn PptxOptions::new(strict? : Bool, timestamp? : Timestamp, merge_subslides? : Bool, pages? : @library.PageRanges) -> Self
+
+pub struct Timestamp {
+  // private fields
+}
+pub fn Timestamp::new_local(@library.Datetime, Int32) -> Self?
+pub fn Timestamp::new_utc(@library.Datetime) -> Self
+
+// Type aliases
+
+// Traits

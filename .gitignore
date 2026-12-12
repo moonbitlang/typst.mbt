@@ -26,3 +26,7 @@ moon.work
 /tests/edsl_gen/results.tsv
 /tests/edsl_gen/failed.txt
 /tests/edsl_gen/docs/
+
+# Build output of the PPTX schema validator (scripts/ci/pptx_validate.sh).
+tests/pptx/validator/bin/
+tests/pptx/validator/obj/

@@ -281,14 +281,25 @@ fn CommandSpec::required_usage(
 }
 
 ///|
-/// The upstream help text of a command (see `help_gen.mbt`).
+/// The upstream help text of a command (see `help_gen.mbt`), with what
+/// this port adds (`port_help`).
 fn help_text(key : String, long : Bool) -> String? {
   for entry in help_texts[:] {
     if entry.0 == key && entry.1 == long {
-      return Some(entry.2 + "\n")
+      return Some(port_help(entry.2) + "\n")
     }
   }
   None
+}
+
+///|
+/// Upstream's help with this port's own output formats: PPTX, which
+/// upstream has no exporter for. `help_gen.mbt` stays upstream's text.
+fn port_help(text : String) -> String {
+  text.replace_all(
+    old="[possible values: pdf, png, svg, html, bundle]",
+    new="[possible values: pdf, png, svg, pptx, html, bundle]",
+  )
 }
 
 ///|

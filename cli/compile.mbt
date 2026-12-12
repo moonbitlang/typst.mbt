@@ -139,6 +139,7 @@ fn CompileConfig::new_impl(
             Some("pdf") => Pdf
             Some("png") => Png
             Some("svg") => Svg
+            Some("pptx") => Pptx
             Some("html") => Html
             _ =>
               raise bail(
@@ -161,6 +162,7 @@ fn CompileConfig::new_impl(
             Pdf => "pdf"
             Png => "png"
             Svg => "svg"
+            Pptx => "pptx"
             Html => "html"
             Bundle => ""
           },
@@ -279,7 +281,7 @@ fn CompileConfig::new_impl(
   }
   // Not possible on all platforms of this port (wasm can only write text).
   if output is Stdout &&
-    output_format is (Pdf | Png) &&
+    output_format is (Pdf | Png | Pptx) &&
     !@platform.supports_binary_stdout() {
     raise bail(
       "cannot write binary output to stdout on this platform; specify an output file",
@@ -410,7 +412,7 @@ fn compile_and_export(
   config : CompileConfig,
 ) -> @library.Warned[Result[Array[Output], Array[@library.SourceDiagnostic]]] {
   match config.output_format {
-    Pdf | Png | Svg => {
+    Pdf | Png | Svg | Pptx => {
       let compiled : @library.Warned[
         Result[@layout.PagedDocument, Array[@library.SourceDiagnostic]],
       ] = @typst.compile(world)
@@ -481,7 +483,44 @@ fn export_paged(
           @kit.StrError(msg) => Err(detached_error(msg))
         },
       )
+    Pptx => {
+      let exported = export_pptx(document, config)
+      {
+        output: exported.output.map(_ => [config.output]),
+        warnings: exported.warnings,
+      }
+    }
     Html | Bundle => panic()
+  }
+}
+
+///|
+/// Export to an editable PowerPoint deck: every page, or the `--pages`, is
+/// a slide.
+fn export_pptx(
+  document : @layout.PagedDocument,
+  config : CompileConfig,
+) -> @library.Warned[Result[Unit, Array[@library.SourceDiagnostic]]] {
+  let timestamp = creation_time(config).bind(time => {
+    match time {
+      (datetime, None) => Some(@pptx.Timestamp::new_utc(datetime))
+      (datetime, Some(minutes)) => @pptx.Timestamp::new_local(datetime, minutes)
+    }
+  })
+  let options = @pptx.PptxOptions::new(timestamp?, pages?=config.pages)
+  let result = @pptx.pptx(document, options)
+  match result.output {
+    Ok(bytes) => {
+      let output : Result[Unit, Array[@library.SourceDiagnostic]] = try
+        config.output.write(bytes)
+      catch {
+        err => Err(detached_error("failed to write PPTX file (\{err})"))
+      } noraise {
+        _ => Ok(())
+      }
+      { output, warnings: result.warnings, }
+    }
+    Err(errors) => { output: Err(errors), warnings: result.warnings, }
   }
 }
 
@@ -747,23 +786,33 @@ fn html_options(config : CompileConfig) -> @html.HtmlOptions {
 ///|
 /// Creates options for PDF export.
 fn pdf_options(config : CompileConfig) -> @pdf.PdfOptions {
-  // If the timestamp is provided through the CLI, use UTC suffix, else, use
-  // the current local time and timezone.
-  let timestamp = match config.creation_timestamp {
-    Some(timestamp) => convert_datetime(timestamp).map(@pdf.Timestamp::new_utc)
+  let timestamp = creation_time(config).bind(time => {
+    match time {
+      (datetime, None) => Some(@pdf.Timestamp::new_utc(datetime))
+      (datetime, Some(minutes)) => @pdf.Timestamp::new_local(datetime, minutes)
+    }
+  })
+  pdf_options_with(config, timestamp)
+}
+
+///|
+/// The creation time of an exported file, and its offset from UTC in
+/// minutes (`None` for UTC). If the timestamp is provided through the CLI,
+/// use UTC suffix, else, use the current local time and timezone.
+fn creation_time(config : CompileConfig) -> (@library.Datetime, Int32?)? {
+  match config.creation_timestamp {
+    Some(timestamp) =>
+      convert_datetime(timestamp).map(datetime => (datetime, None))
     None => {
       let secs = @platform.now_ms() / 1000L
       let offset = @platform.local_offset(secs)
       guard @kit.UtcDateTime::from_timestamp(secs + offset.to_int64())
         is Some(local_dt) else {
-        return pdf_options_with(config, None)
+        return None
       }
-      convert_datetime(local_dt).bind(datetime => {
-        @pdf.Timestamp::new_local(datetime, offset / 60)
-      })
+      convert_datetime(local_dt).map(datetime => (datetime, Some(offset / 60)))
     }
   }
-  pdf_options_with(config, timestamp)
 }
 
 ///|

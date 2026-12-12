@@ -1,0 +1,238 @@
+// Slide titles (plan §3.3): the text box that is a slide's title becomes
+// the title placeholder of its layout, so PowerPoint's outline, slide
+// sorter and accessibility tools see the slide's title.
+//
+// - The document's title (`title()`) becomes a title slide's title.
+// - Otherwise a slide's title is its topmost heading, if no other text of
+//   the slide is above it.
+// - Touying hides the slide's real heading (`place(hide(heading))`) and
+//   draws the title as plain text in the page's header. The hidden headings
+//   still have their tags: the box whose text is a hidden heading's, the
+//   last one first, perhaps after its number, is the title, wherever it is.
+
+///|
+/// The layouts of the slides.
+#derive(Eq)
+priv enum LayoutPlan {
+  Blank
+  /// A slide with a title.
+  TitleOnly
+  /// A title slide: its title is the document's.
+  TitleSlide
+}
+
+///|
+/// Make a page's title box the slide's title placeholder, and give the
+/// slide the layout that has it. `hidden` are the texts of the page's
+/// hidden headings (`hidden_headings`). Also the hidden heading that the
+/// title shows, if it shows one.
+fn plan_title(
+  hidden : Array[String],
+  boxes : Array[TextBoxPlan],
+) -> (LayoutPlan, String?) {
+  let shown = shown_heading(hidden, boxes)
+  let title = if shown is Some((k, _)) {
+    Some((k, Title))
+  } else if boxes.search_by(box => box.role == DocTitle && box.titles())
+    is Some(k) {
+    Some((k, CenterTitle))
+  } else {
+    top_heading(boxes).map(k => (k, Title))
+  }
+  let layout = match title {
+    Some((k, placeholder)) => {
+      boxes[k] = boxes[k].as_title(placeholder)
+      match placeholder {
+        Title => TitleOnly
+        CenterTitle => TitleSlide
+      }
+    }
+    None => Blank
+  }
+  (layout, shown.map(found => found.1))
+}
+
+///|
+/// The box as a slide's title placeholder. LibreOffice wraps the text of a
+/// placeholder at its width even where the box says not to, so a box of
+/// one line that hugs its text gets 1em more on the side the line would
+/// grow to: a title box made by hand is wider than its text anyway.
+fn TextBoxPlan::as_title(
+  self : TextBoxPlan,
+  placeholder : Placeholder,
+) -> TextBoxPlan {
+  let box = { ..self, placeholder: Some(placeholder), }
+  guard !self.wrap && self.paragraphs is [par] else { return box }
+  let more = emu(self.em())
+  match (par.align, par.rtl) {
+    (Left, _) | (Justify, false) => { ..box, w: box.w + more, }
+    (Right, _) | (Justify, true) => { ..box, x: box.x - more, w: box.w + more, }
+    (Center, _) => { ..box, x: box.x - more / 2L, w: box.w + more, }
+  }
+}
+
+///|
+/// The size of the box's largest text, in points.
+fn TextBoxPlan::em(self : TextBoxPlan) -> Double {
+  self.paragraphs.fold(init=0.0, (m, par) => {
+    par.pieces.fold(init=m, (m, piece) => {
+      match piece {
+        Run(_, style) | LineBreak(style) | Math(_, style) =>
+          @cmp.maximum(m, style.size)
+      }
+    })
+  })
+}
+
+///|
+/// Whether a box can be a title: one paragraph, not turned and not page
+/// furniture.
+fn TextBoxPlan::titles(self : TextBoxPlan) -> Bool {
+  self.one_paragraph() && !self.artifact
+}
+
+///|
+/// One paragraph, not turned and not in a table's cell: a heading in a
+/// cell heads the cell, not the slide.
+fn TextBoxPlan::one_paragraph(self : TextBoxPlan) -> Bool {
+  self.paragraphs.length() == 1 && self.rotation == 0.0 && self.cell is None
+}
+
+///|
+/// The topmost heading box, if no other text is above it or beside it (a
+/// heading of a column).
+fn top_heading(boxes : Array[TextBoxPlan]) -> Int32? {
+  let mut top : Int32? = None
+  for k, box in boxes {
+    guard box.role == Heading && box.titles() else { continue }
+    match top {
+      Some(t) if boxes[t].y <= box.y => ()
+      _ => top = Some(k)
+    }
+  }
+  guard top is Some(t) else { return None }
+  // Half a point.
+  let tolerance = 6350L
+  let title = boxes[t]
+  let above = boxes
+    .iter()
+    .any(box => {
+      !physical_equal(box, title) &&
+      !box.artifact &&
+      box.y < title.y + title.h - tolerance
+    })
+  if above {
+    None
+  } else {
+    top
+  }
+}
+
+///|
+/// The box that shows a hidden heading's text, and the heading: touying's
+/// slide title. The page's last hidden heading is the slide's, and those
+/// before it are its section's. The box may number the heading.
+fn shown_heading(
+  headings : Array[String],
+  boxes : Array[TextBoxPlan],
+) -> (Int32, String)? {
+  for heading in headings.rev_iter() {
+    let found = boxes.search_by(box => {
+      box.one_paragraph() && shows(box.text(), heading)
+    })
+    if found is Some(k) {
+      return Some((k, heading))
+    }
+  }
+  None
+}
+
+///|
+/// Whether a box's text is a heading's text, perhaps after its number
+/// ("1.2 Title").
+fn shows(text : String, heading : String) -> Bool {
+  guard text != heading else { return true }
+  guard text.has_suffix(" " + heading) else { return false }
+  let number = text.clamped_view(
+    start=0,
+    end=text.length() - heading.length() - 1,
+  )
+  number.iter().any(c => c is ('0'..<='9')) &&
+  number.iter().all(c => c is ('0'..<='9' | '.' | '-' | ')' | '(' | ' '))
+}
+
+///|
+/// The texts of the headings in a block that draw nothing.
+fn hidden_headings(block : Block, out : Array[String]) -> Unit {
+  for child in block.children {
+    guard child is Sub(sub) else { continue }
+    if sub.kind is Heading &&
+      !sub.has_leaves() &&
+      sub.elem is Some(elem) &&
+      @library.HeadingElem::of(elem) is Some(heading) {
+      let text = plain(heading.body().plain_text())
+      if text != "" {
+        out.push(text)
+      }
+    }
+    hidden_headings(sub, out)
+  }
+}
+
+///|
+/// The text of a box, as `plain` has it.
+fn TextBoxPlan::text(self : TextBoxPlan) -> String {
+  let out = StringBuilder()
+  for par in self.paragraphs {
+    for piece in par.pieces {
+      match piece {
+        Run(text, _) => out.write_string(text)
+        LineBreak(_) => out.write_char(' ')
+        Math(equation, _) => out.write_string(linear(equation.formula))
+      }
+    }
+    out.write_char(' ')
+  }
+  plain(out.to_string())
+}
+
+///|
+/// Text without its invisible characters, with each run of white space as
+/// one space, in lower case and with straight quotes, for comparing what
+/// two texts read: a heading's plain text has straight quotes where the
+/// page shows curly ones, and a theme may show it in capitals.
+fn plain(text : String) -> String {
+  let folded = StringBuilder()
+  for c in text.to_lower() {
+    folded.write_char(
+      match c {
+        '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => '\''
+        '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' => '"'
+        c => c
+      },
+    )
+  }
+  squeezed(folded.to_string())
+}
+
+///|
+/// Text without its invisible characters and with each run of white space
+/// as one space, without space at its ends.
+fn squeezed(text : String) -> String {
+  let out = StringBuilder()
+  let mut space = false
+  for c in text {
+    match c {
+      '\u{AD}' | '\u{200B}' => ()
+      ' ' | '\t' | '\n' | '\u{A0}' | '\u{2028}' => space = true
+      c => {
+        if space && !out.is_empty() {
+          out.write_char(' ')
+        }
+        space = false
+        out.write_char(c)
+      }
+    }
+  }
+  out.to_string()
+}

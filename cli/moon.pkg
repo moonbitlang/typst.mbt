@@ -8,6 +8,7 @@ import {
   "moonbitlang/typst/svg",
   "moonbitlang/typst/render",
   "moonbitlang/typst/pdf",
+  "moonbitlang/typst/pptx",
   "moonbitlang/typst/bundle",
   "moonbitlang/typst/data/serde",
   "moonbitlang/typst/data/json" @tjson,

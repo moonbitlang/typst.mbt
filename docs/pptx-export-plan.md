@@ -1,0 +1,1303 @@
+# PPTX export backend: plan
+
+Status: revision 5; phase 0 released as `pptx@0.2.0`.
+
+- Revision 3 rewrote the plan for native, editable output.
+- Revision 4 adds the verified findings of a second Gemini 4 Neon (High)
+  review through `agy`, and records what phase 0 delivered in office.mbt.
+- Revision 5 fixes the delivery order (MVP first) and the foundation rules
+  in §0.1.
+
+## 0. Goal and principles
+
+The exported deck should look like a person built it in PowerPoint:
+
+- Text sits in real text boxes and placeholders as paragraphs that wrap.
+- Slide titles go in the title placeholder.
+- Lists use real bullets and numbering with indent levels.
+- Tables are real tables.
+- Shapes are preset shapes where possible.
+- Equations are PowerPoint equations.
+- Links are hyperlinks on text runs.
+- Speaker notes are notes.
+
+Rules:
+
+1. **No rasterising or outlining as a fallback.** The only pictures are images
+   the author put in the document (`image(...)`). If something has no native
+   equivalent (clipping, tiling, conic gradients, skew), use the closest
+   native construct and emit a warning. Never draw it as a picture.
+2. **Structure first, then position.** Recover the document's structure from
+   the frames plus their introspection `Tag`s. Use the laid-out frames only to
+   place and size what PowerPoint draws.
+3. **Editability beats pixel fidelity.** PowerPoint re-wraps and re-shapes the
+   text. We use the same fonts, sizes and line spacing so the result stays
+   close, but exact glyph positions are not a goal.
+
+### 0.1 Delivery: MVP first, on a foundation sized for the full scope
+
+Ship the MVP (phases 1–6 and the core of V) first. Build its foundation so
+that phases 7–9 only add code and do not reshape what is already there:
+
+1. **Three stages with plain data between them.**
+   - `walk`: frames and tags → block tree.
+   - `plan`: block tree → slide model (placeholders, boxes, positions, ids).
+   - `emit`: slide model → office.mbt calls.
+
+   The block tree and slide model are our own types, with no office.mbt types
+   in them. Changes to the office.mbt API then touch only `emit`. Each stage
+   has its own snapshot tests.
+2. **A complete block vocabulary from day one.** The walker recognises every
+   block kind in §3: `Table`, `Equation`, `Code` and subslides included.
+   Until a later phase adds a dedicated emitter, `plan` degrades the block to
+   native, editable content and emits a spanned warning:
+   - a table becomes positioned text boxes;
+   - an equation becomes a text run of its source text;
+   - code becomes a monospace text box.
+
+   A later phase then replaces that degradation without touching `walk`.
+3. **Options are non-breaking to extend.** `PptxOptions` is a `pub` struct
+   (not `pub(all)`) built by `PptxOptions::new(...)` with labelled optional
+   arguments. Later options (`merge_subslides`, font-weight policy) add
+   arguments, so existing callers keep compiling.
+4. **Every degradation is a spanned warning.** `strict` turns warnings into
+   errors, so a user can find out exactly what is not native.
+5. **Deterministic output.** Shape ids, names, media part names and
+   relationship ids depend only on the document, so the same input gives the
+   same bytes. That makes golden tests and caching possible.
+6. **Verification grows with the code.** The block-tree snapshots, the
+   content oracle (§6.3) and the schema gate (§6.5) start in phase 1 and grow
+   with every phase. They are not a separate phase at the end.
+
+## 1. Difficulty
+
+| Scope | Effort (engineer-days) | Difficulty |
+| --- | --- | --- |
+| **MVP:** structure walker, text boxes and paragraphs, titles, lists, shapes, author images, links, metadata, core verification | 25–36 | High |
+| **Full:** MVP plus tables, equations (OMML), code blocks, notes, sections, subslide merging, full verification | 53–81 | Very high |
+
+Revision 3 estimated 15–20 and 35–55 days. The review found those 35–50%
+too low, for these reasons:
+
+- **Tags cover less than assumed (§3.1).**
+  - Shapes and containers emit no tags.
+  - List items are marked by PDF marker tags, not item tags.
+  - `ParElem` is missing in single-paragraph containers.
+  - Tags carry no style chain.
+- **Floats, footnotes and broken table cells.** Their content sits away from
+  their tags, under `FrameParent`. Tags also nest out of order.
+- **Text-box geometry (§3.2).** Paragraph width can't be read from frames, and
+  PowerPoint places the first line differently from Typst.
+- **Equations (§3.4).** They need a direct Typst-math-to-OMML converter,
+  because the HTML backend's MathML can't be reused.
+- **Touying (§3.3).** Titles are hidden headings with the visible title in
+  the page header, and `#pause` often splits a paragraph.
+
+Phase 0 (office.mbt) took about the estimated time and is done apart from the
+release (§2.1).
+
+## 2. Dependency and upstream work
+
+Depend on `moonbitlang/pptx` (it pulls in `moonbitlang/ooxml` and
+`Milky2018/xml`). The dependency graph doesn't overlap ours, and the library
+packages build for wasm. Run `scripts/ci/package_smoke.sh` on native and wasm
+as soon as the dependency is added. `ooxml/opc` uses the experimental
+`core/archive/zip`.
+
+### 2.1 Phase 0: office.mbt changes, to be released as `pptx@0.2.0`
+
+The work is on office.mbt branch `claude/pptx-editable-export-apis`, with a
+CHANGELOG entry. It includes API breaks, so the release is the minor version
+0.2.0, not 0.1.6. pagelayout and office-lib already build against the
+changes.
+
+| Need | API now available |
+| --- | --- |
+| Text-box insets, wrap, anchor, autofit, rotation, vertical text | `BodyProperties::with_insets`/`with_wrap`/`with_anchor`/`with_auto_fit`/`with_rotation`/`with_vertical_text`, `TextBody::with_body_properties` |
+| Text boxes that PowerPoint treats as text boxes | `AutoShape::textbox` writes `txBox="1"`; `AutoShape::is_text_box` |
+| Translucent colours | `Color::with_alpha`, `Color::with_transform` |
+| Radial gradients | `PathRect`/`PathCircle`/`PathShape` with `FillRect?` (`a:fillToRect`) |
+| Dashed strokes | `DashStyle::DashCustom(Array[DashStop])` (`a:custDash`) |
+| Bullets that look hand-made | `ParagraphProperties.bullet_color`/`bullet_size`/`bullet_font` (`TextFont`), written in schema order |
+| Equations | `ParagraphContent::MathContent(MathZone)`: OMML in `a14:m` inside `mc:AlternateContent`, with fallback runs; `Shape::math_choice` reads them back |
+| Images without O(K·M) cost | `Presentation::embed_image_mut`/`embed_svg_image_mut`: de-duplicated media and relationships; the caller adds the `Picture` |
+| Document fonts as theme fonts | `Presentation::set_theme_fonts_mut`, `FontCollection::of_typefaces` |
+| Shared page background | `Presentation::set_master_background_mut`/`master_background` |
+| Notes | `Presentation::set_notes_paragraphs_mut`; `set_notes_mut` writes one paragraph per line |
+| Verification of links | `Presentation::hyperlink_target`, `Shape::click_rid`; table-cell links are now resolved |
+
+Fixes found on the way:
+
+- Theme round trips wrote `a:fmtScheme` outside `a:themeElements`, which made
+  PowerPoint offer a repair.
+- Replayed XML rebound `mc`/`a14`/`p14` as `extN`, which broke
+  `mc:Choice Requires`.
+- `mc:AlternateContent` shapes moved out of the shape tree on re-write.
+
+Each fix has a regression test. A demo deck that uses every new API passes
+the OpenXML SDK validator (`pptx/sdk_validity`).
+
+Not done, and not needed for the MVP:
+
+- **Forward slide links.** `update_slide_mut` resolves a slide link only if
+  the target slide exists. The exporter creates all slides first (§3.5).
+- **`notes_slides()` order.** It returns notes in package order, not slide
+  order. Verification maps notes through the slide relationships.
+- **Missing setters.** `TableCellProperties` has no `anchor_ctr`,
+  `vertical_text` or diagonal-border setters.
+- **Placeholder geometry.** `TitleOnly`/`TitleSlide` layouts use 4:3
+  placeholder geometry and have no name. The exporter positions title
+  placeholders itself and sets their formatting in full (§3.3), but
+  "Reset slide" moves a title to the layout's place. Follow-up: named
+  layouts whose title placeholder takes the deck's title position and
+  style.
+- **Shape locks.** A placeholder's `p:cNvSpPr` cannot carry `a:spLocks`
+  without the `ooxml/xml` module; PowerPoint's own titles have
+  `noGrp="1"`. Follow-up: a placeholder builder with locks.
+- **Right margin.** Paragraph properties have no `marR`.
+- **Fonts.** Font embedding is unsupported, so decks rely on fonts installed
+  where they are opened.
+
+## 3. Architecture
+
+```
+pptx/
+  lib.mbt          pub fn pptx(document, options) -> Warned[Result[Bytes, Array[SourceDiagnostic]]]
+  walk.mbt         frame + Tag walker -> per-page block tree (§3.1)
+  blocks.mbt       Block types: Title, Par, List, Table, Figure/Image, Equation, Code, Shape, Artifact
+  geometry.mbt     classify untagged shapes: rect, roundRect + adjust, ellipse, line, other
+  text.mbt         text items -> paragraphs, with their formatting (§3.2)
+  lines.mbt        paragraphs -> lines in drawing and reading order
+  paragraph.mbt    lines -> columns, alignment, breaks; paragraphs -> boxes
+  decorations.mbt  underline/strike/highlight shapes -> run properties
+  font.mbt         font instances -> PowerPoint face names and metrics
+  warnings.mbt     deduplicated warnings with spans
+  emit.mbt         plans -> DrawingML
+  title.mbt        heading / touying title -> title placeholder
+  list.mbt         list/enum/terms -> bullets / autonum / levels
+  table.mbt        table/grid -> a:tbl
+  shape.mbt        classified shapes -> prstGeom or custGeom, text-in-shape
+  paint.mbt        Paint/Stroke -> fill/ln (sRGB via to_rgb, gradient stop bisection)
+  image.mbt        author images -> pictures: placement, EXIF turn, clip-as-crop
+  media.mbt        image bytes PowerPoint reads (PNG/JPEG/GIF, SVG + PNG fallback)
+  math.mbt         equation -> OMML (§3.4)
+  link.mbt         Url / Position / Location -> run, shape or picture hyperlink
+  present.mbt      speaker notes, subslides -> animations, sections
+  assemble.mbt     slide creation, shape ids, media dedup, link resolution
+```
+
+### 3.1 Recovering structure
+
+Walk each page's frames in order and keep the open elements from
+`Tag::Start`/`Tag::End`, along with the transform and the enclosing frame.
+Put each frame item into the innermost block that collects it.
+
+The tags don't cover everything, so the walker needs more than a stack:
+
+- **Shapes and containers emit no tags.**
+  - `rect`, `ellipse`, `circle`, `line`, `polygon`, `curve`, `box`, `block`,
+    `align`, `pad`, `stack` and `columns` have no tag capability.
+  - Rounded rects, ellipses and polygons all become `Geometry::Curve`. So do
+    table borders, underlines and fraction bars.
+  - `geometry.mbt` therefore classifies shapes from their outline, sampled
+    along each piece: an outline whose every point is on the shape and
+    whose length goes around it once is
+    - an ellipse (a circle is an ellipse, not a square with round corners);
+    - a rectangle, or a rounded rectangle whose quarter arcs give `avLst`;
+    - a line, for a single straight piece;
+    - and anything else becomes `custGeom`.
+  - A filled or stroked shape that holds exactly one text box becomes a
+    shape with a text body. That match uses geometry, not tags (§3.4).
+- **List items.** `list_like_grouping` detaches the item tags. Item
+  boundaries come from the `PdfMarkerTag` `ListItemLabel`/`ListItemBody`
+  (and `TermsItemLabel`/`TermsItemBody`) markers. Nesting depth comes from
+  how the markers nest.
+- **Paragraphs.** `ParElem` is left out in headings, tight list items,
+  single-paragraph cells and single-paragraph boxes. Text inside a block tag
+  with no `Par` still forms a paragraph.
+- **No styles in tags.** Tags carry the element's own fields only: no list
+  depth, alignment, direction, spacing or resolved lengths. Read those from
+  the frames (x offsets, line positions) instead.
+- **Tables.** `table.header`/`table.footer` emit no tags. Each cell's tag
+  carries the resolved cell (column, row, spans, inset, alignment, kind);
+  place rowspan cells by grid position, not frame order. Repeated header
+  and footer cells (`is_repeated`) are the table's rows again on a later
+  page (§3.4).
+- **Out-of-order tags.** `Start A, Start B, End A, End B` happens with
+  paragraph breaks inside styled spans and with regex show rules. Close tags
+  by location, not by popping the stack.
+- **Detached content.** Floats, footnote entries and page-broken cells put
+  their content in `GroupItem`s with a `FrameParent` elsewhere on the page,
+  or on a later page. Attach it to its parent by location. Broken cells
+  suspend and resume their open tags (see `unfinished_stacks` in
+  `pdf/tags_build.mbt`).
+- **Artifacts.** Header, footer and background are wrapped in
+  `ArtifactElem`, but `page.foreground` is not. Detect it by its place in the
+  page frame.
+
+`pdf/tags_build.mbt`, `tags_groups.mbt` and `tags_table.mbt` already solve
+the last four points. Measure first: if their first pass can be called
+without PDF-specific state, reuse it (saving about 5–8 days). Otherwise copy
+its approach and keep PDF untouched.
+
+### 3.2 Text boxes
+
+Implemented in four steps, each in its own file:
+- `text.mbt` collects each paragraph's text items, with what the formatting
+  around them adds.
+- `lines.mbt` splits them into lines in drawing and reading order.
+- `paragraph.mbt` reads columns, alignment, spacing and breaks from the
+  lines and stacks paragraphs into boxes.
+- `emit.mbt` writes the DrawingML.
+
+`font.mbt` names faces and `decorations.mbt` recognises decoration shapes.
+Snapshot tests are in `text_wbtest.mbt`; `export_test.mbt` checks the written
+XML.
+
+- **Units and boxes.**
+  - Text is collected per paragraph-like block: `Par`, heading, title, list
+    and term labels, code lines, outline and bibliography entries.
+  - Text outside such blocks forms a loose unit. The unit goes on while its
+    items stay inside the smallest frame holding its text so far, or hold
+    that frame and go on its last line: an inline box is inside that frame,
+    and text after a box that starts the unit goes on out of it; another
+    block is not. Frames are compared by the nearest hard frame, turned
+    group or page (`Region::frame`). Layout inlines only soft
+    frames (lines, cell contents), and only small ones, so soft frames come
+    and go with the number of items and must not split a unit.
+  - Inline elements are transparent: underline, links, sub/super, inline
+    code, inline equations, inline quotes and footnote markers.
+  - The rest of a paragraph split by an overlapping end tag (formatting
+    across a paragraph break) goes back into that paragraph.
+  - A shape or image separates paragraphs. A display equation is a
+    paragraph of its own (§3.4); a list item's label before it stays a
+    paragraph of its own, as before a figure.
+  - Consecutive paragraphs share a box when they are in the same container,
+    the same column and at the same angle, neither is a heading, and the
+    space between them is at most two line spacings (and within
+    DrawingML's 1584pt `spcBef`): paragraphs set apart by `v(1fr)` keep
+    their places when the first is edited. A heading or title gets its own
+    box.
+  - Text turned or scaled unlike its paragraph (an inline `rotate`) gets a
+    box of its own; `place` content is a block (`Placed`) of its own.
+- **Lines.**
+  - Items are sorted left to right, keeping an equation's pieces together:
+    layout keeps a run against the paragraph's direction in reading order.
+  - An item starts a new line when it is a line down (0.9em), or left of the
+    line's end and lower by 0.3em. Raised and lowered text stays on its
+    line, and so do an equation's pieces unless layout broke the equation
+    there.
+  - Reading order undoes Unicode's rule L2. Each item's direction comes from
+    its glyphs, whose clusters run backwards in right-to-left text, or from
+    its first strong character. Neutral items take their neighbours'
+    direction when those agree (N1), otherwise the paragraph's. The
+    paragraph's direction is that of the language of most of its text
+    outside code (inline `raw` is always English); `text(dir:)` is not
+    visible in frames.
+  - Line spacing is the smallest gap between baselines; a gap that is a
+    multiple of it (within 5%) holds empty lines. A paragraph of two lines
+    compares its gap with Typst's default spacing instead, so a wide
+    leading there reads as an empty line, which looks the same.
+  - A one-line paragraph whose items are more than 1em apart (a footer's
+    `h(1fr)`) is split into pieces with hugging boxes, so each part stays
+    in place.
+  - A paragraph is split where consecutive baselines are more than three
+    single line spacings apart (`leap_lines`): loose text in a stack or
+    around `v(1fr)`. Double spacing is about two. One paragraph would need
+    a line spacing as tall as the gap, putting its box's top far above
+    it; `spcPts` is also clamped at DrawingML's 1584pt.
+- **Columns.**
+  - Layout sizes a block without a set width (a heading, a stroked block,
+    an inline box) to its content. So a paragraph's column is the smallest
+    hard frame holding all its text (its first word can be an inline box),
+    or a frame further out while the frames inside are just as wide as their
+    text (a line spans their column) and the wider column keeps every
+    break that PowerPoint could make itself (`settle`, `can_break`). Text whose frames all hug it is in the page's column. A
+    turned frame is never left, as the frames outside are in another
+    space.
+  - Neither the page's margins nor a block's or cell's inset is in the
+    frames, and `block` and `box` have no tags to read them from.
+    `inner_column` finds them from the lines inside: an edge that two
+    lines share within 0.01pt and that no line passes (lines start at the
+    left edge; justified and right-aligned lines end at the right one). A
+    ragged right edge is not shared that precisely, and lines with the
+    same text in the same place count once. An edge that no lines show is
+    as far in as the other; with neither, both are the smallest gap
+    between a line and the outer edge, but no further in than a cap when
+    that line is centred: Typst's default margin (2.5/21 of the shorter
+    side) on the page, 1em of the text in a frame. A line that passes the
+    outer column holds a word Typst could not break and is no evidence.
+    Whatever the edges, every other line is in the column and no word that
+    Typst moved down would fit at the end of the line before, so the line
+    breaks hold with margins of different widths. Text in the background
+    or a watermark is left out of the page's margins.
+  - Placed text whose frame layout inlined, pieces of lines and inline
+    equations alone hug their lines.
+  - Whether a cell's frame survives depends on what it holds
+    (`Frame::should_inline`): layout inlines the first cell of every row
+    into the row's frame, which is still empty, and any cell that holds
+    little. A cell's frame is the smallest region holding the cell's
+    start tag and all it draws, if nothing of another cell (text, shapes,
+    images or the start tag of an empty cell) is inside it. Otherwise the
+    column is the extent of the cell's lines without what hangs. In such a
+    column the widest line reaches the end anyway, so justified needs two
+    full lines. A cell of PowerPoint's table (§3.4) has its column exactly:
+    the cell less its resolved inset.
+  - A line that sticks out by more than 0.5em is text Typst could not
+    break. The box widens to it, and every break in the paragraph becomes
+    forced with no wrapping, so PowerPoint can't re-flow the other lines
+    at the wider width.
+  - PowerPoint neither shrinks spaces (Typst does, to justify a line, down
+    to 2/3 by default) nor hangs punctuation into the margin. A box is
+    widened by what its widest line needs beyond its column as PowerPoint
+    sets it, on the side its alignment grows to, as long as that is less
+    than the room that would let PowerPoint pull a word up from the next
+    line.
+  - Spaces that Typst stretched count as narrower, so a stretched line
+    needs no widening.
+  - A paragraph joins a box only if the box's widening moves none of its
+    paragraphs: the edge a left- or right-aligned paragraph keeps, both
+    edges of a justified one, and the middle of a centred one
+    (`widens_alike`). Paragraphs have no `marR` in pptx 0.2.0 to make up
+    for it.
+  - A box of wrapping text gets up to 0.25em more room on its ragged side
+    (`spare_em`), within the room that brings no word up: a viewer that
+    measures text a little wider than Typst still fits each line.
+  - A box that hugs its lines gets `wrap="none"` unless Typst wrapped
+    them.
+- **Box settings.** Insets are 0, autofit is `none`, anchor is `top`, and the
+  shape is a text box (`txBox="1"`).
+- **Alignment and indents.**
+  - These are read from where lines start and end in the column, within
+    0.5pt. Lines are measured without hanging punctuation: upstream's
+    overhang table, applied to the last glyph that has an advance, so not
+    to a trimmed space.
+  - Centred: every line is balanced and at least one is indented.
+  - Justified: layout stretched or shrank the spaces of a line before the
+    last (or most of its ideographs), the lines after the first start at
+    one margin, at least one line before the last fills the column, and
+    the others end in a forced break. A ragged line can end at the
+    column's end by chance. With a margin (a hanging indent), the last line must stop short
+    of the column's end, or the lines are right-aligned.
+  - Right: every line ends at the column end and some start elsewhere.
+  - Otherwise left.
+  - Left and justified paragraphs take `marL` from the smallest start of
+    the lines after the first, clamped at 0, and `indent` from the first
+    line's start, never past the box's edge.
+  - RTL paragraphs set `rtl="1"` and swap left and right.
+- **Line breaks.**
+  - A break the text shows (after a space, soft hyphen, hyphen or
+    zero-width space) is soft. So is a break where the text has a line
+    break opportunity (UAX #14, as between ideographs) or an equation goes
+    on, and that either follows a full line in a justified paragraph or
+    comes where the next line's first segment, up to its first break
+    opportunity across items, would not have fitted. Any other break is
+    forced (`<a:br>`), with the spaces before it dropped: a `\` takes the
+    space before it along, so letters meet where Typst was told to break.
+  - Whether the next word would have fitted is measured as PowerPoint sets
+    the line: spaces whole, no hanging punctuation, and the space before
+    the word.
+  - A gap of two or more line spacings is an empty line: one extra forced
+    break per line.
+  - Layout draws a hyphenated line's hyphen as a soft hyphen (U+00AD). It
+    stays in the run, and so do soft hyphens in the text, so a viewer that
+    honours them breaks where Typst did. The hyphen some languages repeat
+    at the start of the next line is dropped.
+  - A break inside an inline equation (after an operator) gets a space, so
+    PowerPoint can break there.
+  - A gap between two items of a line wider than 0.2em, with no space at
+    either side, becomes a space as wide as the gap (`spc` makes up the
+    difference): a heading's number (`h(0.3em)`), a term's separator, `h`.
+    The gap of an item in an inline box the other is not in starts at the
+    box's edge, as its inset is no space. The space keeps the next run's
+    font but none of its decorations.
+    Items repeated to fill a line (an outline's dots) are not spaced, as
+    the line would no longer fit; tab stops with leaders come with outlines.
+  - Typst wraps text against the paragraph's direction in directional
+    embeddings (U+202A to U+202C), not always both in one item. They are
+    dropped: runs are in reading order, and PowerPoint finds their
+    direction from their letters.
+- **Line spacing.**
+  - `lnSpc` is in exact points: the most common gap between adjacent
+    baselines. Single-line paragraphs use `0.65em + cap height`, Typst's
+    default.
+  - A paragraph holding an equation is spaced relatively instead
+    (`ParPlan::percent`). PowerPoint sets equations in Cambria Math, to
+    heights Typst cannot know, and an exact line does not hold one: the
+    equation runs into the lines around it. Measured in PowerPoint 16.115
+    (equations copied as PDF and their ink measured):
+    - single spacing is 1.2em of a line's largest text for every font
+      (Aptos, Calibri, Avenir Next, Georgia, Times New Roman, whose own
+      line heights run from 1.14 to 1.37em), and a line holding an
+      equation grows to fit it (`single_line_em`);
+    - a display equation (`m:oMathPara`) ignores its own `spcBef`, even
+      50pt, but the `spcAft` of the paragraph above it is kept, text or
+      equation.
+
+    So a display equation is single spaced and its box is measured from
+    its ink; the emitter writes the space above it as the space after the
+    paragraph above. A paragraph with inline equations gets Typst's pitch
+    as a percentage of 1.2em, at least 100%: its text lines keep their
+    places, and a line with a taller equation grows instead of running
+    into the line above.
+  - Viewers put the first baseline at `box top + line height − descent`,
+    where the descent is their own, not the font's. PowerPoint 16.115 puts
+    it a quarter of the line's height above its bottom, with exact and
+    percentage spacing alike (`line_descent`; its 100% line is 1.2em):
+    measured with Aptos, Calibri, Times New Roman, Georgia, Consolas and
+    Arial at 12, 24 and 48pt, spaced 1 to 2em, within 0.6pt. With it the
+    sample decks' lines land within 0.6pt of Typst's, where 0.2em left
+    them 2.5 to 4.5pt high. LibreOffice uses 0.2em for every font
+    (measured with four fonts whose descenders run from 0.21 to 0.37em),
+    so it sets the export's lines 0.05 to 0.1em lower than PowerPoint.
+  - `spcBef` is measured from where PowerPoint puts the previous
+    paragraph's last baseline (every line spaced alike), so a taller line
+    doesn't make the error grow. It is clamped at 0.
+- **Run properties.**
+  - The face is named by its legacy family (name ID 1) plus `b`/`i`. Static
+    weights other than regular and bold have their own legacy family (e.g.
+    "Inter SemiBold"), so they keep their weight. A variable font's `wght`
+    of 600 or more counts as bold; other weights warn.
+  - Size, colour with alpha, and BCP-47 `lang` (`lang-REGION`) are written
+    on every run. Adjacent pieces with equal style merge into one run.
+  - Every run sets `kern="100"`: Typst kerns text of every size, PowerPoint's
+    own text from 12pt. `text(kerning: false)` can't be told from a font
+    without kerning pairs in the frames and is not kept.
+  - Tracking becomes `spc`. Frames don't record it: it is the change from
+    the font's advances that at least two thirds of an item's glyphs share
+    (leaving out the last, spaces and ideographs), which kerning never
+    gives. A hyphen alone is too short to tell and keeps its line's.
+  - Underline, strike and highlight become run properties. Their shapes are
+    recognised by adjacency: a horizontal line (or, in a highlight, a filled
+    unstroked rect) next to a text item in the same region that spans the
+    shape's x range. They are then skipped, so they aren't drawn twice.
+    PowerPoint has no overline: it warns and is dropped. Underline colour
+    and thickness are not kept.
+  - A highlight takes the fill of the first filled shape inside it, and its
+    alpha is flattened over white, since PowerPoint draws highlights opaque.
+  - Synthesised `sub`/`super` shrink the text, so the run is written at the
+    size of the text next to it, with `baseline` −25% / +30% (PowerPoint's
+    own). OpenType `subs`/`sups` keep their size. An equation that stays
+    text (§3.4) is linearised: the pieces above and below a
+    fraction's bar (a horizontal line in the equation), within its width,
+    become `num/den`, with parentheses around a part that holds an
+    operator, inner fractions first; smaller pieces over or under a piece
+    on the baseline are its limits and follow it as a subscript and a
+    superscript; other smaller raised or lowered pieces (exponents,
+    indices) are written as `sub`/`super`. A lower limit stays on its
+    equation's line when it is under the equation's pieces. A line of
+    equations alone takes the baseline most of its largest pieces share.
+  - Gradients on text use their middle colour, and tilings use black, both
+    with a warning. Stroked text and skewed, stretched or mirrored text warn.
+- **Theme fonts.** The heading font (major) is the family with the most
+  characters in heading boxes, the body font (minor) the one with the most
+  in other boxes; each falls back to the other. Runs in those fonts refer
+  to the theme (`+mj-lt`/`+mn-lt` and the ea/cs slots), so changing the
+  theme's fonts restyles them. Other fonts are named in all three slots.
+- **Rotation.** Uniformly scaled and rotated text sets the size from the
+  scale and `xfrm rot` from the angle, normalised to [0, 360°) after
+  rounding to PowerPoint's 1/60000°. The box is built in the text's own
+  space and its centre is rotated back into place.
+- **Known limits.**
+  - `columns`: page-level text in columns shares the page's column.
+  - `text(dir:)` overriding the language's direction.
+  - PowerPoint does not hyphenate by itself: an edited paragraph breaks
+    only at the soft hyphens Typst used.
+  - A fixed-width block whose widest line fills it exactly, and whose
+    frame is the only evidence of its width, can't be told from a block
+    sized to its content; a single such line takes the column around it.
+  - A block with an inset asymmetric on the side no line shows gets the
+    other side's inset there.
+  - Each space that Typst shaped in a fallback font (Arabic or Hebrew
+    words with Latin spaces) is a run of its own. One run with separate
+    `latin`/`ea`/`cs` fonts, as a hand-made file has, needs the faces
+    chosen per script slot (planned with phase 5's font work).
+  - A centred page with no line at a margin gets Typst's default margins.
+  - Text in a highlight that font fallback split, or a highlight with
+    `extent`, `radius` or `stroke`, is not recognised as highlighted: its
+    shape is drawn behind the text instead.
+
+### 3.3 Slides, titles and layouts
+
+- **Pages.** Each page becomes a slide, using the first page's size.
+  - Mixed sizes are scaled to fit with a warning, or rejected.
+  - Pages over 56 in are scaled down with a warning.
+- **Slide model.** A slide has a layout and its shapes in drawing order
+  (`ShapePlan`); a text box can be a placeholder of the layout. Phases 5
+  and 6 add shapes and pictures to the same list, so that their stacking
+  order is the page's.
+- **Titles** (`title.mbt`). At most one text box per slide becomes a title
+  placeholder, with its own position, size and formatting set in full, so
+  that it looks the same whatever the layout and master hold:
+  - The document's title (`title()`) becomes the `ctrTitle` of a "Title
+    Slide" layout.
+  - Otherwise the slide's topmost heading becomes the `title` of a "Title
+    Only" layout, if no other text (headers and footers aside) is above it.
+    A heading below text is not the slide's title.
+  - Touying hides the real heading (`place(hide(heading))`): the tag stays,
+    the text is gone, and the title is drawn as plain text in the page's
+    header. The box whose text (white space collapsed, soft hyphens and
+    zero-width spaces dropped) is the hidden heading's is the title,
+    header or not. It is then one shape, in the placeholder.
+  - A title is one paragraph, not turned. A heading with text or another
+    heading beside it (in a column) is not the slide's title.
+  - The comparison ignores case and curly quotes (a heading's plain text
+    has straight ones), and the shown text may start with the heading's
+    number ("2.1 Title"). Of several hidden headings, the last is the
+    slide's; those before it are its sections'.
+  - Touying's `title-slide()` has no heading and no `title()`: it stays text
+    boxes until its structure is recognised.
+  - Slides are added in page order, consecutive slides of one layout
+    together. office.mbt's default template has only "Blank"; it adds the
+    "Title Only" and "Title Slide" layouts with their first slide. Those
+    layouts are unnamed and their placeholders sit where a 4:3 deck has
+    them, so "Reset slide" moves a title there; named layouts whose title
+    placeholder takes the deck's title position and style need office.mbt
+    API (follow-up).
+- **Other content.** All other text goes in free text boxes.
+- **Backgrounds.** The page fill becomes the slide background. A solid fill
+  shared by every page goes on the master (`set_master_background_mut`).
+
+### 3.4 Other mappings
+
+- **Lists** (`list.mbt`):
+  - A list item's label goes into the item's first paragraph, so that its
+    lines are measured with it: the first line starts at the label
+    (`indent`), the others at the item's text (`marL`). The label then
+    becomes the paragraph's marker; the item's later paragraphs have
+    `buNone`. A list's items and nested lists share one box.
+  - A bullet list's single-character label becomes `buChar`. A numbered
+    list whose labels all read as increasing numbers in one of
+    PowerPoint's schemes (`1`, `1.`, `1)`, `(1)`, `a.`…, `i.`…, `①`) gets
+    `buAutoNum`; where labels read in two schemes (`i`, `c`), counting in
+    steps of one wins, then the smaller first number. Letters stop at `z`:
+    after it Typst counts `aa`, `ab` and PowerPoint `aa`, `bb`.
+  - Any other label ("Step 1:", a multi-character marker) stays text, with
+    a tab to the margin; a label that is a shape is drawn as a shape, and
+    one that is an image waits for phase 6.
+  - `startAt` follows PowerPoint's counting: paragraphs of a box at one
+    level with one scheme and start count on, deeper levels don't
+    interrupt, and any other paragraph at that level or above starts a
+    new count at its own number.
+  - The marker's font, size (25–400%) and colour are set where they differ
+    from the text after it.
+  - Typst aligns numbers at their end by default and PowerPoint at their
+    start, so the paragraphs of one level of a list share the widest
+    label's indent.
+  - `lvl` is the nesting depth, up to 8.
+  - A term and its separator start the description's first line: one
+    paragraph with a bold term run and the hanging indent of its lines,
+    which one-line items share, so that they hang when edited to wrap.
+  - A label stays text when PowerPoint would draw it differently: its
+    numbers outside 1–32767, not in PowerPoint's spelling (`01.`),
+    decreasing, past `z`, or in a weight or slant unlike the text after
+    it (PowerPoint draws a number in the first run's). The label of an
+    item that has no paragraph in the list's box (empty, or starting with
+    a figure, a table, an equation or another list) is a paragraph of its
+    own, as PowerPoint shows no marker on an empty paragraph.
+  - Two numbered lists one after the other at one level go in separate
+    boxes: in one box PowerPoint would count on.
+  - Known limit: a list in page-level `columns` shares the page's column
+    (§3.2), so its boxes are as wide as the page's text.
+- **Tables** (`table.mbt`). A `table` becomes PowerPoint's table (a
+  graphic frame with `a:tbl`); a `grid` is layout, not a table to the
+  reader, and stays as laid out.
+  - The grid comes from layout: each cell's start tag sits at its top
+    left corner (`Block.start_at`), and the resolved cell knows its
+    column and row; its spans are the `CellGrid`'s, which hold those set
+    by set rules. A column starts where its cells do and ends where the
+    next starts; a span ends at the next track a cell starts in, so a
+    track no cell starts in joins the one before. Layout measures a
+    table's columns once, so where they start is gathered from all its
+    pages first (`table_columns`): on a page where a row span from an
+    earlier one leaves a column with no cell starting in it, the column
+    is where the other pages put it. Right to left, the columns are
+    numbered from the right, on every page if on one. The table's right and bottom
+    edges are its own frame's, when layout kept it as a group whose
+    origin is the first cell's; otherwise as far as it draws sides, or
+    its cells' content and insets reach (text to its baseline, Typst's
+    default bottom edge; an empty cell to its inset). The end tag is no
+    help: it follows the spacing below.
+  - The table's lines and fills are collected with the page's shapes,
+    with their links and backdrop, but never turned into rules (a thin
+    fill column is the cells' fill); what the table does not take is. On
+    a page it continues on, its tags span from the top of the page, so
+    its leaves may include the fill and strokes of the block around it,
+    drawn first: what reaches past its columns is not its, and the
+    table is drawn where its first own item is, over the rest. A line along cells' sides is the
+    border of the slots on both sides of the nearest grid line, where it
+    covers most of a slot's side (less the half width it runs past each
+    end). Of lines along one side the last drawn shows, and of fills
+    over one cell. A fill over exactly one cell is its fill; a fill over slots no
+    cell covers (a row span that ended on an earlier page) is an empty
+    cell's. Anything else stays a shape. With a gutter, layout draws
+    each cell's own sides and fills, so a side drawn inside a track's
+    gap after a cell ends it there: the gutter becomes a thin column or
+    row of its own, empty unless a cell spans it. Without visible sides
+    a gutter is invisible and folds into the track before it.
+  - A cell's text goes into the cell when its boxes are upright and on
+    no shape drawn in the table (a card under the table is under the
+    table), and no filled shape or picture drawn in the table before the
+    text is under it (an inline box's fill: the table would cover the
+    text). Boxes one above another in its column are stacked into one,
+    the gaps between them space before paragraphs, unless a numbered
+    list starts its count again in a later box. The column is the
+    cell's inside its inset, widened to hold Typst's lines (an inset in
+    em is of the cell's text size, not of its largest text). The margins are the
+    box's distances from the cell's sides, so its baselines stay where
+    Typst put them. PowerPoint's line is taller than Typst's room for it
+    with large text or a small inset: a single line gives up the excess
+    from its spacing, and no margin is negative. On the side the text is
+    not aligned to, the margin is no more than Typst's inset, so a cell
+    asks for no more height than it needs (LibreOffice gives the last
+    row of a row span the span's whole height). PowerPoint wraps text in
+    a cell whatever the body says, so text Typst did not wrap gets the
+    room on the side it is not aligned to, and a line wider than the
+    cell stays a text box over it. Pictures and shapes in cells are drawn
+    over the table; at a tie in drawing order the table is under them.
+  - A heading in a cell heads the cell, never the slide: cells' text is
+    not a title. The theme's fonts count the text in cells.
+  - Empty slots (gutters, covered parts of spans, cells with no text)
+    have a paragraph with no runs, a 1pt end mark and no margins, so
+    they keep no row from being as low as the table's. Covered slots are
+    written as PowerPoint writes a merge: those in a span's first row
+    carry its `rowSpan`, those in its first column its `gridSpan`.
+    PowerPoint draws a merged cell's borders from its first slot alone,
+    so that slot has the borders of the merged area's edges: its right
+    from the span's last column, its bottom from its last row.
+  - The first row is flagged a header when all its cells are header
+    cells; on later pages the repeated header is the table's first row
+    again. The table takes no table style (`No Style, No Grid`):
+    everything it shows is its own. Alignment `horizon`/`bottom` is the
+    cell's anchor.
+  - A table broken across pages is a table on each slide, of the rows
+    there. The rest of a broken cell is a cell on its slide: layout puts
+    its frame where the cell goes, as a group whose parent is the cell.
+  - Known limits, each with a warning: a turned, mirrored or skewed
+    table, a table in a cell of PowerPoint's table, and cells that make
+    no grid (two in one slot) stay text boxes and lines. A hidden table
+    draws nothing.
+- **Shapes** (`shape.mbt`, classified as in §3.1):
+  - `rect` and `roundRect` (with adjust), `ellipse`, a line as a straight
+    connector (`cxnSp`, flipped to run either way), and `custGeom` with
+    points relative to the shape box. A shape keeps its kind under
+    rotation, scaling and mirroring (`flipH`); corners stay round only
+    under a uniform scale. A `custGeom` keeps its rotation too, so it has
+    a rotation handle, and its box is its path's, not its control
+    points'; only a skewed shape has its points on the slide.
+  - An outline is a preset when every point of it is on that shape and it
+    goes around it once, enclosing its area: a path that doubles back is
+    a freeform.
+  - A filled bar no thicker than 4pt and four times as long is a line, as
+    a border or a rule is drawn by hand.
+  - Layout draws a rounded rectangle's fill and its stroke as two curves
+    along one outline; drawn one after the other, they are one shape.
+  - Shapes are in the slide's drawing order with the text boxes, each box
+    at its last item: a shape drawn after text is on top of it, and an
+    inline box's fill is under its line.
+  - Decorations are run properties (§3.2); shapes in tables are drawn
+    over the table. An equation's lines are its OMML's, or `num/den` in
+    the runs of an equation kept as text.
+- **Text in shapes:**
+  - A paragraph is drawn on the last shape drawn before it whose box holds
+    the glyphs of each of its items; the page's background and watermark
+    hold none. Paragraphs on different shapes don't share a box.
+  - The columns of the paragraphs on a shape are inferred once for the
+    shape: the shape, less the least distance of their lines from either
+    side, when that is the same on both sides. A column that reaches past
+    the shape is the page's (the content of a `rect` or a `circle` is not
+    a block); one as wide as the shape is a frame with its inset in it,
+    which only lines nearer one side reveal; one inside the inset stays.
+    Turns compare in PowerPoint's 1/60000 degree.
+  - The shape takes the box as its text body when it is a rectangle, a
+    rounded rectangle or an ellipse turned as the text and not mirrored,
+    no other box overlaps it, no shape is drawn over the text in between,
+    and the box fits from top to bottom. A title placeholder takes the
+    shape's geometry and fill (a touying header bar), unless the shape is
+    over three times the title's height (a full-page panel).
+  - Insets are measured from the preset's text rectangle (smaller than the
+    box for `ellipse` and `roundRect`), anchored at the top, so each line
+    stays where Typst put it. The box narrows to the shape only where no
+    line moves (from the right of left-aligned text, equally for centred
+    text); text Typst wrapped is never narrowed, since PowerPoint fits
+    whole spaces.
+  - Lines Typst did not wrap take insets a person would set: the same on
+    both sides of left- or right-aligned text where that leaves an em of
+    room, PowerPoint's default 0.1in for centred text already as far from
+    both sides, and a line alone centred in its shape is centred.
+- **Paint** (`paint.mbt`, for shapes, lines and slide backgrounds):
+  - Colours are converted with `color.to_rgb()` (sRGB plus alpha, through
+    `Color::with_alpha`).
+  - Linear and radial gradients get stops between Typst's where
+    interpolating in sRGB would differ by more than 1% (the bisection of
+    `svg/paint.mbt`, coarser), so a gradient in Oklab has a few stops, as
+    one made by hand does.
+  - A linear gradient's angle is the angle seen (`scaled="0"`), from
+    corner to corner, as Typst corrects it for the aspect ratio. A radial
+    gradient radiates from `fillToRect`'s point to the farthest corner, so
+    its stops are scaled by its radius over that distance, and cut at the
+    corner with the colour there when the radius reaches past it; a focal
+    point is dropped with a warning. The bisection starts from the stops'
+    own colours, so hard stops stay hard.
+  - Conic gradients become a linear gradient at their angle, and a tiling
+    the average colour of the solid fills and strokes in its cell and its
+    groups, weighted by the area they cover. A gradient relative to
+    the shape's parent spans the shape. All three get a warning.
+  - Strokes keep width, cap, join, miter limit and dashes (`custDash`, in
+    multiples of the width). Typst's round and square caps reach into the
+    gaps, PowerPoint's are part of the dash, so dashes grow by a width and
+    gaps shrink by one; a dash pattern's phase is dropped. A line's width
+    is its thickness across the line, under a non-uniform scale too.
+  - Known limits: the fill rule (Typst's even-odd and non-zero differ for
+    a path whose subpaths overlap; `custGeom` has no fill rule, §6.6),
+    and a rounded rectangle whose stroke is much thicker than its
+    corners' radius, which layout draws as a filled ring, a `custGeom`.
+- **Clipping:**
+  - An image inside clips is cropped to them (`srcRect`), in the image's
+    own frame, and takes the `roundRect` or `ellipse` geometry of the
+    innermost rounded clip whose box is the visible part (a
+    `box(clip: true, radius: ..)` around a photo, a round avatar).
+  - A clip that is not a rectangle, a rounded rectangle or an ellipse
+    (corners of different radii) crops to its box, and a clip turned
+    against the image does not crop; both with a warning. So does a
+    rounded clip that is not the whole visible part (a circle around a
+    wide photo leaves a half disc), with a warning. A clip around what
+    the clips inside it leave of the image cuts nothing and is passed
+    over. Pictures hidden by their clips are left out.
+  - Shapes are not clipped (§3.4 Shapes), with a warning.
+- **Images** (`image.mbt` places them, `media.mbt` prepares their bytes,
+  once per image for the deck):
+  - A picture is placed like a shape: turned, scaled and mirrored
+    (`flipH`) as Typst draws it; a skewed image fills the box around it,
+    with a warning.
+  - PNG, JPEG and GIF are kept as they are. A JPEG's EXIF orientation
+    becomes the picture's turn and flip, and the tag is set to upright,
+    so every viewer shows the same pixels the same way; the media plan
+    carries the turn, so the tag rewritten and the turn applied are one
+    decision. A JPEG whose tag is not where Typst found it, and any other
+    image with an orientation (PNG), is encoded as Typst shows it. EXIF
+    reads stay in their segment; broken EXIF is no orientation.
+  - An animated GIF animates in PowerPoint; Typst shows its first frame.
+  - An image or a shape in a line of text (an inline `box`) keeps its
+    room: a no-break space as wide as it (`spc`) stands where it is
+    drawn, so the text wraps around it as Typst wraps it. A gap between
+    words that no space glyph fills (`h`, a term's separator, a heading's
+    number) is a space as wide as Typst made it, by `spc` too.
+  - WebP and `Pixel` images are encoded to PNG, converted from their ICC
+    profile to sRGB (`moxcms`). Pixelated images (`scaling:
+    "pixelated"`) are enlarged with whole pixels, to 512 pixels at most
+    16 times, as PowerPoint smooths what it scales.
+  - SVG images are written out by usvg (references, styles and gradients
+    resolved, text as outlines of the fonts Typst chose) as `svgBlip`,
+    with a PNG rendered by `render` for viewers without SVG (2048 pixels
+    on its longer side, as large as it may be shown). PDF images become
+    SVG through `hayro_svg`, the same way.
+  - Media goes through `embed_image_mut`, which de-duplicates by content.
+  - Known limits: alt text (office.mbt's `Picture` has no `descr` yet).
+    An image in an equation is left out (the equation is text, with a
+    warning). Images in table cells are pictures over the table.
+  - Verification note: LibreOffice's PDF export drops SVG gradients,
+    also for an SVG file on its own; its screen rendering draws them.
+- **Equations** (`math.mbt`, `omml.mbt`):
+  - The MathML route is dropped. `html/mathml.mbt` needs an engine and style
+    chain that a `PagedDocument` doesn't have. It also drops skewed
+    fractions, bars, cancel, matrix augment and equation numbers, which OMML
+    can express. Keeping the math layout items (`MathItem`) per equation
+    during layout would tie export to layout caches; the equation's tag
+    holds its element, and Typst resolves its items from the same elements.
+  - `math.mbt` reads `EquationElem.body` into a `Formula`, OMML's
+    structures as a tree, once the equation's text is collected (the
+    collector's `EquationDrawing`). It follows `resolve_equation`'s
+    decisions, with the library's own styles for scripts, fractions and
+    cells (`style_for_*`):
+    - attachments merge as Typst merges them, nested ones included; where
+      layout drew them decides between limits (`m:limLow`/`m:limUpp`),
+      centred under and over the base, and scripts (`m:sSub`/`m:sSup`/
+      `m:sSubSup`; `m:sPre` for pre-scripts) beside it: each glyph carries
+      the span of its symbol, so styles from outside the equation
+      (`math.display` on inline equations, `set math.limits`) show. Without
+      spans (`eval`, content drawn twice), `MathLimits` decides with the
+      equation's size;
+    - a large operator in `m:nary` takes what follows it up to a relation,
+      a binary operator, punctuation, an alignment point or a line break
+      as its operand, its limits under and
+      over it (`undOvr`) or beside it (`subSup`); an `op` is `m:func` with
+      the piece after it;
+    - `lr` is `m:d`, with `mid` as its separator when they are one
+      character; matrices and vectors are `m:m` in their delimiters, cases
+      an `m:eqArr` after a brace, each row aligned at its start (`&`
+      first, as Typst starts the rows at the left) unless the rows align
+      themselves; PowerPoint 16.115 spaces a matrix's columns its own
+      way, ignoring `cGp`, `cGpRule` and `cSp` (measured: wider than
+      Typst's 0.5em, the same with any of them), so none are written;
+      fractions are `m:f` (`skw`, `lin` with
+      the parentheses layout puts back, `noBar` for a binomial); roots,
+      accents, over/underlines (`m:bar`), braces (`m:groupChr`, with the
+      annotation as a limit; under a brace, below an empty `m:eqArr` row,
+      as PowerPoint sets that limit into the brace) and cancel
+      (`m:borderBox` strikes); line
+      breaks in a sub-formula (a sum's stacked conditions) stack it in an
+      `m:eqArr`;
+    - letters keep Typst's style (`MathStyle::select`): OMML's default
+      where it shows Typst's italic (Latin letters and lowercase Greek),
+      else `m:sty`/`m:scr` where OMML styles the letter (Latin letters and
+      digits, Greek in roman faces), else the character Typst styled
+      (`bb(pi)`, `planck`, a styled operator as `bb(sum)`); quoted text is
+      `m:nor`, and operators stay out of it and out of bold runs; spacing
+      is Unicode's spaces, without weak spacing at a row's edges; a space
+      in the source stays (the math font's space, as Typst draws it) where
+      Typst keeps it:
+      beside text or a fence, where neither piece's class spaces them; a
+      `text` fill inside the equation colours its runs;
+    - PowerPoint scales math by TeX's styles, at Cambria Math's factors
+      (73%, 60%): scripts, limits and inline fractions a level smaller, a
+      root's degree at script-script, matrices not at all. It never scales
+      `m:nor` text, so text is written at the size of the math at its
+      place (`MathText::scaled`);
+    - a box holding a display equation alone is its ink in Typst, anchored
+      at the middle: PowerPoint sets the equation to heights of its own,
+      and centred it stays beside its number, a box of its own;
+    - a display equation's lines with alignment points are one `m:eqArr`
+      (`&` in a run, Word's form); without, each line is an `m:oMath`.
+  - The tag holds no style chain, so set rules from outside the equation
+    and show rules reach only the layout. The formula must show the
+    characters Typst drew for the equation (in any order, without
+    spaces); delimiters that set rules changed for an element's default
+    ones (`set math.mat(delim: "[")`, one element kind at a time, an
+    opening delimiter on the left and a closing one on the right) are taken
+    from the drawing. Any other difference, or an element OMML has no
+    structure for (`box`, `context`, images), keeps the equation as text
+    (linearised runs, §3.2) with a warning; so do warnings for what OMML
+    leaves out only when the equation is OMML. A numbered equation's
+    number is the text whose glyphs come from none of the equation's
+    content: it stays text beside the equation.
+  - Inline equations are one `MathContent` piece in the paragraph, where
+    their first item is; a break that layout made inside one is
+    PowerPoint's to make. Its size is that of its largest text, or of the
+    text beside it when all of it is smaller (a fraction alone), and its
+    colour that of most of its glyphs. A display equation is a paragraph of
+    its own, `m:oMathPara` when nothing else is in it (`jc` `center` for
+    several lines, which Typst centres each), centred in the column that
+    ends where the box does and starts where a list item's or indented
+    block's text does (within 0.25 em: layout centres the equation with
+    the space around its fractions), else aligned to the margin it is at.
+    An equation's pieces are one line, whatever their baselines (a tall
+    delimiter's is at its bottom piece), and a delimiter assembled from
+    pieces is as wide as its widest piece. Its line is as tall as the
+    equation above its baseline, so that the box holds it.
+  - Runs and structures carry DrawingML run properties as PowerPoint
+    writes them: Cambria Math, the size of the equation's largest text,
+    its colour. The `mc:Fallback` run, for viewers without OMML
+    (LibreOffice and Keynote read only it), is the equation as Typst draws
+    its characters, with Unicode superscripts and subscripts where they
+    have the script's characters, else close to UnicodeMath.
+  - Verification: LibreOffice Impress shows only the fallback; LibreOffice
+    Writer reads OMML in DOCX, so the deck's equations are checked by
+    rendering them in a DOCX (it shows `&` and a `lim` under an `m:func`
+    name, both PowerPoint's own forms, less well).
+  - Known limits: cancel lines at an angle, matrix augmentation lines and
+    `lr(size:)` are not kept. Other `set math.*` rules from outside the
+    equation that keep its characters (`cancel(cross:)`, `mat(align:)`,
+    `cases(gap:)`) are not seen, and a display style on an inline equation
+    only moves its limits (OMML has no display style inline). A display
+    equation kept as text is its runs in drawing order (a matrix reads by
+    column). An absolute `h` in an equation is in em of the equation's own
+    `text` size.
+- **Code (`raw` blocks):** a monospace text box, with syntax colours as run
+  colours and lines as paragraphs. A block with a fill or stroke is a shape
+  that holds the code.
+  - Code must not wrap where Typst did not: a box (or shape) whose text is
+    all code lines (`Code(true)`) does not wrap, even where it is wider than
+    its widest line. A line Typst wrapped still wraps.
+  - Known limits: the code font is a name; a viewer without it substitutes
+    a font that may not be monospace (office.mbt cannot write a run's
+    `pitchFamily` or embed fonts yet: follow-up there). Wrapped code in an
+    auto-width block with a fill is not seated in its shape: the column is
+    moved to the page by `settle`, and the shape is drawn behind it.
+- **Links** (`link.mbt`):
+  - A link's destination is the one layout marks its frames with (the
+    `Link` items inside its tagged block). Text inside gets a hyperlink
+    on its runs, and shapes and pictures inside get a click action
+    (`ShapeHyperlink`); the innermost link wins, and a space between
+    runs is linked only when the text on both sides is.
+  - A link's own destination is the mark of its own frames: a link
+    inside it marks its frames, and is passed over.
+  - URLs stay URLs, percent-encoded where a URI cannot hold a character.
+    `Position` and `Location` targets (references, outline entries,
+    footnotes, `link(<label>)`) are resolved through
+    `paged_introspector()`, as in `pdf/link.mbt`, and become jumps to a
+    page (`PageLink`), which emit maps to the slide that shows it. A
+    target on no page, or on the link's own page (a footnote's marker and
+    entry, an outline on its page), is dropped, so an outer link holds. A
+    link to another page that merged subslides show goes nowhere: merging
+    drops it, and emit drops any link to the slide being written.
+  - A text box or a shape whose text is all one link is clicked as a
+    whole, and its text keeps its colour: a button, a caption, a line
+    that is a link.
+  - `Links::page` maps a position to its page; `DeckPlan::slide_of_page`
+    maps a page to its slide, which page selection (`--pages`) and merged
+    subslides change.
+  - Known limit: PowerPoint draws hyperlink text in the theme's hyperlink
+    colour, underlined. Keeping Typst's colour needs the
+    `ahyp:hlinkClr val="tx"` extension in `a:hlinkClick`, which office.mbt
+    cannot write yet (follow-up there).
+
+### 3.5 Presentation features and assembly (`present.mbt`)
+
+- **Assembly.** Create every slide before filling any, so slide links to later
+  slides resolve.
+- **Touying's marks.** The walker keeps each page's `<pdfpc>` metadata, in
+  order. Touying starts every page with `(t: "NewSlide")`, `(t: "Idx")`,
+  `(t: "Overlay", v: k)` and `(t: "LogicalSlide", v: n)`; notes are
+  `(t: "Note", v: text)`. A page is a later subslide of the page before
+  when both show logical slide `n` and its overlay is greater
+  (`continues`): touying freezes its slide counter on some slides (a focus
+  slide, an appendix), where the overlay starts over.
+- **Notes.** A page's notes become its slide's notes, a paragraph per line:
+  blank lines before and after each note are dropped, blank lines inside it
+  are kept. Several notes on a page are kept in order.
+  - Touying turns a note's content into markup text; that text is kept as
+    it is (no bold or lists in notes).
+  - Not handled: `show-notes-on-second-screen`, which draws the notes on a
+    page twice as wide. The page is exported as it is.
+- **Sections.** Headings, shown or hidden, are collected per page; not those
+  in page furniture or a table, the rest of a heading continued from the
+  page before, or those of a later subslide. If some
+  page has headings, all of them deeper than the outermost level used, that
+  level names sections: the last heading of that level on a page starts a
+  section at its slide (a later one on the same slide replaces it). A deck
+  of one heading level, or one where every slide repeats its section's
+  heading, has no sections. Slides before the first section are in a
+  "Default Section", as PowerPoint names it.
+- **Titles of subslides.** Touying hides a slide's heading on its first
+  subslide only, and hides what comes after a pause, headings too. A later
+  subslide looks for the heading that its first subslide's title showed,
+  not for its own hidden headings.
+- **Subslides.** `#pause`/`#uncover` produce consecutive pages for one
+  logical slide.
+  - Merging them into one slide with appear animations is **opt-in**
+    (`merge_subslides`). Without it, every page is a slide.
+  - A run of subslides merges when the last page shows all that the others
+    show: same layout and background, and the shapes of each step are
+    shapes of the last step in the same drawing order (`covers`), each
+    showing the same or fewer of its paragraphs, never fewer than at the
+    step before. Links to pages of the run are left out first. A text box
+    may grow wider when its paragraphs keep their place (a box that hugs a
+    lone display equation spans the column once text is under it); the
+    text in a shape may take more of its height.
+  - A shape that appears whole at a step is built on that click; a shape
+    shown from the first step whose paragraphs appear later has its
+    paragraphs built (`build="p"`). PowerPoint animates whole shapes or
+    paragraphs, not runs.
+  - Otherwise the pages stay slides: a mid-paragraph `#pause`, `#only`
+    (which moves content), `#alternatives`, colour-changing covers, shapes
+    that change their stacking, a shape that appears on a click with only
+    some of its text, and `#touying-equation`. The same applies to a shape
+    whose click (a link its text lifts) changes from step to step.
+  - The notes of a merged slide are the distinct notes of its pages, in
+    order; links to any of its pages go to it.
+- **Sections and metadata.** The document title, author, keywords and date go
+  into the core properties.
+- **Notes pages.** Since `pptx@0.2.1` the notes master has PowerPoint's
+  slide-image and notes placeholders, sized for the deck's slides, with 12pt
+  notes. Printed notes pages and notes exported to PDF show both, including
+  in LibreOffice; with `pptx@0.2.0` they were blank there.
+
+## 4. Integration
+
+- The library function and `doc/` export ship first.
+- The CLI (phase V, done):
+  - `typst compile talk.typ talk.pptx`, or `--format pptx`; `-` writes to
+    stdout like PDF and PNG.
+  - `--pages` selects the slides; a link to a page left out goes nowhere.
+  - `--creation-timestamp` sets the deck's dates, as for PDF.
+  - `cli/help_gen.mbt` stays upstream's scraped text. `port_help`
+    (`cli/clap.mbt`) adds `pptx` to the possible formats when the help is
+    printed, so regenerating the help needs no change.
+- Options: `page_size_policy`, `merge_subslides` (off by default), `strict`
+  (warnings become errors).
+- There is no "outlines" mode and no fallback DPI.
+
+## 5. Phases
+
+| # | Scope | Days | Difficulty |
+| --- | --- | --- | --- |
+| 0 | office.mbt APIs (§2.1). Done; released as `pptx@0.2.0` | 7–11 (spent) | Medium–High |
+| 1 | Package, `Warned` API, slide sizes, backgrounds, dependency smoke test, assembly with slides created first | 2–3 | Easy |
+| 2 | Structure walker (§3.1) with block-tree snapshot tests | 7–11 | Very hard |
+| 3 | Text boxes, paragraphs and runs, theme fonts (§3.2) | 6–9 | Hard |
+| 4 | Titles (including touying) and layouts, lists | 3–5 | Medium–High |
+| 5 | Shape classification, shapes and paint, shapes that hold text | 5–7 | Medium–High |
+| 6 | Images, clip-as-crop, links, metadata | 2–3 | Easy |
+| 7 | Tables | 4–6 | Medium–High |
+| 8 | Equations → OMML | 8–12 | Very hard |
+| 9 | Code blocks, notes, sections, opt-in subslide merging | 4–6 | Hard |
+| V | Verification harness and CI (§6) | 5–8 | Medium–High |
+
+The MVP is phases 1–6 plus the core of V.
+
+Each phase is reviewed independently before commit. Use a subagent, or
+`agy --model claude-opus-5-5-high` in sandboxed read-only mode. Give the
+reviewer the diff and the sources, not our conclusions.
+
+## 6. Verification
+
+Pixel comparison doesn't fit, because PowerPoint lays the text out itself.
+Verification instead checks structure, content, placement and editability.
+
+### 6.1 Gates (every commit)
+
+```sh
+moon fmt
+moon check --target native --deny-warn
+moon check --target wasm --deny-warn
+moon test pptx --target native -j16
+```
+
+### 6.2 Block-tree snapshots
+
+The walker (§3.1) is checked by `inspect` snapshots of the block tree for
+small focused documents:
+
+- headings, nested lists, enums with `start`, terms;
+- tables with spans, repeated headers, rowspans and a cell broken across
+  pages;
+- figures with captions, floats, footnotes, inline and display math;
+- links inside paragraphs, paragraphs split across pages, overlapping styled
+  spans across a paragraph break;
+- `place`d content, headers, footers and foreground;
+- untagged shapes: rect, rounded rect, ellipse, polygon, and a filled box
+  holding text;
+- a touying slide with a hidden heading and a header title.
+
+This is the main regression net.
+
+### 6.3 Content and structure oracle (`pptx` stage, 2299-case paged corpus, no goldens)
+
+Export each case, re-open it with `Presentation::open`, then check it
+against **ground truth taken from the frames, independently of the walker**.
+Comparing against the block tree would be circular: a block the walker
+drops would be missing on both sides.
+
+- **Text:** for each slide, the text boxes in reading order (plus table
+  cells and equation text through `MathZone::plain_text`) equal the page's
+  `FrameItem::Text` content, apart from whitespace normalisation.
+  - Hidden frames and artifacts are left out only where the exporter drops
+    them on purpose (for example a touying header title that moved to the
+    placeholder).
+  - Nothing is lost or duplicated.
+- **Structure:**
+  - the number of headings equals the number of titles plus heading
+    paragraphs;
+  - list items, levels and numbering match;
+  - tables match in rows, columns, spans and cell text;
+  - every equation is present as `MathContent`;
+  - links match: URL or slide, through `hyperlink_target`.
+- **Native output (lint):**
+  - pictures appear only for author images;
+  - no glyph outlines, so no `custGeom` inside text runs;
+  - no decoration drawn both as a run property and as a shape;
+  - no shapes of zero or negative size;
+  - shape ids are unique, and every `r:id` resolves;
+  - no slide is over 56 in;
+  - every warning comes with a reason.
+- **Placement:**
+  - each block's `off`/`ext` matches its Typst bbox within a tolerance, after
+    the first-line offset (§3.2) and in the slide's coordinates for rotated
+    groups;
+  - text boxes may be taller than their bbox, within the slack allowed;
+  - no unintended overlap between text boxes.
+
+**Implemented (phase V, `tests/runner/pptx_stage.mbt`).** The deck is
+re-opened as a raw OPC package, not through the typed model, so the model
+cannot hide anything.
+- Text is compared as a multiset of letters and digits per page and slide,
+  not in reading order. Reading order and drawing order differ on purpose,
+  and spaces, punctuation and list markers are where the two sides
+  legitimately differ. On the slide side it counts runs and OMML text,
+  letter and digit `a:buChar` bullets, and the numbers PowerPoint draws for
+  `a:buAutoNum`, rendered per scheme. Numbers continue per level of a text
+  body while the scheme and its `startAt` stay the same. A shallower or an
+  unnumbered paragraph, an empty one included, restarts them. It skips the
+  `mc:Fallback` of equations, nested or empty ones included. Mathematical
+  alphanumerics count as their plain letters.
+- The lints that are implemented:
+  - unique shape ids, the slide tree's own included, outside equation
+    fallbacks, which repeat their shape as PowerPoint does;
+  - every `r:embed`/`r:id`/`r:link` resolves, and every internal target
+    part exists;
+  - notes slides are linted like slides;
+  - no shape of zero or negative size;
+  - no more pictures than images;
+  - a slide size between 1 and 56 in;
+  - no warning without a message.
+- Not yet: the structure counts (headings, list levels, table spans, links)
+  and the placement checks. Both need ground truth from the frames
+  (tags), and are follow-ups.
+- `tests/runner/pptx_stage_wbtest.mbt` tests the oracle itself, on local
+  documents in the EDSL's world, so it needs no test data. That includes
+  slides with injected faults that each lint must catch.
+
+- **First corpus run:** 2279 of 2299 passed. The 20 failures were real
+  export bugs, all fixed: text of a negative size got a box of negative
+  height; lines of no length became connectors of no size (now what their
+  caps draw: a dot, a square or nothing); a bibliography's labels were
+  dropped, as its entries were not a list, nor attached to it when its
+  grid broke across pages (the walker now resolves an internal grid's
+  cells to the block around them). The stage now passes in full and runs
+  in CI (`scripts/ci/stages.tsv`), with no known failures.
+
+Wire it without goldens, like the `recompile` and `edsl` stages. Run it in
+release mode and record its time. Add its count to `scripts/ci/stages.tsv`.
+Allowed failures go to `known_failures/pptx.txt`, only in listed
+categories (expected degradations such as tiling or conic gradients), so a
+regression can't hide there.
+
+### 6.4 Fit check (text re-wrap risk)
+
+Re-laying out the boxes with Typst's own engine would prove nothing: Typst
+breaks lines optimally and PowerPoint greedily, and their line heights
+differ. Instead:
+
+- Lay out each exported text box with office.mbt's pagelayout DrawingML text
+  layout (`pagelayout/pptx/text.mbt`). It models `spcPts`/`spcPct` line
+  heights, bullets and greedy wrapping. Use it from the test harness only.
+- Check that the line count matches Typst's and the text fits in the box.
+- Add a cheap invariant for every box: width at least the widest Typst line,
+  and height at least the measured text height plus the first-line offset.
+
+PowerPoint can still differ. That is measured in §6.6.
+
+### 6.5 Schema validation
+
+office.mbt's OpenXML SDK validator (`scripts/validate_pptx.sh`, Office2021,
+DocumentFormat.OpenXml 3.0.2, .NET 8 through `ensure_dotnet.sh`) must report
+zero errors on:
+
+- the touying decks;
+- the showcase pages;
+- one probe per feature.
+
+It covers `mc:AlternateContent`/OMML.
+
+**Decided and done (phase V):** the validator is vendored, pptx-only, as
+`tests/pptx/validator`, and runs strictly, with no baseline of accepted
+errors. CI needs only .NET 8 (`actions/setup-dotnet`), not a second
+repository.
+- `tests/pptx/*.typ` holds one probe per feature area: text and runs,
+  lists, math, tables, shapes, images and links, code, and a deck with
+  notes and sections.
+- `scripts/ci/pptx_validate.sh` exports each probe with the CLI and
+  validates it. A probe that exports with a diagnostic fails too. It also
+  exports the deck probe in local time (a UTC offset in the dates) and with
+  `--pages`. The `pptx` CI job runs it, and `required` depends on it.
+- The validator's NuGet graph is pinned by `packages.lock.json` and
+  restored in locked mode, with `setup-dotnet`'s cache.
+- Not covered: merged subslides' `p:timing`, since the CLI has no option
+  for merging. The touying decks of §6.6 were validated with office.mbt's
+  validator in phase 9.
+- A deck with an undeclared attribute injected fails it, so the check is
+  live.
+
+### 6.6 Real decks in real viewers
+
+- **Corpus:** the 12 touying decks that compile (`error-heading-level.typ`
+  fails on purpose), plus a few hand-written lecture and report decks.
+- **Fonts:** the bundled fonts have no sans-serif face, and touying themes
+  ask for sans fonts. Render the corpus with a pinned font set available to
+  both our `render` stage and LibreOffice (for example the bundled fonts plus
+  a pinned sans family). Otherwise LibreOffice substitutes fonts and the
+  comparison measures that instead.
+- **Automated:** LibreOffice headless with an isolated profile and the pinned
+  fonts renders the decks to PNG. (Phase 3 used this by hand: with fonts
+  both sides have, LibreOffice 26.8 breaks every line where Typst did,
+  justified and hyphenated text included, and puts baselines within 1pt
+  of Typst's once the descent is its own 0.2em (§3.2). It needs
+  `FONTCONFIG_FILE` pointing at the system font folders, or it
+  substitutes every font. Keynote's scripting stalls on its
+  import dialog, so it stays manual.)
+  - Compare against the `render` stage with a loose SSIM threshold and
+    per-box overlap checks, to catch gross layout errors and overflowing
+    text.
+  - Report the line-break difference rate per deck.
+  - `handout-notes.typ` is compared with second-screen notes off.
+- **WPS Office (Mac, free):** `wpscli ppt2pdf <deck> -o <pdf>` renders a
+  deck headlessly with WPS's own layout engine, closer to PowerPoint's than
+  LibreOffice's (phase 9 used it by hand on the touying deck: text, lists,
+  code, tables and the focus slide all match Typst's page). Its limits:
+  - it is sandboxed and reads only folders such as `~/Downloads`;
+  - it draws OMML only with a math font it has: name `Cambria Math` and it
+    shows boxes, and even with its own `DejaVu Math TeX Gyre` it leaves out
+    n-ary operators and radicals, so equations are checked elsewhere;
+  - `--output-type notes-pages` prints an outline instead, so notes pages
+    are checked with LibreOffice
+    (`impress_pdf_Export:{"ExportOnlyNotesPages":...}`).
+- **Merged subslides:** the merged slide must match the last page of its run,
+  and the plan's builds are snapshot-tested (`present_wbtest.mbt`). That
+  each click shows what the matching page shows is checked by hand in a
+  slide show.
+- **Manual, before each release:** open the decks in PowerPoint (Mac and
+  Windows), Keynote and Google Slides. Checklist:
+  - no repair prompt;
+  - the title is in the title placeholder ("Reset slide" keeps it);
+  - bullets indent and outdent with Tab, and keep their style;
+  - table cells can be edited;
+  - equations open in the equation editor;
+  - links work;
+  - notes are present;
+  - changing the theme fonts restyles the text;
+  - no text overflows;
+  - hyphenated lines break at their soft hyphens, which are invisible
+    elsewhere;
+  - a justified line that ends in `<a:br>` is not stretched (else forced
+    breaks in justified paragraphs become new paragraphs);
+  - `marL`/`indent` of an `rtl="1"` paragraph apply at its right;
+  - the first baseline is where §3.2 puts it (PowerPoint's descent is
+    measured: a quarter of the line). Still to measure: a line with a
+    subscript run, which in LibreOffice sits about 2pt higher at 18pt,
+    probably because the lowered run's descent counts;
+  - a line with a soft-hyphen break is spaced like the others
+    (LibreOffice puts the line after one about 2pt lower);
+  - numbering (§3.4): a box's paragraphs with one scheme and start at a
+    level count on through deeper levels and restart after a `buNone`
+    paragraph at that level, and `circleNumDbPlain` counts to 10 (or to
+    20: then allow ⑪ to ⑳);
+  - a bullet without `buFont` is drawn in the text's font, and a number
+    takes the first run's weight and slant;
+  - a label kept as text lines up the item's text at the margin through
+    its tab;
+  - a title placeholder keeps its look after "Reset slide" except for its
+    position, and after applying another theme;
+  - shapes (§3.4): a linear gradient with `scaled="0"` runs from corner to
+    corner of a wide shape at the angle Typst draws; a radial gradient
+    (`path="circle"`) reaches the corners and stretches with the shape;
+    round-capped dashes keep their caps within the dash; text in an
+    ellipse or a rounded rectangle starts at its text rectangle; which
+    fill rule a `custGeom` path with overlapping subpaths uses (warn on
+    the other).
+- **Editability A/B (once per milestone):** for one touying deck, rebuild it
+  by hand in PowerPoint and compare the shape counts, placeholders used and
+  text-box counts with the exported deck.
+
+### 6.7 Release and performance
+
+- `scripts/ci/package_smoke.sh` calls the pptx export on native and wasm.
+- Benchmark `bench/long.typ` (24 pages) and the 43-page deck from
+  `moonx bench/mkdeck.mbtx` (generated in the benchmark step). Record export
+  time, zip size, and shapes per slide (a lower count is more human-like).
+
+## 7. Open decisions
+
+1. ~~Release `pptx@0.2.0`.~~ Done: office.mbt #676 and #677.
+2. ~~Subslide merging.~~ Decided in phase 9: opt-in, merging whole shapes
+   and paragraphs (§3.5). A slide that cannot merge stays one slide per
+   page without a warning: that is the export's normal output.
+3. Weights other than regular and bold: use the full face name (exact, but
+   depends on installed fonts) or round to regular/bold (portable)?
+4. ~~Equations: keep `MathItem`s per equation during layout, or convert
+   from `EquationElem.body`?~~ Decided in phase 8: from the body, checked
+   against the layout (§3.4). Keeping items would make the export an output
+   of layout, tied to its caches; the drawing settles what the body leaves
+   open (limits, delimiters, the number). Revisit if styles from outside
+   equations that keep their characters turn out to matter in real decks.
+5. CLI timing. Recommendation: library and `doc/` first.

@@ -104,6 +104,10 @@ Measure performance changes using [bench/README.md](bench/README.md); use
   Upstream PDF byte equality is not the goal. Keep Typst semantics in `pdf/`
   and generic exporter behavior in pdflite; `@export.Memo` keeps reuse in
   the host, not in pdflite.
+- **PPTX export:** Read [the plan](docs/pptx-export-plan.md). Keep
+  office.mbt types in `pptx/emit.mbt`. Run the `pptx` stage (frames against
+  the re-opened deck, no goldens) and `scripts/ci/pptx_validate.sh` (schema
+  validation of the probes in `tests/pptx`, needs .NET 8).
 - **CLI and watch:** Keep OS access in the kit/platform layer or its existing
   `async/fs` integration, not the synchronous engine. See the bridge
   contract in [kit/watcher/notify.mbt](kit/watcher/notify.mbt). Run

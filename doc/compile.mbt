@@ -535,6 +535,29 @@ pub fn CompileReport::pdf(
 }
 
 ///|
+/// Export to an editable PowerPoint deck, one slide per page.
+pub fn CompileReport::pptx(
+  self : CompileReport[@layout.PagedDocument],
+  options~ : @pptx.PptxOptions = @pptx.PptxOptions::default(),
+) -> ExportReport[Bytes] {
+  guard self.output is Some(document) else { return self.failed() }
+  let warned = @pptx.pptx(document, options)
+  let warnings = self.warnings.copy()
+  warnings.append(self.resolver.diagnostics(warned.warnings))
+  match warned.output {
+    Ok(bytes) =>
+      { output: Some(bytes), errors: [], warnings, origins: self.origins, }
+    Err(errors) =>
+      {
+        output: None,
+        errors: self.resolver.diagnostics(errors),
+        warnings,
+        origins: self.origins,
+      }
+  }
+}
+
+///|
 /// Export every page to SVG.
 pub fn CompileReport::svg_pages(
   self : CompileReport[@layout.PagedDocument],

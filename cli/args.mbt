@@ -262,6 +262,8 @@ priv enum OutputFormat {
   Pdf
   Png
   Svg
+  /// An editable PowerPoint deck (this port's own; upstream has none).
+  Pptx
   Html
   Bundle
 }
@@ -272,7 +274,7 @@ priv enum OutputFormat {
 // (`watch_unsupported.mbt`).
 #warnings("-unused_value")
 fn OutputFormat::is_paged(self : OutputFormat) -> Bool {
-  self is (Pdf | Png | Svg)
+  self is (Pdf | Png | Svg | Pptx)
 }
 
 ///|
@@ -559,7 +561,7 @@ fn compile_spec(path : String, about : String, watch : Bool) -> CommandSpec {
       "format",
       "FORMAT",
       short='f',
-      possible=["pdf", "png", "svg", "html", "bundle"],
+      possible=["pdf", "png", "svg", "pptx", "html", "bundle"],
       help="The format of the output file, inferred from the extension by default",
     ),
     ..world_specs(),
@@ -1132,6 +1134,7 @@ fn compile_args(spec : CommandSpec, m : Matches) -> CompileArgs raise CliError {
     Some("pdf") => Some(Pdf)
     Some("png") => Some(Png)
     Some("svg") => Some(Svg)
+    Some("pptx") => Some(Pptx)
     Some("html") => Some(Html)
     Some("bundle") => Some(Bundle)
     _ => None

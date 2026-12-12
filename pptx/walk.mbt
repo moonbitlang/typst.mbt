@@ -1,0 +1,517 @@
+// Stage 1: the block tree of each page (plan §3.1).
+//
+// The walk follows the approach of the PDF tag tree (`pdf/tags_build.mbt`,
+// a port of `typst-pdf/src/tags/tree/build.rs`) but builds a tree per page
+// and keeps every frame item:
+//
+// - Start and end tags open and close blocks. An end tag that closes a block
+//   which is not the innermost one closes the blocks inside it and reopens
+//   them after it (upstream's `split_inner_groups`).
+// - Blocks still open at the end of a page continue on the next page.
+// - A group with a logical parent (`GroupItem::parent`) becomes a `Detached`
+//   block at the page root, or in the open table for the rest of a broken
+//   cell. Blocks opened in it and left open are resumed
+//   by the next group with the same parent (upstream's
+//   `unfinished_stacks`), as for a table cell broken across pages. When the
+//   page is done, detached blocks are resolved into their parents
+//   (`Walker::attach`).
+//
+// Page furniture (headers, footers, page numbers, watermarks, backgrounds)
+// goes at the page root, apart from the flow blocks open around it. A
+// detached group whose parent never appears stays a `Detached` block, and
+// blocks still open at the end of the document are dropped silently: the
+// tree is only a guide for placing frame items, and every item is kept.
+//
+
+///|
+/// One page as the later stages see it.
+priv struct PageModel {
+  /// The page's index in the document.
+  index : Int32
+  /// The size of the page frame, without bleed.
+  size : @library.Size
+  /// The page background, `None` when it is transparent or `auto`.
+  fill : @library.Paint?
+  /// The page's block tree.
+  root : Block
+  /// What the document's links point to.
+  links : Links
+  /// The page's marks for pdfpc (`<pdfpc>` metadata), which presentation
+  /// packages (touying, polylux) write: speaker notes and which logical
+  /// slide the page shows.
+  pdfpc : Array[@library.Value]
+}
+
+///|
+priv struct Walker {
+  /// The open blocks, outermost first, with their locations. Detached
+  /// blocks have none.
+  stack : Array[(@library.Location?, Block)]
+  /// Blocks left open in detached content, by the location of its logical
+  /// parent.
+  unfinished : Map[@library.Location, Array[(@library.Location?, Block)]]
+  /// End tags met in detached content for blocks opened outside it, one
+  /// list per open detached group; they are applied when it ends.
+  deferred : Array[Array[@library.Location]]
+  /// The root of the current page.
+  mut root : Block
+  /// The latest block of each location, on any page so far.
+  by_loc : Map[@library.Location, Block]
+  /// The blocks of the current page, by location.
+  on_page : Map[@library.Location, Block]
+  /// The number of frame items drawn so far on the current page.
+  mut drawn : Int32
+  /// The current page's `<pdfpc>` metadata, in document order.
+  pdfpc : Array[@library.Value]
+}
+
+///|
+fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
+  let walker : Walker = {
+    stack: [],
+    unfinished: Map([]),
+    deferred: [],
+    root: Block::new(Root, None),
+    by_loc: Map([]),
+    on_page: Map([]),
+    drawn: 0,
+    pdfpc: [],
+  }
+  let links = Links::new(document)
+  let pages : Array[PageModel] = document
+    .pages()
+    .iter()
+    .mapi((index, page) => {
+      walker.start_page()
+      let region = {
+        ts: @library.Transform::identity(),
+        size: page.frame.size(),
+        page: true,
+        hard: true,
+        turned: false,
+        clip: None,
+        parent: None,
+      }
+      walker.visit_frame(page.frame, region)
+      walker.attach(walker.root, [])
+      walker.root.prune()
+      {
+        index,
+        size: page.frame.size(),
+        fill: page.fill_or_transparent(),
+        root: walker.root,
+        links: links.on(index),
+        pdfpc: walker.pdfpc.copy(),
+      }
+    })
+    .collect()
+  // A float can be placed on a page before the one of its anchor.
+  for page in pages {
+    walker.resolve_late(page.root)
+  }
+  pages
+}
+
+///|
+/// Start a page, continuing the blocks left open on the previous one.
+fn Walker::start_page(self : Walker) -> Unit {
+  self.root = Block::new(Root, None)
+  self.on_page.clear()
+  self.drawn = 0
+  self.pdfpc.clear()
+  let open = self.stack.copy()
+  self.stack.clear()
+  for entry in open {
+    self.reopen(entry)
+  }
+}
+
+///|
+/// The innermost open block.
+fn Walker::current(self : Walker) -> Block {
+  match self.stack.last() {
+    Some((_, block)) => block
+    None => self.root
+  }
+}
+
+///|
+fn Walker::push(self : Walker, block : Block) -> Unit {
+  // Page furniture is drawn apart from the flow, whatever is open in it.
+  let container = match block.kind {
+    Artifact(Header | Footer | Watermark | Background | PageNumber) => self.root
+    _ => self.current()
+  }
+  container.children.push(Sub(block))
+  let loc = block.elem.bind(elem => elem.location())
+  self.remember(loc, block)
+  self.stack.push((loc, block))
+}
+
+///|
+/// Open a continuation of a block that was closed or left elsewhere.
+fn Walker::reopen(self : Walker, entry : (@library.Location?, Block)) -> Unit {
+  let block = entry.1.continuation(None)
+  self.current().children.push(Sub(block))
+  self.remember(entry.0, block)
+  self.stack.push((entry.0, block))
+}
+
+///|
+fn Walker::remember(
+  self : Walker,
+  loc : @library.Location?,
+  block : Block,
+) -> Unit {
+  // A repeated header or footer cell has the location of the original.
+  if loc is Some(loc) && !(block.kind is (TableCell(true) | GridCell(true))) {
+    self.by_loc[loc] = block
+    self.on_page[loc] = block
+  }
+}
+
+///|
+fn Walker::visit_frame(
+  self : Walker,
+  frame : @library.Frame,
+  region : Region,
+) -> Unit {
+  for entry in frame.items() {
+    let (pos, item) = entry
+    match item {
+      Group(group) => {
+        let inner = {
+          ts: region.ts
+          .pre_concat(@library.Transform::translate(pos.x, pos.y))
+          .pre_concat(group.transform),
+          size: group.frame.size(),
+          page: false,
+          hard: group.frame.kind() is Hard,
+          turned: !group.transform.is_identity(),
+          clip: group.clip,
+          parent: Some(region),
+        }
+        match group.parent {
+          Some(parent) => self.visit_detached(group.frame, inner, parent)
+          None => self.visit_frame(group.frame, inner)
+        }
+      }
+      Tag(Start(elem, flags)) => {
+        if flags.introspectable && pdfpc_mark(elem) is Some(value) {
+          self.pdfpc.push(value)
+        }
+        if flags.tagged {
+          match classify(elem, self.current().kind) {
+            Some(kind) => {
+              let block = Block::new(kind, Some(elem))
+              block.start = Some(region)
+              block.start_at = pos
+              self.push(block)
+            }
+            // A cell of a grid that lays out another element (a
+            // bibliography's labels and entries) is not a block, but what
+            // a broken grid places apart names it as its parent: that is
+            // the block the cell is in.
+            None =>
+              if @library.GridCell::of(elem) is Some(_) {
+                self.remember(elem.location(), self.current())
+              }
+          }
+        }
+      }
+      Tag(End(loc, _, flags)) => if flags.tagged { self.close(loc) }
+      Text(_) | Shape(_, _) | Image(_, _, _) | Link(_, _) => {
+        self.current().children.push(
+          Leaf({ item, pos, region, order: self.drawn, }),
+        )
+        self.drawn += 1
+      }
+    }
+  }
+}
+
+///|
+/// A group whose logical parent is elsewhere.
+fn Walker::visit_detached(
+  self : Walker,
+  frame : @library.Frame,
+  region : Region,
+  parent : @library.FrameParent,
+) -> Unit {
+  let depth = self.stack.length()
+  let detached = Block::new(Detached(parent.location), None)
+  // The rest of a broken cell is laid out where the cell goes on this page.
+  detached.start = Some(region)
+  // A float or a footnote entry is drawn apart from the flow around it, so
+  // it goes at the page root. The rest of a broken cell stays in its table.
+  let in_cell = self.by_loc.get(parent.location)
+    is Some({ kind: TableCell(_) | GridCell(_), .. })
+  let container = if in_cell { self.current() } else { self.root }
+  container.children.push(Sub(detached))
+  self.stack.push((None, detached))
+  if self.unfinished.get(parent.location) is Some(open) {
+    self.unfinished.remove(parent.location)
+    for entry in open {
+      self.reopen(entry)
+    }
+  }
+  self.deferred.push([])
+  self.visit_frame(frame, region)
+  // Keep what is still open for the next group with the same parent.
+  if self.stack.length() > depth + 1 {
+    self.unfinished[parent.location] = self.stack[depth + 1:].to_owned()
+  }
+  self.stack.truncate(depth)
+  for loc in self.deferred.pop().unwrap_or([]) {
+    self.close(loc)
+  }
+}
+
+///|
+/// Close the block with the location.
+fn Walker::close(self : Walker, loc : @library.Location) -> Unit {
+  let mut index = -1
+  for i = self.stack.length() - 1; i >= 0; i = i - 1 {
+    match self.stack[i] {
+      (Some(l), _) if l == loc => {
+        index = i
+        break
+      }
+      // The block was opened outside the detached group we are in: close
+      // it when the group ends.
+      (None, { kind: Detached(_), .. }) => {
+        if self.deferred.last() is Some(deferred) {
+          deferred.push(loc)
+        }
+        return
+      }
+      _ => ()
+    }
+  }
+  // An end tag whose start is not open (it was in content that is not on
+  // a page) is ignored, as upstream does.
+  guard index >= 0 else { return }
+  // Close the blocks inside it too and reopen them after it.
+  let inner = self.stack[index + 1:].to_owned()
+  self.stack.truncate(index)
+  for entry in inner {
+    self.reopen(entry)
+  }
+}
+
+///|
+/// Resolve the detached blocks of a page into their logical parents.
+///
+/// - Content whose parent is on this page and holds nothing of its own (a
+///   table cell, whose content is always placed this way, or the anchor of
+///   a float) moves into the parent.
+/// - Otherwise the detached block becomes a continuation of its parent
+///   where it is placed: the rest of a broken cell on a later page, or a
+///   footnote entry under its footnote.
+///
+/// `targets` are the parents that received content on this page.
+fn Walker::attach(self : Walker, block : Block, targets : Array[Block]) -> Unit {
+  let kept = []
+  for child in block.children {
+    match child {
+      Sub({ kind: Detached(loc), children, .. } as detached) => {
+        self.attach(detached, targets)
+        match (self.on_page.get(loc), self.by_loc.get(loc)) {
+          (Some(parent), _) if !parent.holds(detached) &&
+            (
+              !parent.has_leaves() ||
+              targets.iter().any(t => physical_equal(t, parent))
+            ) => {
+            parent.children.append(children)
+            targets.push(parent)
+          }
+          (_, Some(parent)) => {
+            let continued = parent.continuation(detached.start)
+            continued.children.append(children)
+            kept.push(Child::Sub(continued))
+          }
+          _ => kept.push(child)
+        }
+      }
+      Sub(sub) => {
+        self.attach(sub, targets)
+        kept.push(child)
+      }
+      Leaf(_) => kept.push(child)
+    }
+  }
+  block.children.clear()
+  block.children.append(kept)
+}
+
+///|
+/// Turn the detached blocks whose parent appeared only on a later page into
+/// continuations of that parent, where they are placed.
+fn Walker::resolve_late(self : Walker, block : Block) -> Unit {
+  for i, child in block.children {
+    guard child is Sub(sub) else { continue }
+    self.resolve_late(sub)
+    if sub.kind is Detached(loc) && self.by_loc.get(loc) is Some(parent) {
+      let continued = parent.continuation(sub.start)
+      continued.children.append(sub.children)
+      block.children[i] = Sub(continued)
+    }
+  }
+}
+
+///|
+/// Whether `inner` is the block or inside it.
+fn Block::holds(self : Block, inner : Block) -> Bool {
+  physical_equal(self, inner) ||
+  self.children.iter().any(child => child is Sub(sub) && sub.holds(inner))
+}
+
+///|
+/// Whether the block or a block inside it holds a frame item.
+fn Block::has_leaves(self : Block) -> Bool {
+  self.children
+  .iter()
+  .any(child => {
+    match child {
+      Leaf(_) => true
+      Sub(sub) => sub.has_leaves()
+    }
+  })
+}
+
+///|
+/// Remove the continuations that stayed empty (a block whose end tag came
+/// right after a page break or an overlapping end tag).
+fn Block::prune(self : Block) -> Unit {
+  let kept = self.children.filter(child => {
+    match child {
+      Sub(sub) => {
+        sub.prune()
+        !(sub.continued && sub.children.is_empty())
+      }
+      Leaf(_) => true
+    }
+  })
+  self.children.clear()
+  self.children.append(kept)
+}
+
+///|
+/// The block kind of an element's start tag, or `None` if the element is
+/// not a block of its own.
+fn classify(elem : @library.Content, parent : BlockKind) -> BlockKind? {
+  let styles = @library.StyleChain::empty()
+  if @library.HideElem::of(elem) is Some(_) {
+    Some(Artifact(Other))
+  } else if @library.ArtifactElem::of(elem) is Some(artifact) {
+    Some(
+      Artifact(
+        match artifact.kind(styles) {
+          Header => Header
+          Footer => Footer
+          Watermark => Watermark
+          Background => Background
+          PageNumber => PageNumber
+          LineNumber
+          | PaginationOther
+          | Layout
+          | Redaction
+          | Bates
+          | Page
+          | Other => Other
+        },
+      ),
+    )
+  } else if @library.RepeatElem::of(elem) is Some(_) {
+    Some(Artifact(Other))
+  } else if @library.PdfPdfMarkerTag::of(elem) is Some(tag) {
+    match tag.kind() {
+      OutlineBody => Some(Outline)
+      Bibliography(_) => Some(List(Bibliography))
+      BibEntry => Some(BibEntry)
+      ListItemLabel => Some(ItemLabel)
+      ListItemBody => Some(ItemBody)
+      TermsItemLabel => Some(TermLabel)
+      TermsItemBody => Some(TermBody)
+      Label => None
+    }
+  } else if @library.LinkMarker::of(elem) is Some(_) {
+    Some(Inline(Link))
+  } else if @library.TitleElem::of(elem) is Some(_) {
+    Some(DocTitle)
+  } else if @library.OutlineEntry::of(elem) is Some(_) {
+    Some(OutlineEntry)
+  } else if @library.ListElem::of(elem) is Some(_) {
+    Some(List(Bullet))
+  } else if @library.EnumElem::of(elem) is Some(_) {
+    Some(List(Numbered))
+  } else if @library.TermsElem::of(elem) is Some(_) {
+    Some(List(Terms))
+  } else if @library.FigureElem::of(elem) is Some(_) {
+    Some(Figure)
+  } else if @library.FigureCaption::of(elem) is Some(_) {
+    Some(Caption)
+  } else if @library.ImageElem::of(elem) is Some(_) {
+    Some(Image)
+  } else if @library.EquationElem::of(elem) is Some(equation) {
+    Some(Equation(equation.block(styles)))
+  } else if @library.TableElem::of(elem) is Some(_) {
+    Some(Table)
+  } else if @library.TableCell::of(elem) is Some(cell) {
+    Some(TableCell(cell.is_repeated(styles)))
+  } else if @library.GridElem::of(elem) is Some(_) {
+    Some(Grid)
+  } else if @library.GridCell::of(elem) is Some(cell) {
+    // Without a grid parent, a grid layouter is used internally.
+    if parent is Grid {
+      Some(GridCell(cell.is_repeated(styles)))
+    } else {
+      None
+    }
+  } else if @library.HeadingElem::of(elem) is Some(_) {
+    Some(Heading)
+  } else if @library.FootnoteElem::of(elem) is Some(_) {
+    Some(Footnote)
+  } else if @library.FootnoteEntry::of(elem) is Some(_) {
+    Some(FootnoteEntry)
+  } else if @library.QuoteElem::of(elem) is Some(quote) {
+    Some(Quote(quote.block(styles)))
+  } else if @library.RawElem::of(elem) is Some(raw) {
+    Some(Code(raw.block(styles)))
+  } else if @library.RawLine::of(elem) is Some(_) {
+    if parent is Code(true) {
+      Some(CodeLine)
+    } else {
+      None
+    }
+  } else if @library.PlaceElem::of(elem) is Some(_) {
+    Some(Placed)
+  } else if @library.ParElem::of(elem) is Some(_) {
+    Some(Par)
+  } else if @library.SubElem::of(elem) is Some(_) {
+    Some(Inline(Sub))
+  } else if @library.SuperElem::of(elem) is Some(_) {
+    Some(Inline(Super))
+  } else if @library.HighlightElem::of(elem) is Some(_) {
+    Some(Inline(Highlight))
+  } else if @library.UnderlineElem::of(elem) is Some(_) {
+    Some(Inline(Underline))
+  } else if @library.OverlineElem::of(elem) is Some(_) {
+    Some(Inline(Overline))
+  } else if @library.StrikeElem::of(elem) is Some(_) {
+    Some(Inline(Strike))
+  } else {
+    None
+  }
+}
+
+///|
+/// The value of `<pdfpc>` metadata.
+fn pdfpc_mark(elem : @library.Content) -> @library.Value? {
+  guard elem.label() is Some(label) &&
+    label.resolve() == "pdfpc" &&
+    @library.MetadataElem::of(elem) is Some(metadata) else {
+    return None
+  }
+  Some(metadata.value())
+}

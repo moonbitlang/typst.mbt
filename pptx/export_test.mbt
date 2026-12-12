@@ -1,0 +1,1428 @@
+// End-to-end: Typst markup, compiled and exported, then reopened with
+// office.mbt.
+
+///|
+fn export_markup(
+  markup : String,
+  options~ : @pptx.PptxOptions = @pptx.PptxOptions::default(),
+  files~ : Map[String, Bytes] = {},
+) -> (@presentation.Presentation?, Array[String], Array[String]) raise {
+  let report = @doc.Document([@doc.Markup(markup)]).compile_paged(
+    @doc.DocWorld::in_memory(files~),
+  )
+  guard report.errors.length() == 0 else {
+    fail(report.errors.map(e => e.message).join(" | "))
+  }
+  let exported = report.pptx(options~)
+  let deck = match exported.output() {
+    Some(bytes) => Some(@presentation.Presentation::open(bytes.to_fixedarray()))
+    None => None
+  }
+  (
+    deck,
+    exported.warnings.map(w => w.message),
+    exported.errors.map(e => e.message),
+  )
+}
+
+///|
+fn background(deck : @presentation.Presentation, slide : Int32) -> String raise {
+  match deck.slide_at(slide).background {
+    None => "inherit"
+    Some(Properties(p)) => @debug.to_string(p.fill)
+    Some(StyleReference(i, _)) => "style \{i}"
+  }
+}
+
+///|
+test "every page becomes a slide of the page's size" {
+  let (deck, warnings, errors) = export_markup(
+    (
+      #|#set page(width: 960pt, height: 540pt)
+      #|#pagebreak()
+      #|#pagebreak()
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck: " + errors.join(" | ")) }
+  inspect(deck.slide_count(), content="3")
+  inspect(deck.slide_w(), content="Emu(12192000)")
+  inspect(deck.slide_h(), content="Emu(6858000)")
+  debug_inspect(warnings, content="[]")
+}
+
+///|
+test "a shared page fill becomes the master background" {
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 960pt, height: 540pt, fill: rgb("#102030"))
+      #|#pagebreak()
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let master = match deck.master_background(0) {
+    Some(Properties(p)) => @debug.to_string(p.fill)
+    _ => "other"
+  }
+  inspect(
+    master,
+    content=(
+      #|Some(SolidFill({ base: Srgb({ r: 16, g: 32, b: 48 }), transforms: [], extension: [] }))
+    ),
+  )
+  inspect(background(deck, 0), content="inherit")
+  inspect(background(deck, 1), content="inherit")
+}
+
+///|
+test "page fills that differ stay on their slides" {
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 960pt, height: 540pt, fill: rgb("#102030"))
+      #|#pagebreak()
+      #|#set page(fill: none)
+      #|#pagebreak()
+      #|#set page(fill: rgb("#ff000080"))
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="3")
+  inspect(
+    background(deck, 0),
+    content=(
+      #|Some(SolidFill({ base: Srgb({ r: 16, g: 32, b: 48 }), transforms: [], extension: [] }))
+    ),
+  )
+  inspect(background(deck, 1), content="inherit")
+  inspect(
+    background(deck, 2),
+    content=(
+      #|Some(
+      #|  SolidFill(
+      #|    {
+      #|      base: Srgb({ r: 255, g: 0, b: 0 }),
+      #|      transforms: [Alpha(Percentage(50.196))],
+      #|      extension: [],
+      #|    },
+      #|  ),
+      #|)
+    ),
+  )
+}
+
+///|
+test "a gradient page fill is a gradient background, a tiling its average" {
+  // Typst interpolates in Oklab and PowerPoint in sRGB: the gradient gets
+  // stops between red and blue. A tiling without fills has no average and
+  // leaves the master's background.
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 960pt, height: 540pt, fill: gradient.linear(red, blue, angle: 90deg))
+      #|#pagebreak()
+      #|#set page(fill: tiling(size: (10pt, 10pt))[#rect(width: 5pt, height: 10pt, fill: blue, stroke: none)])
+      #|#pagebreak()
+      #|#set page(fill: tiling(size: (10pt, 10pt))[x])
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let bg = between(slide_xml(deck, 0), "<p:bg>", "</p:bg>")
+  inspect(
+    [
+      between(bg, "<a:gsLst>", "<a:gs pos=\"12500\">"),
+      (bg.split("<a:gs ").count() - 1).to_string() + " stops",
+      "<a:lin" + between(bg, "<a:lin", "/>") + "/>",
+    ].join("\n"),
+    content=(
+      #|<a:gs pos="0"><a:srgbClr val="FF4136"/></a:gs>
+      #|10 stops
+      #|<a:lin ang="5400000" scaled="0"/>
+    ),
+  )
+  inspect(
+    background(deck, 1),
+    content=(
+      #|Some(
+      #|  SolidFill(
+      #|    {
+      #|      base: Srgb({ r: 0, g: 116, b: 217 }),
+      #|      transforms: [Alpha(Percentage(50.196))],
+      #|      extension: [],
+      #|    },
+      #|  ),
+      #|)
+    ),
+  )
+  inspect(background(deck, 2), content="inherit")
+  debug_inspect(
+    warnings,
+    content=(
+      #|["PowerPoint has no equivalent of a tiling"]
+    ),
+  )
+}
+
+///|
+test "content that the export cannot carry is reported once per kind" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|Some text. #rect() #rect()
+      #|#pagebreak()
+      #|$ a + #box[b] $
+      #|$ c + #box[d] $
+    ),
+  )
+  inspect(deck is Some(_), content="true")
+  debug_inspect(
+    warnings,
+    content=(
+      #|["PowerPoint's equations cannot hold `box`"]
+    ),
+  )
+}
+
+///|
+test "strict export turns warnings into errors" {
+  let (deck, warnings, errors) = export_markup(
+    "$ a #box[b] $",
+    options=@pptx.PptxOptions::new(strict=true),
+  )
+  inspect(deck is Some(_), content="false")
+  debug_inspect(warnings, content="[]")
+  debug_inspect(
+    errors,
+    content=(
+      #|["PowerPoint's equations cannot hold `box`"]
+    ),
+  )
+}
+
+///|
+test "document metadata goes into the core properties" {
+  let (deck, _, _) = export_markup(
+    (
+      #|#set document(
+      #|  title: "Quarterly review",
+      #|  author: ("Ada", "Grace"),
+      #|  description: "Numbers",
+      #|  keywords: ("q4", "review"),
+      #|  date: datetime(year: 2026, month: 12, day: 11),
+      #|)
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let core = deck.core_properties()
+  debug_inspect(
+    [
+      core.title,
+      core.creator,
+      core.description,
+      core.keywords,
+      core.created,
+      core.modified,
+      core.last_modified_by,
+    ],
+    content=(
+      #|[
+      #|  Some("Quarterly review"),
+      #|  Some("Ada, Grace"),
+      #|  Some("Numbers"),
+      #|  Some("q4, review"),
+      #|  Some("2026-12-11"),
+      #|  Some("2026-12-11"),
+      #|  Some("Ada, Grace"),
+      #|]
+    ),
+  )
+}
+
+///|
+test "an auto date uses the timestamp option, and none is written without it" {
+  let (deck, _, _) = export_markup("")
+  guard deck is Some(deck) else { fail("no deck") }
+  debug_inspect(deck.core_properties().created, content="None")
+  let time = @library.Datetime::from_ymd_hms(2026, 12, 11, 9, 30, 0).unwrap()
+  let (deck, _, _) = export_markup(
+    "",
+    options=@pptx.PptxOptions::new(
+      timestamp=@pptx.Timestamp::new_local(time, 60).unwrap(),
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  debug_inspect(
+    deck.core_properties().created,
+    content="Some(\"2026-12-11T09:30:00+01:00\")",
+  )
+  // An explicit `none` date wins over the timestamp.
+  let (deck, _, _) = export_markup(
+    "#set document(date: none)",
+    options=@pptx.PptxOptions::new(timestamp=@pptx.Timestamp::new_utc(time)),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  debug_inspect(deck.core_properties().created, content="None")
+}
+
+///|
+test "the same document gives the same bytes" {
+  let compile = () => {
+    @doc.Document([
+      @doc.Markup(
+        (
+          #|#set page(fill: rgb("#102030"))
+          #|#set document(title: "Same")
+          #|#pagebreak()
+        ),
+      ),
+    ])
+    .compile_paged(@doc.DocWorld::in_memory())
+    .pptx()
+    .output()
+  }
+  inspect(compile() == compile(), content="true")
+}
+
+///|
+test "warnings point at the content and strict errors keep the location" {
+  let report = @doc.Document([@doc.Markup("$ a #box[b] $\n\n#rect()")]).compile_paged(
+    @doc.DocWorld::in_memory(),
+  )
+  let lenient = report.pptx()
+  inspect(
+    lenient.warnings.length(),
+    content=(
+      #|1
+    ),
+  )
+  inspect(lenient.warnings[0].location is Some(_), content="true")
+  let strict = report.pptx(options=@pptx.PptxOptions::new(strict=true))
+  inspect(
+    strict.errors.length(),
+    content=(
+      #|1
+    ),
+  )
+  let error = strict.errors[0]
+  inspect(error.severity is Error, content="true")
+  inspect(
+    error.location.map(l => l.describe()) ==
+    lenient.warnings[0].location.map(l => l.describe()),
+    content="true",
+  )
+  debug_inspect(
+    error.hints.map(h => h.message),
+    content=(
+      #|[
+      #|  "the equation is text",
+      #|  "strict PPTX export turns warnings into errors",
+      #|]
+    ),
+  )
+}
+
+///|
+test "content that draws nothing gives no warning" {
+  let (_, warnings, _) = export_markup(
+    (
+      #|#hide[Hidden words]
+      #|#place(hide[= Slide title])
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+}
+
+///|
+/// A slide's XML.
+fn slide_xml(deck : @presentation.Presentation, slide : Int32) -> String raise {
+  @utf8.decode(Bytes::from_array(deck.slide_at(slide).serialize()))
+}
+
+///|
+/// The text body of a shape, as written.
+fn text_body_xml(xml : String, name : String) -> String {
+  let start = xml.find("name=\"\{name}\"").unwrap_or(0)
+  let rest = xml[start:].to_owned()
+  let body = rest.find("<p:txBody>").unwrap_or(0)
+  let end = rest.find("</p:txBody>").unwrap_or(rest.length())
+  rest[body:end + "</p:txBody>".length()].to_owned()
+}
+
+///|
+test "text becomes text boxes that PowerPoint can edit" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#show heading: set text(font: "New Computer Modern")
+      #|= Title
+      #|Body text with *bold* and #text(font: "DejaVu Sans Mono")[mono]. \
+      #|Next line.
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  let deck = deck.unwrap()
+  let shapes = deck.slide_at(0).shapes.map(shape => {
+    guard shape is AutoShape(auto) else { return "other" }
+    let text = auto.text_body.map(body => {
+      body.paragraphs.map(p => p.plain_text()).join(" | ")
+    })
+    "\{auto.name} \{auto.is_text_box()} \{text.unwrap_or("")}"
+  })
+  debug_inspect(
+    shapes,
+    content=(
+      #|[
+      #|  "Title 1 false Title",
+      #|  "TextBox 2 true Body text with bold and mono.\nNext line.",
+      #|]
+    ),
+  )
+  let theme = deck.themes()[0].font_scheme
+  inspect(
+    "\{theme.major_font.latin} / \{theme.minor_font.latin}",
+    content=(
+      #|NewComputerModern10 / Libertinus Serif
+    ),
+  )
+  inspect(
+    text_body_xml(slide_xml(deck, 0), "TextBox 2"),
+    content=(
+      #|<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr><a:lnSpc><a:spcPts val="1439"/></a:lnSpc></a:pPr><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Body text with </a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>bold</a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t> and </a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="DejaVu Sans Mono"/><a:ea typeface="DejaVu Sans Mono"/><a:cs typeface="DejaVu Sans Mono"/></a:rPr><a:t>mono</a:t></a:r><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>.</a:t></a:r><a:br><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr></a:br><a:r><a:rPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Next line.</a:t></a:r><a:endParaRPr lang="en" sz="1100" kern="100"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:endParaRPr></a:p></p:txBody>
+    ),
+  )
+}
+
+///|
+test "text properties stay within DrawingML's ranges" {
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 21.37pt)
+      #|#set par(hanging-indent: 1em)
+      #|#highlight[Highlighted] text that wraps. #lorem(40)
+      #|#rotate(360deg)[Full turn] #rotate(-90deg)[Quarter turn]
+    ),
+  )
+  let xml = slide_xml(deck.unwrap(), 0)
+  let found = (pattern : String) => {
+    let values = []
+    let mut rest = xml[:]
+    while rest.find(pattern) is Some(i) {
+      let after = rest[i + pattern.length():]
+      let end = after.find("\"").unwrap_or(0)
+      values.push(after[:end].to_owned())
+      rest = after
+    }
+    values
+  }
+  // PowerPoint draws a highlight opaque: Typst's translucent yellow, on
+  // white.
+  debug_inspect(
+    found("<a:highlight><a:srgbClr val=\""),
+    content=(
+      #|["FFFE69"]
+    ),
+  )
+  debug_inspect(
+    found(" rot=\""),
+    content=(
+      #|["16200000"]
+    ),
+  )
+  debug_inspect(
+    found(" marL=\""),
+    content=(
+      #|["139700"]
+    ),
+  )
+  debug_inspect(
+    found(" indent=\""),
+    content=(
+      #|["-139700"]
+    ),
+  )
+}
+
+///|
+/// The text between the first `before` in `text` and the `after` that
+/// follows it.
+fn between(text : String, before : String, after : String) -> String {
+  guard text.find(before) is Some(at) else { return "" }
+  let start = at + before.length()
+  let rest = text.clamped_view(start~, end=text.length())
+  let end = start + rest.find(after).unwrap_or(rest.length())
+  text.clamped_view(start~, end~).to_owned()
+}
+
+///|
+/// The type of each slide's layout, as its part names it.
+fn layout_types(deck : @presentation.Presentation) -> Array[String] raise {
+  let parts = deck.opc_package()
+  let types = []
+  for i in 1..<=deck.slide_count() {
+    let rels = parts.require_part("/ppt/slides/_rels/slide\{i}.xml.rels").text()
+    let target = between(rels, "../slideLayouts/", "\"")
+    let layout = parts.require_part("/ppt/slideLayouts/" + target).text()
+    types.push(between(layout, "type=\"", "\""))
+  }
+  types
+}
+
+///|
+test "slide titles go in the title placeholder of their layout" {
+  // Pages with a title and pages without, in runs, keep their order.
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 225pt, margin: 20pt)
+      #|#title[The deck]
+      #|#pagebreak()
+      #|Text first.
+      #|= Not a title
+      #|#pagebreak()
+      #|= One
+      #|Body.
+      #|#pagebreak()
+      #|= Two
+      #|#pagebreak()
+      #|No title here.
+      #|#pagebreak()
+      #|= Three
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  let deck = deck.unwrap()
+  debug_inspect(
+    layout_types(deck),
+    content=(
+      #|["title", "blank", "titleOnly", "titleOnly", "blank", "titleOnly"]
+    ),
+  )
+  let titles = deck
+    .slides()
+    .map(slide => {
+      slide.shapes.map(shape => {
+        guard shape is AutoShape(auto) else { return "other" }
+        let text = auto.text_body
+          .map(body => body.paragraphs.map(p => p.plain_text()).join(" | "))
+          .unwrap_or("")
+        match auto.placeholder {
+          Some(ph) => "\{auto.name} <\{ph.ph_type}> \{text}"
+          None => "\{auto.name} \{text}"
+        }
+      })
+    })
+  debug_inspect(
+    titles,
+    content=(
+      #|[
+      #|  ["Title 1 <ctrTitle> The deck"],
+      #|  ["TextBox 1 Text first.", "TextBox 2 Not a title"],
+      #|  ["Title 1 <title> One", "TextBox 2 Body."],
+      #|  ["Title 1 <title> Two"],
+      #|  ["TextBox 1 No title here."],
+      #|  ["Title 1 <title> Three"],
+      #|]
+    ),
+  )
+}
+
+///|
+test "a title placeholder sets what its layout and master would" {
+  // Neither bold nor italic, left aligned, no space around and no bullet,
+  // and no geometry of its own: PowerPoint places it by its transform.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 225pt, margin: 20pt)
+      #|#show heading: set text(weight: "regular")
+      #|= Plain title
+    ),
+  )
+  let xml = slide_xml(deck.unwrap(), 0)
+  let shape = between(xml, "name=\"Title 1\"", "</p:sp>")
+  inspect(
+    between(shape, "<p:nvPr>", "</p:nvPr>") +
+    "\n" +
+    shape.contains("prstGeom").to_string() +
+    "\n" +
+    text_body_xml(xml, "Title 1"),
+    content=(
+      #|<p:ph type="title"/>
+      #|false
+      #|<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr marL="0" indent="0" algn="l" rtl="0"><a:lnSpc><a:spcPts val="2014"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/></a:pPr><a:r><a:rPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Plain title</a:t></a:r><a:endParaRPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:endParaRPr></a:p></p:txBody>
+    ),
+  )
+}
+
+///|
+test "list markers become bullets and numbers PowerPoint keeps counting" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|- #text(fill: red)[Red] item
+      #|  - Nested
+      #|#set enum(numbering: "a)")
+      #|+ First
+      #|+ Second
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  let xml = slide_xml(deck.unwrap(), 0)
+  inspect(
+    ["TextBox 1", "TextBox 2"]
+    .map(name => paragraph_properties(xml, name))
+    .join("\n"),
+    content=(
+      #|<a:pPr marL="118885" indent="-118885"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buClr><a:srgbClr val="000000"/></a:buClr><a:buChar char="•"/></a:pPr>
+      #|<a:pPr lvl="1" marL="241122" indent="-122237"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buChar char="‣"/></a:pPr>
+      #|<a:pPr marL="180353" indent="-180353"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buAutoNum type="alphaLcParenR"/></a:pPr>
+      #|<a:pPr marL="180353" indent="-180353"><a:lnSpc><a:spcPts val="1439"/></a:lnSpc><a:buAutoNum type="alphaLcParenR"/></a:pPr>
+    ),
+  )
+}
+
+///|
+/// The paragraph properties of a shape's text, one paragraph a line.
+fn paragraph_properties(xml : String, name : String) -> String {
+  text_body_xml(xml, name)
+  .split("<a:pPr")
+  .drop(1)
+  .map(p => "<a:pPr" + between(p.to_owned(), "", "</a:pPr>") + "</a:pPr>")
+  .join("\n")
+}
+
+///|
+test "shapes are PowerPoint's shapes, with their text and in drawing order" {
+  let (deck, warnings, errors) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#block(fill: luma(230), stroke: 1pt + blue, inset: 8pt, radius: 6pt)[In a block]
+      #|#place(dx: 200pt, dy: 0pt, circle(radius: 20pt, fill: gradient.linear(red, blue, space: rgb)))
+      #|#place(dx: 250pt, dy: 0pt, line(end: (40pt, 30pt), stroke: (thickness: 2pt, dash: "dashed", cap: "round")))
+      #|#place(dx: 300pt, dy: 0pt, polygon(fill: green, (0pt, 0pt), (30pt, 0pt), (15pt, 25pt)))
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(errors.length(), content="0")
+  debug_inspect(
+    warnings,
+    content=(
+      #|[]
+    ),
+  )
+  let xml = slide_xml(deck, 0)
+  let tree = between(xml, "<p:spTree>", "</p:spTree>")
+  // Each shape's name and geometry, in order.
+  let names = tree
+    .split("<p:cNvPr ")
+    .drop(1)
+    .map(s => between(s.to_owned(), "name=\"", "\""))
+    .collect()
+  inspect(
+    names.join(", "),
+    content=(
+      #|, Rounded Rectangle 1, Oval 2, Straight Connector 3, Freeform 4
+    ),
+  )
+  let block = between(tree, "<p:sp>", "</p:sp>")
+  inspect(
+    between(block, "<a:prstGeom", "</a:prstGeom>"),
+    content=(
+      #| prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 23668"/></a:avLst>
+    ),
+  )
+  inspect(
+    between(block, "<a:ln", "</a:ln>"),
+    content=(
+      #| w="12700" cap="flat"><a:solidFill><a:srgbClr val="0074D9"/></a:solidFill><a:prstDash val="solid"/><a:miter lim="400000"/>
+    ),
+  )
+  inspect(
+    between(block, "<a:bodyPr", ">"),
+    content=(
+      #| wrap="none" lIns="81141" tIns="36019" rIns="81141" bIns="35459" anchor="t"
+    ),
+  )
+  let line = between(tree, "<p:cxnSp>", "</p:cxnSp>")
+  inspect(
+    between(line, "<a:ln", "</a:ln>"),
+    content=(
+      #| w="25400" cap="rnd"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:custDash><a:ds d="250000" sp="50000"/></a:custDash><a:miter lim="400000"/>
+    ),
+  )
+  inspect(
+    between(tree, "<a:custGeom>", "</a:custGeom>"),
+    content=(
+      #|<a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="381000" h="317500" stroke="0" extrusionOk="0"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="381000" y="0"/></a:lnTo><a:lnTo><a:pt x="190500" y="317500"/></a:lnTo><a:close/></a:path></a:pathLst>
+    ),
+  )
+}
+
+///|
+test "a title in a coloured bar is a title placeholder filled as the bar" {
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 960pt, height: 540pt, margin: (x: 0pt, top: 0pt, bottom: 40pt))
+      #|#block(width: 100%, fill: navy, inset: (x: 40pt, y: 20pt))[#text(fill: white)[= Results]]
+      #|#pad(x: 40pt)[Body text.]
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let title = between(slide_xml(deck, 0), "<p:sp>", "</p:sp>")
+  inspect(
+    between(title, "<p:nvPr>", "</p:nvPr>"),
+    content=(
+      #|<p:ph type="title"/>
+    ),
+  )
+  inspect(
+    between(title, "<p:spPr>", "</p:spPr>"),
+    content=(
+      #|<a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="634149"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="001F3F"/></a:solidFill><a:ln><a:noFill/></a:ln>
+    ),
+  )
+}
+
+///|
+test "radial fills, mirrored shapes and open freeforms are PowerPoint's own" {
+  let (deck, _, errors) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#place(rect(width: 60pt, height: 40pt, fill: gradient.radial(white, red, center: (30%, 40%), space: rgb)))
+      #|#place(dx: 100pt, scale(x: -100%, rect(width: 60pt, height: 30pt, fill: blue)))
+      #|#place(dx: 200pt, curve(stroke: 2pt + green, curve.move((0pt, 0pt)), curve.cubic((10pt, -20pt), (30pt, 20pt), (40pt, 0pt))))
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(errors.length(), content="0")
+  let xml = slide_xml(deck, 0)
+  let shapes = between(xml, "<p:spTree>", "</p:spTree>")
+    .split("<p:sp>")
+    .drop(1)
+    .map(s => s.to_owned())
+    .collect()
+  // Typst's radius is half the box's, PowerPoint's path reaches the
+  // farthest corner from the focus.
+  inspect(
+    between(shapes[0], "<a:gradFill", "</a:gradFill>"),
+    content=(
+      #| rotWithShape="1"><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="54233"><a:srgbClr val="FF4136"/></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="30000" t="40000" r="70000" b="60000"/></a:path>
+    ),
+  )
+  inspect(
+    between(shapes[1], "<a:xfrm", "</a:xfrm>"),
+    content=(
+      #| flipH="1"><a:off x="1524000" y="254000"/><a:ext cx="762000" cy="381000"/>
+    ),
+  )
+  // Control points may lie outside the box, which is the curve's.
+  inspect(
+    between(shapes[2], "<a:xfrm>", "</a:pathLst>"),
+    content=(
+      #|<a:off x="2794000" y="180677"/><a:ext cx="508000" cy="146647"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst><a:path w="508000" h="146647" fill="none" extrusionOk="0"><a:moveTo><a:pt x="0" y="73323"/></a:moveTo><a:cubicBezTo><a:pt x="127000" y="-180677"/><a:pt x="381000" y="327323"/><a:pt x="508000" y="73323"/></a:cubicBezTo></a:path>
+    ),
+  )
+}
+
+///|
+test "pictures embed their media once, cropped, rounded and linked" {
+  let (deck, warnings, errors) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#let dot = bytes((255, 0, 0, 0, 0, 255))
+      #|#let img(..args) = image(dot, format: (encoding: "rgb8", width: 2, height: 1), ..args)
+      #|#box(clip: true, radius: 4pt, img(width: 40pt))
+      #|#link("https://typst.app", img(width: 40pt, height: 40pt, fit: "cover"))
+      #|#image(bytes("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='20' height='10' fill='green'/></svg>"), width: 40pt)
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(errors.length(), content="0")
+  debug_inspect(warnings, content="[]")
+  let xml = slide_xml(deck, 0)
+  let pictures = xml.split("<p:pic>").drop(1).map(s => s.to_owned()).collect()
+  inspect(pictures.length(), content="3")
+  // One image, embedded once.
+  let embed = (pic : String) => between(pic, "r:embed=\"", "\"")
+  inspect(embed(pictures[0]) == embed(pictures[1]), content="true")
+  inspect(
+    between(pictures[0], "<p:cNvPr", ">"),
+    content=(
+      #| id="2" name="Picture 1"/
+    ),
+  )
+  inspect(
+    between(pictures[0], "<a:prstGeom", "</a:prstGeom>"),
+    content=(
+      #| prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 20000"/></a:avLst>
+    ),
+  )
+  inspect(
+    between(pictures[1], "<a:srcRect", "/>"),
+    content=(
+      #| l="25000" t="0" r="25000" b="0"
+    ),
+  )
+  inspect(
+    between(pictures[1], "<a:hlinkClick", ">"),
+    content=(
+      #| r:id="rId5"/
+    ),
+  )
+  debug_inspect(
+    deck.hyperlink_target(
+      0,
+      between(pictures[1], "<a:hlinkClick r:id=\"", "\""),
+    ),
+    content=(
+      #|Some(ExternalUrl("https://typst.app"))
+    ),
+  )
+  inspect(
+    between(pictures[2], "<a:blip ", "</a:blip>"),
+    content=(
+      #|r:embed="rId3"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId4"/></a:ext></a:extLst>
+    ),
+  )
+}
+
+///|
+test "a table is a graphic frame with PowerPoint's table, spans and borders" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(
+      #|  columns: (60pt, 60pt, 60pt),
+      #|  fill: (x, y) => if y == 0 { blue },
+      #|  table.header(table.cell(rowspan: 2)[A], table.cell(colspan: 2)[B]),
+      #|  [c], [d],
+      #|)
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let frame = between(xml, "<p:graphicFrame>", "<a:tblGrid>")
+  inspect(
+    [
+      between(frame, "<p:cNvPr ", "/>"),
+      between(frame, "<p:xfrm>", "</p:xfrm>"),
+      between(frame, "<a:tblPr", "</a:tblPr>"),
+      between(xml, "<a:tblGrid>", "</a:tblGrid>"),
+    ].join("\n"),
+    content=(
+      #|id="2" name="Table 1"
+      #|<a:off x="254000" y="254000"/><a:ext cx="2286000" cy="564845"/>
+      #| firstRow="1"><a:tableStyleId>{2D5ABB26-0587-4C30-8999-92F81FD0307C}</a:tableStyleId>
+      #|<a:gridCol w="762000"/><a:gridCol w="762000"/><a:gridCol w="762000"/>
+    ),
+  )
+  // Each slot: its spans or merges, its text and its fill.
+  let rows = xml
+    .split("<a:tr ")
+    .drop(1)
+    .map(row => {
+      row
+      .to_owned()
+      .split("</a:tc>")
+      .filter(cell => cell.contains("<a:tc"))
+      .map(cell => {
+        let attrs = between(cell.to_owned(), "<a:tc", ">")
+        let text = cell
+          .split("<a:t>")
+          .drop(1)
+          .map(t => between(t.to_owned(), "", "</a:t>"))
+          .collect()
+          .join("")
+        let fill = if cell.contains(
+            "<a:srgbClr val=\"0074D9\"/></a:solidFill></a:tcPr>",
+          ) {
+          " blue"
+        } else {
+          ""
+        }
+        "[\{attrs.trim()}|\{text}\{fill}]"
+      })
+      .collect()
+      .join(" ")
+    })
+  inspect(
+    rows.collect().join("\n"),
+    content=(
+      #|[rowSpan="2"|A blue] [gridSpan="2"|B blue] [hMerge="1"|]
+      #|[vMerge="1"|] [|] [|]
+      #|[|c] [|d] [|]
+    ),
+  )
+}
+
+///|
+test "a table's cells carry PowerPoint's merges, margins, anchors and borders" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(
+      #|  columns: (60pt, 60pt, 60pt),
+      #|  rows: (20pt, 20pt, 30pt),
+      #|  inset: 8pt,
+      #|  stroke: (x, y) => if y == 2 { (top: 2pt + red) },
+      #|  table.cell(colspan: 2, rowspan: 2, align: horizon)[Big], [r0], [r1],
+      #|  table.cell(align: bottom)[a], [], [c],
+      #|)
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  // Each slot: its attributes, its margins and anchor, and its borders. A
+  // merged cell's first slot has the borders of its area's edges, the only
+  // ones PowerPoint draws for it.
+  let rows = xml
+    .split("<a:tr ")
+    .drop(1)
+    .map(row => {
+      row
+      .to_owned()
+      .split("</a:tc>")
+      .filter(cell => cell.contains("<a:tc"))
+      .map(cell => {
+        let cell = cell.to_owned()
+        let attrs = between(cell, "<a:tc", ">").trim()
+        let pr = between(cell, "<a:tcPr", ">")
+        let lines = ["L", "R", "T", "B"]
+          .filter(side => cell.contains("<a:ln\{side} w=\"25400\""))
+          .join("")
+        "[\{attrs}|\{pr.trim()}|\{lines}]"
+      })
+      .collect()
+      .join("\n")
+    })
+  inspect(
+    rows.collect().join("\n--\n"),
+    content=(
+      #|[gridSpan="2" rowSpan="2"|marL="101600" marT="102160" marR="101600" marB="101600" anchor="ctr"|B]
+      #|[rowSpan="2" hMerge="1"|marL="0" marT="0" marR="0" marB="0"|]
+      #|[|marL="101600" marT="56477" marR="101600" marB="14795" anchor="t"|]
+      #|--
+      #|[gridSpan="2" vMerge="1"|marL="0" marT="0" marR="0" marB="0"|B]
+      #|[hMerge="1" vMerge="1"|marL="0" marT="0" marR="0" marB="0"|B]
+      #|[|marL="101600" marT="56477" marR="101600" marB="14795" anchor="t"|B]
+      #|--
+      #|[|marL="101600" marT="101600" marR="101600" marB="55918" anchor="b"|T]
+      #|[|marL="0" marT="0" marR="0" marB="0" anchor="t"|T]
+      #|[|marL="101600" marT="56477" marR="101600" marB="101600" anchor="t"|T]
+    ),
+  )
+  // An empty cell's paragraph is a 1pt end mark, with no run.
+  let last_row = xml.split("<a:tr ").collect()[3].to_owned()
+  let empty = last_row.split("</a:tc>").collect()[1].to_owned()
+  inspect(
+    between(empty, "<a:txBody>", "</a:txBody>"),
+    content=(
+      #|<a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr sz="100"/></a:p>
+    ),
+  )
+}
+
+///|
+test "a merged cell has the lines along its edges, even part of one" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(
+      #|  columns: (60pt, 60pt, 60pt),
+      #|  stroke: none,
+      #|  [a], [b], [c],
+      #|  table.cell(colspan: 2)[wide], [d],
+      #|  table.hline(start: 1, end: 2, stroke: 2pt),
+      #|  table.vline(x: 2, start: 1, stroke: 2pt),
+      #|)
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let last_row = xml.split("<a:tr ").collect()[2].to_owned()
+  let wide = last_row.split("</a:tc>").collect()[0].to_owned()
+  // The line under the second column and the one at the span's right are
+  // the merged cell's, as PowerPoint draws only those of its first slot.
+  inspect(
+    ["L", "R", "T", "B"]
+    .filter(side => wide.contains("<a:ln\{side} w=\"25400\""))
+    .join(""),
+    content="RB",
+  )
+}
+
+///|
+test "a link in a table's cell is a hyperlink" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(columns: 2, [Docs], [See #link("https://typst.app")[typst.app].])
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let cell = between(slide_xml(deck, 0), "<a:t>Docs</a:t>", "</a:tbl>")
+  debug_inspect(
+    deck.hyperlink_target(0, between(cell, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(ExternalUrl("https://typst.app"))
+    ),
+  )
+}
+
+///|
+test "an equation is PowerPoint's, with its text for other viewers" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#set text(fill: rgb("#1b4b8f"))
+      #|Area $A = pi r^2$ here.
+      #|$ x = (-b plus.minus sqrt(b^2 - 4 a c)) / (2 a) $
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  // One shape, written twice: with its equations, and with their text.
+  inspect(xml.split("<mc:AlternateContent").count() - 1, content="1")
+  let choice = between(xml, "<mc:Choice", "</mc:Choice>")
+  let fallback = between(xml, "<mc:Fallback>", "</mc:Fallback>")
+  inspect(choice.split("<a14:m>").count() - 1, content="2")
+  inspect(
+    choice.contains("<m:oMathPara>"),
+    content=(
+      #|false
+    ),
+  )
+  // A run of an equation: Cambria Math at the size and colour of its text.
+  inspect(
+    between(choice, "<m:r>", "</m:r>"),
+    content=(
+      #|<a:rPr lang="en" sz="1100" b="0" i="1"><a:solidFill><a:srgbClr val="1B4B8F"/></a:solidFill><a:latin typeface="Cambria Math"/><a:cs typeface="Cambria Math"/></a:rPr><m:t>A=π</m:t>
+    ),
+  )
+  inspect(fallback.contains("a14:m"), content="false")
+  inspect(
+    fallback
+    .split("<a:t>")
+    .drop(1)
+    .map(t => between(t.to_owned(), "", "</a:t>"))
+    .collect()
+    .join(" | "),
+    content=(
+      #|Area  | 𝐴 = 𝜋𝑟² |  here. | 𝑥 = (−𝑏±√(𝑏²−4𝑎𝑐))/(2𝑎)
+    ),
+  )
+}
+
+///|
+test "merged subslides appear on clicks, with notes, sections and links" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 300pt, margin: 10pt)
+      #|#let mark(n) = [#metadata((t: "NewSlide")) <pdfpc>#metadata((t: "LogicalSlide", v: n)) <pdfpc>]
+      #|#let upto(step, at, body) = if step >= at { body } else { hide(body) }
+      #|#for step in (1, 2, 3) {
+      #|  mark(1)
+      #|  [= Intro]
+      #|  [== Plan]
+      #|  link((page: 3, x: 0pt, y: 0pt))[First.]
+      #|  parbreak()
+      #|  upto(step, 2)[Second.]
+      #|  upto(step, 3)[#rect(fill: red)[Box]]
+      #|  [#metadata((t: "Note", v: "Go slowly.")) <pdfpc>]
+      #|  pagebreak(weak: true)
+      #|}
+      #|#mark(2)
+      #|== Next
+      #|#link((page: 2, x: 0pt, y: 0pt))[Back.]
+    ),
+    options=@pptx.PptxOptions::new(merge_subslides=true),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="2")
+  debug_inspect(
+    deck.sections(),
+    content=(
+      #|[{ title: "Intro", start: 0 }]
+    ),
+  )
+  // Notes slides are in the package's order: one per slide here.
+  let notes = deck
+    .notes_slides()
+    .map(notes => {
+      let xml = @utf8.decode(Bytes::from_array(notes.serialize()))
+      between(xml, "<a:t>", "</a:t>")
+    })
+  debug_inspect(notes, content="[\"Go slowly.\"]")
+  let first = slide_xml(deck, 0)
+  inspect(
+    between(first, "<p:cNvPr id=\"4\"", "</p:sp>").contains(
+      "<a:t>Second.</a:t>",
+    ),
+    content="true",
+  )
+  // The second paragraph of the text, then the box, each on a click.
+  inspect(
+    first.contains("<p:bldP spid=\"4\" grpId=\"1\" build=\"p\"/>"),
+    content="true",
+  )
+  inspect(
+    between(first, "<p:pRg ", "/>"),
+    content=(
+      #|st="1" end="1"
+    ),
+  )
+  inspect(first.contains("<p:spTgt spid=\"5\"/>"), content="true")
+  // A link to another page of the slide goes nowhere; one from the next
+  // slide goes to it.
+  inspect(first.contains("hlinkClick"), content="false")
+  let second = slide_xml(deck, 1)
+  debug_inspect(
+    deck.hyperlink_target(1, between(second, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(InternalSlide(0))
+    ),
+  )
+}
+
+///|
+test "selected pages become the slides, and links to the others go nowhere" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt, margin: 10pt)
+      #|One.
+      #|#pagebreak()
+      #|Two.
+      #|#pagebreak()
+      #|#link((page: 1, x: 0pt, y: 0pt))[Back to one.]
+      #|#link((page: 2, x: 0pt, y: 0pt))[Back to two.]
+    ),
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(2), end: None, }]),
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="2")
+  let second = slide_xml(deck, 1)
+  // Only the link to page 2, now slide 1, is left.
+  inspect(second.split("<a:hlinkClick ").count() - 1, content="1")
+  debug_inspect(
+    deck.hyperlink_target(1, between(second, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(InternalSlide(0))
+    ),
+  )
+}
+
+///|
+/// The pdfpc marks of a step of a logical slide, as touying writes them.
+let step_marks : String =
+  #|#let mark(n, step) = [#metadata((t: "NewSlide")) <pdfpc>#metadata((t: "Overlay", v: step - 1)) <pdfpc>#metadata((t: "LogicalSlide", v: n)) <pdfpc>]
+  #|#set page(width: 200pt, height: 120pt, margin: 10pt)
+
+///|
+test "selected pages and merged steps: links keep their pages" {
+  // Pages 1, 3, 4 and 5: the steps on pages 4 and 5 link to page 3, which
+  // is exported, and stay links once merged.
+  let (deck, warnings, _) = export_markup(
+    step_marks +
+    "\n" +
+    (
+      #|#mark(1, 1) One.
+      #|#pagebreak()
+      #|#mark(2, 1) Two.
+      #|#pagebreak()
+      #|#mark(3, 1) Three.
+      #|#pagebreak()
+      #|#mark(4, 1) Four. #link((page: 3, x: 0pt, y: 0pt))[Back.]
+      #|#pagebreak()
+      #|#mark(4, 2) Four. #link((page: 3, x: 0pt, y: 0pt))[Back.]
+      #|
+      #|More.
+    ),
+    options=@pptx.PptxOptions::new(
+      merge_subslides=true,
+      pages=@library.PageRanges([
+        { start: Some(1), end: Some(1), },
+        { start: Some(3), end: None, },
+      ]),
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="3")
+  let merged = slide_xml(deck, 2)
+  inspect(merged.split("<a:hlinkClick ").count() - 1, content="1")
+  debug_inspect(
+    deck.hyperlink_target(2, between(merged, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(InternalSlide(1))
+    ),
+  )
+}
+
+///|
+test "steps are not merged across a page left out" {
+  // Three steps that merge, each adding a paragraph.
+  let markup = step_marks +
+    "\n" +
+    (
+      #|#mark(1, 1) A.
+      #|#pagebreak()
+      #|#mark(1, 2) A.
+      #|
+      #|B.
+      #|#pagebreak()
+      #|#mark(1, 3) A.
+      #|
+      #|B.
+      #|
+      #|C.
+    )
+  let slides = (pages : @library.PageRanges?) => {
+    let (deck, _, _) = export_markup(
+      markup,
+      options=@pptx.PptxOptions::new(merge_subslides=true, pages?),
+    )
+    deck.unwrap().slide_count()
+  }
+  inspect(slides(None), content="1")
+  // Without the middle step, the first and the last stay apart.
+  inspect(
+    slides(
+      Some(
+        @library.PageRanges([
+          { start: Some(1), end: Some(1), },
+          { start: Some(3), end: Some(3), },
+        ]),
+      ),
+    ),
+    content="2",
+  )
+}
+
+///|
+test "a link to a page after the selection goes nowhere" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt, margin: 10pt)
+      #|#link((page: 2, x: 0pt, y: 0pt))[Ahead.]
+      #|#pagebreak()
+      #|Two.
+    ),
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(1), end: Some(1), }]),
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="1")
+  inspect(slide_xml(deck, 0).contains("hlinkClick"), content="false")
+}
+
+///|
+test "a selection of no pages" {
+  // A deck without slides, which PowerPoint opens, as `--pages` past the
+  // end exports no images for PNG.
+  let (deck, warnings, errors) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt)
+      #|One.
+    ),
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(5), end: Some(6), }]),
+    ),
+  )
+  debug_inspect(
+    (warnings, errors),
+    content=(
+      #|([], [])
+    ),
+  )
+  debug_inspect(
+    deck.map(deck => deck.slide_count()),
+    content=(
+      #|Some(0)
+    ),
+  )
+}
+
+///|
+test "pages left out are not reported on" {
+  let markup =
+    #|#set page(width: 200pt, height: 200pt)
+    #|#overline[One.]
+    #|#pagebreak()
+    #|Two.
+  let (_, all, _) = export_markup(markup)
+  inspect(all.length() > 0, content="true")
+  let (_, selected, _) = export_markup(
+    markup,
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(2), end: None, }]),
+    ),
+  )
+  debug_inspect(selected, content="[]")
+}
+
+///|
+test "text of a negative size gets a box of a positive size" {
+  // Typst draws it turned; PowerPoint takes no negative sizes.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt)
+      #|#set text(-10pt)
+      #|Turned.
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  inspect(xml.contains("cy=\"-") || xml.contains("cx=\"-"), content="false")
+  inspect(xml.contains("<a:t>Turned.</a:t>"), content="true")
+}
+
+///|
+test "a bibliography's labels stay text before its entries" {
+  let files : Map[String, Bytes] = {
+    "/refs.bib": (
+      #|@article{a, title={First}, author={Ann}, journal={J}, year={2020}}
+      #|@article{b, title={Second}, author={Bob}, journal={J}, year={2021}}
+    )
+    |> @utf8.encode,
+  }
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt)
+      #|See @a and @b.
+      #|#bibliography("refs.bib", title: none)
+    ),
+    files~,
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  debug_inspect(warnings, content="[]")
+  let xml = slide_xml(deck, 0)
+  // Each entry hangs from its label, as a person types a reference list.
+  inspect(xml.contains("<a:t>[1]\tAnn, “First,” </a:t>"), content="true")
+  inspect(xml.contains("<a:t>[2]\tBob, “Second,” </a:t>"), content="true")
+  inspect(xml.contains("indent=\"-"), content="true")
+}
+
+///|
+test "the space above a display equation is the space after the paragraph above" {
+  // PowerPoint ignores the space before a display equation (measured in
+  // PowerPoint 16.115), so a gap above one is written below the paragraph
+  // above it, whether that is text or another equation.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt)
+      #|Before.
+      #|$ x = vec(1, 2) $
+      #|$ y = 1 / 2 $
+      #|After.
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let main = match xml.find("<mc:Fallback>") {
+    Some(at) => xml.exact_view(start=0, end=at).to_owned()
+    None => xml
+  }
+  let spacing = main
+    .split("<a:p>")
+    .drop(1)
+    .map(p => {
+      let p = p.to_owned()
+      let kind = if p.contains("m:oMathPara") { "equation" } else { "text" }
+      let before = if p.contains("<a:spcBef>") { " before" } else { "" }
+      let after = if p.contains("<a:spcAft>") { " after" } else { "" }
+      let line = if p.contains("<a:spcPct") { " relative" } else { " exact" }
+      kind + line + before + after
+    })
+    .collect()
+  inspect(
+    spacing.join("\n"),
+    content=(
+      #|text exact after
+      #|equation relative after
+      #|equation relative
+      #|text exact before
+    ),
+  )
+}
+
+///|
+test "text in an equation's scripts is set at their size" {
+  // PowerPoint scales math by TeX's styles (Cambria Math: 73% and 60%),
+  // but not normal text, which is written at the size of the math beside
+  // it: smaller in scripts, inline fractions and a root's degree; not in a
+  // display fraction or a matrix, which PowerPoint does not scale.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set text(size: 20pt)
+      #|$x_"max" + e^(x_"max") + ("p")/2 + root("r", 2) + mat("m", 1)$
+      #|$ ("q")/2 $
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let sizes = xml
+    .split("<m:r>")
+    .drop(1)
+    .filter_map(r => {
+      let r = r.to_owned()
+      guard r.contains("<m:nor/>") || r.contains("<m:t>x</m:t>") else {
+        return None
+      }
+      let sz = between(r, "sz=\"", "\"")
+      let t = between(r, "<m:t>", "</m:t>")
+      Some("\{t} \{sz}")
+    })
+    .collect()
+  inspect(
+    sizes.join("\n"),
+    content=(
+      #|x 2000
+      #|max 1460
+      #|x 2000
+      #|max 1200
+      #|p 1460
+      #|r 1200
+      #|m 2000
+      #|q 2000
+    ),
+  )
+}
+
+///|
+test "a display equation alone in its box is centred in it" {
+  // PowerPoint sets an equation to heights of its own; centred in a box of
+  // Typst's ink, it stays beside its number.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt)
+      #|#set math.equation(numbering: "(1)")
+      #|$ x = a / b $
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let anchors = xml
+    .split("<p:sp>")
+    .drop(1)
+    .map(sp => {
+      let sp = sp.to_owned()
+      let what = if sp.contains("m:oMathPara") { "equation" } else { "text" }
+      "\{what} \{between(sp, "anchor=\"", "\"")}"
+    })
+    .collect()
+  inspect(
+    anchors.join("\n"),
+    // The equation, its plain-text fallback for other viewers, and its
+    // number.
+    content=(
+      #|equation ctr
+      #|text ctr
+      #|text t
+    ),
+  )
+}
