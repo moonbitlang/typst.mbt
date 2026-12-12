@@ -1317,3 +1317,80 @@ test "the space above a display equation is the space after the paragraph above"
     ),
   )
 }
+
+///|
+test "text in an equation's scripts is set at their size" {
+  // PowerPoint scales math by TeX's styles (Cambria Math: 73% and 60%),
+  // but not normal text, which is written at the size of the math beside
+  // it: smaller in scripts, inline fractions and a root's degree; not in a
+  // display fraction or a matrix, which PowerPoint does not scale.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set text(size: 20pt)
+      #|$x_"max" + e^(x_"max") + ("p")/2 + root("r", 2) + mat("m", 1)$
+      #|$ ("q")/2 $
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let sizes = xml
+    .split("<m:r>")
+    .drop(1)
+    .filter_map(r => {
+      let r = r.to_owned()
+      guard r.contains("<m:nor/>") || r.contains("<m:t>x</m:t>") else {
+        return None
+      }
+      let sz = between(r, "sz=\"", "\"")
+      let t = between(r, "<m:t>", "</m:t>")
+      Some("\{t} \{sz}")
+    })
+    .collect()
+  inspect(
+    sizes.join("\n"),
+    content=(
+      #|x 2000
+      #|max 1460
+      #|x 2000
+      #|max 1200
+      #|p 1460
+      #|r 1200
+      #|m 2000
+      #|q 2000
+    ),
+  )
+}
+
+///|
+test "a display equation alone in its box is centred in it" {
+  // PowerPoint sets an equation to heights of its own; centred in a box of
+  // Typst's ink, it stays beside its number.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt)
+      #|#set math.equation(numbering: "(1)")
+      #|$ x = a / b $
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let anchors = xml
+    .split("<p:sp>")
+    .drop(1)
+    .map(sp => {
+      let sp = sp.to_owned()
+      let what = if sp.contains("m:oMathPara") { "equation" } else { "text" }
+      "\{what} \{between(sp, "anchor=\"", "\"")}"
+    })
+    .collect()
+  inspect(
+    anchors.join("\n"),
+    // The equation, its plain-text fallback for other viewers, and its
+    // number.
+    content=(
+      #|equation ctr
+      #|text ctr
+      #|text t
+    ),
+  )
+}

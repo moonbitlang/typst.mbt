@@ -201,6 +201,9 @@ priv struct Atom {
   node : Formula
   class : @unicode.MathClass?
   head : Head
+  /// Whether a space in the source beside it is kept (upstream's
+  /// `MathItem::is_spaced`): text, unlike a symbol, is spaced.
+  spaced : Bool
 }
 
 ///|
@@ -214,6 +217,11 @@ priv enum Head {
   FuncHead
   /// Weak spacing, which a row's edges and other weak spacing absorb.
   WeakSpace
+  /// Spacing that is not weak.
+  FixedSpace
+  /// A space in the source, in script size or not: kept only between
+  /// pieces that Typst spaces (`keeps_space`).
+  SourceSpace(script~ : Bool)
 }
 
 ///|
@@ -225,6 +233,8 @@ priv struct MathReader {
   lost : Array[String]
   /// Where layout drew the glyphs of a source span, across the slide.
   layout : (@syntax.Span) -> DrawnExtent?
+  /// A space in the source, in em: the math font's (`space_width`).
+  space : Double
 }
 
 ///|
@@ -243,8 +253,9 @@ fn read_equation(
   equation : @library.EquationElem,
   display : Bool,
   layout : (@syntax.Span) -> DrawnExtent?,
+  space~ : Double,
 ) -> Result[(Formula, Array[String]), String] {
-  let reader = { unsupported: None, lost: [], layout, }
+  let reader = { unsupported: None, lost: [], layout, space, }
   let size : @library.MathSize = if display { Display } else { Text }
   let chain = @library.StyleChain::empty().chain_one(
     @library.EquationElem::set_size(size),
@@ -320,6 +331,7 @@ fn MathReader::cell(
 /// A row of atoms: operators take their operands, and runs in one look
 /// join.
 fn assemble(atoms : Array[Atom]) -> Formula {
+  let atoms = resolve_spaces(atoms)
   // As Typst does: no weak spacing at a row's edges, nor two in a row.
   let kept = []
   for i, atom in atoms {
@@ -331,6 +343,73 @@ fn assemble(atoms : Array[Atom]) -> Formula {
   let atoms = kept
   let (nodes, _) = assemble_from(atoms, 0, false)
   join_runs(nodes)
+}
+
+///|
+/// A row's spaces from the source, as Typst resolves them (upstream's
+/// `preprocess`): a space is kept, once, only between two pieces that
+/// `keeps_space`, right after the first; spacing of its own cancels it.
+fn resolve_spaces(atoms : Array[Atom]) -> Array[Atom] {
+  let out : Array[Atom] = []
+  // The last piece, where it is in `out`, and its class: a sign that
+  // follows a piece is a binary operator.
+  let mut last : (Int32, @unicode.MathClass?)? = None
+  let mut space : (Atom, Bool)? = None
+  for atom in atoms {
+    match atom.head {
+      SourceSpace(script~) => {
+        if last is Some(_) {
+          space = Some((atom, script))
+        }
+        continue
+      }
+      // Explicit spacing disables automatic spacing.
+      WeakSpace | FixedSpace | Break => {
+        last = None
+        space = None
+      }
+      // Alignment points are resolved later.
+      _ if atom.node is AlignPoint => ()
+      _ => {
+        let class = match (last, atom.class) {
+          (Some((_, Some(Normal | Alphabetic | Closing | Fence))), Some(Vary)) =>
+            Some(@unicode.MathClass::Binary)
+          (_, class) => class
+        }
+        if (last, space) is (Some((at, lclass)), Some((space, script))) &&
+          keeps_space(lclass, out[at].spaced, class, atom.spaced, script) {
+          out.insert(at + 1, space)
+        }
+        space = None
+        last = Some((out.length(), class))
+      }
+    }
+    out.push(atom)
+  }
+  out
+}
+
+///|
+/// Whether a space between two pieces, of these classes, stays: where
+/// Typst spaces neither by their classes (upstream's `spacing`) and either
+/// is spaced (`MathItem::is_spaced`).
+fn keeps_space(
+  l : @unicode.MathClass?,
+  l_spaced : Bool,
+  r : @unicode.MathClass?,
+  r_spaced : Bool,
+  script : Bool,
+) -> Bool {
+  match (l, r) {
+    (_, Some(Punctuation)) => false
+    (Some(Punctuation), _) if !script => false
+    (Some(Opening), _) | (_, Some(Closing)) => false
+    (Some(Relation), Some(Relation)) => false
+    (Some(Relation), _) | (_, Some(Relation)) if !script => false
+    (Some(Binary), _) | (_, Some(Binary)) if !script => false
+    (Some(Large), _) | (_, Some(Large)) => false
+    _ => l_spaced || r_spaced || l is Some(Fence) || r is Some(Fence)
+  }
 }
 
 ///|
@@ -389,7 +468,7 @@ fn assemble_from(
       }
       FuncHead =>
         match atoms.get(i + 1) {
-          Some({ node, class, head: NoHead, }) if !(class
+          Some({ node, class, head: NoHead, .. }) if !(class
             is Some(Relation | Binary | Vary | Punctuation | Closing)) &&
             !(node is AlignPoint) => {
             nodes.push(Func(atom.node, node))
@@ -400,7 +479,7 @@ fn assemble_from(
             i += 1
           }
         }
-      NoHead | WeakSpace => {
+      NoHead | WeakSpace | FixedSpace | SourceSpace(_) => {
         nodes.push(atom.node)
         i += 1
       }
@@ -426,7 +505,7 @@ fn MathReader::atoms(
   out : Array[Atom],
 ) -> Unit {
   let atom = (node : Formula, class : @unicode.MathClass?) => {
-    out.push({ node, class, head: NoHead, })
+    out.push({ node, class, head: NoHead, spaced: false, })
   }
   if content.is_(@library.sequence_elem()) {
     for child in @library.SequenceElem::children(content) {
@@ -443,11 +522,29 @@ fn MathReader::atoms(
   } else if @library.SymbolElem::of(content) is Some(symbol) {
     self.symbol(symbol.text(), chain, out)
   } else if @library.TextElem::of(content) is Some(text) {
-    atom(self.text(text.text(), chain), Some(Normal))
+    let lines = text_lines(text.text())
+    let text = lines.join(" ")
+    out.push({
+      node: self.text(text, chain),
+      class: Some(Normal),
+      head: NoHead,
+      // Text of more than one line is not spaced (upstream's
+      // `MultilineItem`).
+      spaced: lines.length() == 1 && !is_number(text),
+    })
   } else if content.is_(@library.space_elem()) {
-    ()
+    // As wide as Typst draws it: the math font's space.
+    let space = math_space(self.space)
+    let script = @library.EquationElem::size_in(chain)
+      is (Script | ScriptScript)
+    out.push({
+      node: Chars({ text: space, look: Any, color: color_in(chain), drawn: "", }),
+      class: None,
+      head: SourceSpace(script~),
+      spaced: false,
+    })
   } else if content.is_(@library.linebreak_elem()) {
-    out.push({ node: Row([]), class: None, head: Break, })
+    out.push({ node: Row([]), class: None, head: Break, spaced: false, })
   } else if content.is_(@library.align_point_elem()) {
     atom(AlignPoint, None)
   } else if @library.HElem::of(content) is Some(h) {
@@ -469,8 +566,9 @@ fn MathReader::atoms(
             head: if h.weak(chain) {
               WeakSpace
             } else {
-              NoHead
+              FixedSpace
             },
+            spaced: false,
           })
         }
       }
@@ -526,15 +624,16 @@ fn MathReader::atoms(
     atom(Radical(index, self.formula(root.radicand(), chain)), Some(Normal))
   } else if @library.OpElem::of(content) is Some(op) {
     let name = upright(self.formula(op.text(), chain))
-    out.push({ node: name, class: Some(Large), head: FuncHead, })
+    out.push({ node: name, class: Some(Large), head: FuncHead, spaced: false, })
   } else if @library.ClassElem::of(content) is Some(class) {
     let start = out.length()
     self.atoms(class.body(), chain, out)
-    // The class is the body's, as one piece.
+    // The class is the body's, as one piece, spaced if the piece is.
     if out.length() > start {
+      let spaced = out[start:] is [one] && one.spaced
       let body = assemble(out[start:].to_owned())
       out.truncate(start)
-      atom(body, Some(class.class()))
+      out.push({ node: body, class: Some(class.class()), head: NoHead, spaced, })
     }
   } else if @library.LimitsElem::of(content) is Some(limits) {
     self.atoms(limits.body(), chain, out)
@@ -656,6 +755,7 @@ fn MathReader::symbol(
         ),
         class,
         head: NaryHead,
+        spaced: false,
       })
       continue
     }
@@ -663,6 +763,7 @@ fn MathReader::symbol(
       node: styled(cluster, variant, bold, italic, color),
       class,
       head: NoHead,
+      spaced: false,
     })
   }
 }
@@ -676,14 +777,7 @@ fn MathReader::text(
 ) -> Formula {
   ignore(self)
   let color = color_in(chain)
-  let lines = text.split("\n").map(s => s.to_owned()).to_array()
-  if lines.last() is Some("") {
-    lines.pop() |> ignore
-  }
-  let text = lines.join(" ")
-  let digits = text.iter().filter(c => c is ('0'..<='9')).count()
-  let dots = text.iter().filter(c => c == '.').count()
-  let number = digits > 0 && dots <= 1 && digits + dots == text.length()
+  let number = is_number(text)
   let variant = @library.EquationElem::variant_in(chain)
   let bold = @library.EquationElem::bold_in(chain)
   let italic = match @library.EquationElem::italic_in(chain) {
@@ -697,6 +791,26 @@ fn MathReader::text(
     return Chars({ text, look: Text, color, drawn: text, })
   }
   styled(text, variant, bold, italic, color)
+}
+
+///|
+/// The lines of text in an equation: Typst strips a single trailing
+/// newline.
+fn text_lines(text : String) -> Array[String] {
+  let lines = text.split("\n").map(s => s.to_owned()).to_array()
+  if lines.last() is Some("") {
+    lines.pop() |> ignore
+  }
+  lines
+}
+
+///|
+/// Whether text in an equation is a number, which Typst neither spaces nor
+/// sets as text: digits with at most one dot.
+fn is_number(text : String) -> Bool {
+  let digits = text.iter().filter(c => c is ('0'..<='9')).count()
+  let dots = text.iter().filter(c => c == '.').count()
+  digits > 0 && dots <= 1 && digits + dots == text.length()
 }
 
 ///|
@@ -905,6 +1019,17 @@ fn MathReader::lr(
   }
   let children = []
   flatten(body, chain, children)
+  // Spaces between the pieces are resolved with them (`resolve_spaces`);
+  // at the ends, they are not between pieces.
+  let space = (entry : (@library.Content, @library.StyleChain)) => {
+    entry.0.is_(@library.space_elem())
+  }
+  while children.last() is Some(last) && space(last) {
+    children.pop() |> ignore
+  }
+  while children.get(0) is Some(head) && space(head) {
+    children.remove(0) |> ignore
+  }
   let symbol = (entry : (@library.Content, @library.StyleChain)) => {
     match @library.SymbolElem::of(entry.0) {
       Some(symbol) if symbol.text().char_length() == 1 => Some(symbol.text())
@@ -978,7 +1103,8 @@ fn MathReader::lr(
 }
 
 ///|
-/// The children of content in sequences, with the styles around each.
+/// The children of content in sequences, with the styles around each,
+/// spaces among them.
 fn flatten(
   content : @library.Content,
   chain : @library.StyleChain,
@@ -994,8 +1120,6 @@ fn flatten(
       chain.chain(@library.StyledElem::styles(content)),
       out,
     )
-  } else if content.is_(@library.space_elem()) {
-    ()
   } else {
     out.push((content, chain))
   }
@@ -1111,7 +1235,15 @@ fn MathReader::attach(
       (one, limits)
     }
     atoms =>
-      ({ node: assemble(atoms), class: Some(Normal), head: NoHead, }, false)
+      (
+        {
+          node: assemble(atoms),
+          class: Some(Normal),
+          head: NoHead,
+          spaced: false,
+        },
+        false,
+      )
   }
   // As Typst does: a top attachment beside the base goes to its right,
   // after primes.
@@ -1160,8 +1292,19 @@ fn MathReader::attach(
   if tl is Some(_) || bl is Some(_) {
     node = PreScripts(node, sub=bl, sup=tl)
   }
-  // An operator's name with limits still takes what follows it.
-  { ..atom, node, head: if atom.head is FuncHead { FuncHead } else { NoHead }, }
+  // An operator's name with limits still takes what follows it. Text with
+  // attachments is no longer spaced (upstream's `ScriptsItem`).
+  let attached = [t, b, tr, br, tl, bl].iter().any(part => part is Some(_))
+  {
+    ..atom,
+    node,
+    head: if atom.head is FuncHead {
+      FuncHead
+    } else {
+      NoHead
+    },
+    spaced: atom.spaced && !attached,
+  }
 }
 
 ///|

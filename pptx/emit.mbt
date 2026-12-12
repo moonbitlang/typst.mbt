@@ -291,7 +291,15 @@ fn text_body(
       right=Emu(right),
       bottom=Emu(bottom),
     )
-    .with_anchor(AnchorTop)
+    // A display equation alone, which PowerPoint sets to heights of its
+    // own, is centred where Typst centred it: the box is its ink.
+    .with_anchor(
+      if plan.paragraphs is [par] && par.display_math() {
+        AnchorCenter
+      } else {
+        AnchorTop
+      },
+    )
     .with_auto_fit(NoAutoFit)
   {
     body_properties: Some(properties),
@@ -775,7 +783,12 @@ fn paragraph(
         RunContent({ properties: run(style), text, extension: [], })
       LineBreak(style) => Break(run(style))
       Math(equation, style) => {
-        let text = { size: style.size, color: style.color, lang: style.lang, }
+        let text = {
+          size: style.size,
+          color: style.color,
+          lang: style.lang,
+          level: TextLevel,
+        }
         let omml = omml_of(
           equation.formula,
           text,

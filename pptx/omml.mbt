@@ -14,6 +14,9 @@ priv struct MathText {
   size : Double
   color : Rgba
   lang : String
+  /// Where in the equation: PowerPoint scales math by its level, but not
+  /// normal text (`MathText::scaled`).
+  level : MathLevel
 }
 
 ///|
@@ -25,6 +28,7 @@ fn omml_of(
   display~ : Bool,
   align~ : ParAlign,
 ) -> @xml.XmlElement {
+  let text = { ..text, level: if display { DisplayLevel } else { TextLevel }, }
   guard display else { return element("oMath", omml_nodes(formula, text)) }
   let lines = match formula {
     Aligned(lines) if !lines.iter().any(has_align_point) => lines
@@ -184,6 +188,8 @@ fn omml_nodes(
       }
     Chars(run) => [omml_run(run, text)]
     Frac(num, den, kind) => {
+      // A linear fraction is a row; the others stack, a level smaller.
+      let parts = if kind is Linear { text } else { text.fraction() }
       let kind = match kind {
         Bar => []
         Skewed => [m_val("type", "skw")]
@@ -193,19 +199,23 @@ fn omml_nodes(
       [
         node("f", [
           properties("fPr", kind, text),
-          node("num", omml_nodes(num, text)),
-          node("den", omml_nodes(den, text)),
+          node("num", omml_nodes(num, parts)),
+          node("den", omml_nodes(den, parts)),
         ]),
       ]
     }
     Scripts(base, sub~, sup~) => {
+      let small = text.script()
       let (name, parts) = match (sub, sup) {
-        (Some(sub), None) => ("sSub", [node("sub", omml_nodes(sub, text))])
-        (None, Some(sup)) => ("sSup", [node("sup", omml_nodes(sup, text))])
+        (Some(sub), None) => ("sSub", [node("sub", omml_nodes(sub, small))])
+        (None, Some(sup)) => ("sSup", [node("sup", omml_nodes(sup, small))])
         (sub, sup) =>
           (
             "sSubSup",
-            [node("sub", argument(sub, text)), node("sup", argument(sup, text))],
+            [
+              node("sub", argument(sub, small)),
+              node("sup", argument(sup, small)),
+            ],
           )
       }
       [
@@ -223,8 +233,8 @@ fn omml_nodes(
       [
         node("sPre", [
           properties("sPrePr", [], text),
-          node("sub", argument(sub, text)),
-          node("sup", argument(sup, text)),
+          node("sub", argument(sub, text.script())),
+          node("sup", argument(sup, text.script())),
           node("e", omml_nodes(base, text)),
         ]),
       ]
@@ -235,16 +245,31 @@ fn omml_nodes(
           node("limUpp", [
             properties("limUppPr", [], text),
             node("e", nodes),
-            node("lim", omml_nodes(over, text)),
+            node("lim", omml_nodes(over, text.script())),
           ]),
         ]
       }
       if under is Some(under) {
+        let mut lim = omml_nodes(under, text.script())
+        // PowerPoint sets a limit under a group character (a brace below)
+        // as if the character were half an em shallower than it draws it,
+        // over the label (measured in PowerPoint 16.115). An empty row
+        // above the label, as Enter in PowerPoint's own editor makes, sets
+        // it clear of the brace.
+        if base is Brace(_, _, top=false) && over is None {
+          lim = [
+            node("eqArr", [
+              properties("eqArrPr", [], text),
+              node("e", []),
+              node("e", lim),
+            ]),
+          ]
+        }
         nodes = [
           node("limLow", [
             properties("limLowPr", [], text),
             node("e", nodes),
-            node("lim", omml_nodes(under, text)),
+            node("lim", lim),
           ]),
         ]
       }
@@ -264,8 +289,8 @@ fn omml_nodes(
       [
         node("nary", [
           properties("naryPr", props, text),
-          node("sub", argument(sub, text)),
-          node("sup", argument(sup, text)),
+          node("sub", argument(sub, text.script())),
+          node("sup", argument(sup, text.script())),
           node("e", omml_nodes(body, text)),
         ]),
       ]
@@ -304,7 +329,7 @@ fn omml_nodes(
       [
         node("rad", [
           properties("radPr", props, text),
-          node("deg", argument(index, text)),
+          node("deg", argument(index, { ..text, level: ScriptScriptLevel, })),
           node("e", omml_nodes(body, text)),
         ]),
       ]
@@ -421,6 +446,9 @@ fn argument(
 ///|
 /// `m:r`: OMML's style of the run, then DrawingML's, then its text.
 fn omml_run(run : MathRun, text : MathText) -> @xml.XmlNode {
+  // PowerPoint scales math in scripts, but sets normal text at its size:
+  // the text is written at the size of the math around it.
+  let text = if run.look is Text { text.scaled() } else { text }
   let (style, bold, italic) : (Array[@xml.XmlNode], Bool, Bool) = match
     run.look {
     Any | Default => ([], false, true)
@@ -458,6 +486,51 @@ fn omml_run(run : MathRun, text : MathText) -> @xml.XmlNode {
       math_text(run.text),
     ],
   )
+}
+
+///|
+/// The style PowerPoint sets math in (TeX's, measured in PowerPoint
+/// 16.115): display and text at the equation's size, script and
+/// script-script at Cambria Math's `scriptPercentScaleDown` and
+/// `scriptScriptPercentScaleDown`.
+priv enum MathLevel {
+  DisplayLevel
+  TextLevel
+  ScriptLevel
+  ScriptScriptLevel
+}
+
+///|
+/// In a script or a limit: one level smaller, at most script-script.
+fn MathText::script(self : MathText) -> MathText {
+  let level : MathLevel = match self.level {
+    DisplayLevel | TextLevel => ScriptLevel
+    ScriptLevel | ScriptScriptLevel => ScriptScriptLevel
+  }
+  { ..self, level, }
+}
+
+///|
+/// In a fraction's numerator or denominator: a display fraction's are in
+/// text style, the others one level smaller.
+fn MathText::fraction(self : MathText) -> MathText {
+  let level : MathLevel = match self.level {
+    DisplayLevel => TextLevel
+    TextLevel => ScriptLevel
+    ScriptLevel | ScriptScriptLevel => ScriptScriptLevel
+  }
+  { ..self, level, }
+}
+
+///|
+/// The text at the size PowerPoint sets math at its level.
+fn MathText::scaled(self : MathText) -> MathText {
+  let scale = match self.level {
+    DisplayLevel | TextLevel => 1.0
+    ScriptLevel => 0.73
+    ScriptScriptLevel => 0.6
+  }
+  { ..self, size: self.size * scale, }
 }
 
 ///|
@@ -519,7 +592,7 @@ fn linear_in(formula : Formula, top~ : Bool) -> String {
       nodes
       .mapi((i, n) => {
         match n {
-          Chars(run) if top && run.look != Text =>
+          Chars(run) if top && !(run.look is Text) =>
             spaced(run.drawn, after=i > 0)
           n => linear_in(n, top~)
         }

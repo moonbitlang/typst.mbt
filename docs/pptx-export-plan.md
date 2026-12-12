@@ -822,7 +822,9 @@ XML.
       an `m:eqArr` after a brace; fractions are `m:f` (`skw`, `lin` with
       the parentheses layout puts back, `noBar` for a binomial); roots,
       accents, over/underlines (`m:bar`), braces (`m:groupChr`, with the
-      annotation as a limit) and cancel (`m:borderBox` strikes); line
+      annotation as a limit; under a brace, below an empty `m:eqArr` row,
+      as PowerPoint sets that limit into the brace) and cancel
+      (`m:borderBox` strikes); line
       breaks in a sub-formula (a sum's stacked conditions) stack it in an
       `m:eqArr`;
     - letters keep Typst's style (`MathStyle::select`): OMML's default
@@ -831,8 +833,19 @@ XML.
       digits, Greek in roman faces), else the character Typst styled
       (`bb(pi)`, `planck`, a styled operator as `bb(sum)`); quoted text is
       `m:nor`, and operators stay out of it and out of bold runs; spacing
-      is Unicode's spaces, without weak spacing at a row's edges; a `text`
-      fill inside the equation colours its runs;
+      is Unicode's spaces, without weak spacing at a row's edges; a space
+      in the source stays (the math font's space, as Typst draws it) where
+      Typst keeps it:
+      beside text or a fence, where neither piece's class spaces them; a
+      `text` fill inside the equation colours its runs;
+    - PowerPoint scales math by TeX's styles, at Cambria Math's factors
+      (73%, 60%): scripts, limits and inline fractions a level smaller, a
+      root's degree at script-script, matrices not at all. It never scales
+      `m:nor` text, so text is written at the size of the math at its
+      place (`MathText::scaled`);
+    - a box holding a display equation alone is its ink in Typst, anchored
+      at the middle: PowerPoint sets the equation to heights of its own,
+      and centred it stays beside its number, a box of its own;
     - a display equation's lines with alignment points are one `m:eqArr`
       (`&` in a run, Word's form); without, each line is an `m:oMath`.
   - The tag holds no style chain, so set rules from outside the equation

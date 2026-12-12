@@ -24,7 +24,12 @@ fn equations(markup : String, fallback~ : Bool = false) -> String raise {
       for par in text.paragraphs {
         for piece in par.pieces {
           guard piece is Math(equation, style) else { continue }
-          let text = { size: style.size, color: style.color, lang: style.lang, }
+          let text = {
+            size: style.size,
+            color: style.color,
+            lang: style.lang,
+            level: TextLevel,
+          }
           let display = equation.display && par.pieces.length() == 1
           let omml = omml_of(equation.formula, text, display~, align=par.align)
           out.write_string(
@@ -244,7 +249,7 @@ test "matrices, vectors and cases" {
       #|oMath(d(dPr(begChr=[ endChr=]) e(m(mPr(mcs(mc(mcPr(count=2 mcJc=left)))) mr(e("a") e("b")) mr(e("c") e)))))
       #|oMath(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("a"))))
       #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("1")) mr(e("2"))))))
-      #|oMath(d(dPr(begChr={ endChr=) e(eqArr(e("x" "&" [nor]"if" "x>0") e("0" "&" [nor]"else")))))
+      #|oMath(d(dPr(begChr={ endChr=) e(eqArr(e("x " "&" [nor]"if" " x>0") e("0 " "&" [nor]"else")))))
       #|oMath(d(dPr(begChr= endChr=}) e(eqArr(e("a") e("b")))))
       #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e("1") e("2")) mr(e("3") e("4"))))))
       #|warning: PowerPoint's equations have no augmentation lines
@@ -296,7 +301,7 @@ test "styles of letters and text" {
     content=(
       #|oMath("x" [sty=p]"Γ" "γ" [sty=p]"x" [sty=bi]"x" [sty=b]"Γ" [sty=i]"Γ")
       #|oMath([scr=script sty=p]"A" [scr=double-struck sty=p]"R" [scr=fraktur sty=p]"g" [scr=sans-serif sty=i]"x" [scr=monospace sty=p]"x" [sty=b]"1" "12.5")
-      #|oMath("x" [nor]"if" "y" [nor]"for all" "z")
+      #|oMath("x " [nor]"if" " y " [nor]"for all" " z")
       #|oMath("a" "b" "c")
       #|
     ),
@@ -394,7 +399,7 @@ test "operands and operators' names end at an alignment point" {
     ),
     content=(
       #|oMathPara(oMathParaPr(jc=centerGroup) oMath(eqArr(e(nary(naryPr(chr=∑ limLoc=undOvr) sub("k=1") sup("n") e("k")) "&" "=1+⋯+n") e("&" "=" f(num("n" d(e("n+1"))) den("2"))))))
-      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(d(dPr(begChr={ endChr=) e(eqArr(e(nary(naryPr(chr=∑ limLoc=subSup) sub("i=1") sup("n") e(sSub(e("a") sub("i")))) "&" "x>0") e("0" "&" [nor]"else"))))))
+      #|oMathPara(oMathParaPr(jc=centerGroup) oMath(d(dPr(begChr={ endChr=) e(eqArr(e(nary(naryPr(chr=∑ limLoc=subSup) sub("i=1") sup("n") e(sSub(e("a") sub("i")))) "&" "x>0") e("0 " "&" [nor]"else"))))))
       #|oMathPara(oMathParaPr(jc=centerGroup) oMath([sty=p]"sin" "=x"))
       #|
     ),
@@ -543,7 +548,7 @@ test "letters that OMML's styles do not reach are as Typst styled them" {
       ),
     ),
     content=(
-      #|oMath([sty=p]"ℼⅆℏ" [scr=double-struck sty=p]"R" [scr=script sty=p]"A" "1" [sty=p]"⅀" "x")
+      #|oMath([sty=p]"ℼⅆℏ" [scr=double-struck sty=p]"R" " " [scr=script sty=p]"A" "1" [sty=p]"⅀" "x")
       #|
     ),
   )
@@ -642,6 +647,53 @@ test "more text for other viewers: signs, primes, braces, colours" {
       #|(𝑎+𝑏)ⁿ
       #|𝒜︀̅
       #|𝑎 + 𝑏
+      #|
+    ),
+  )
+}
+
+///|
+test "a label under a brace is set below an empty row" {
+  // PowerPoint sets a limit under a group character as if the brace were
+  // half an em shallower than it draws it; the empty row clears it. A
+  // label over one is not affected.
+  inspect(
+    equations(
+      (
+        #|$underbrace(a + b, "sum") underparen(c, d) overbrace(e, f)$
+        #|$limits(underbrace(x))_a^b$
+      ),
+    ),
+    content=(
+      #|oMath(limLow(e(groupChr(groupChrPr(chr=⏟ pos=bot vertJc=top) e("a+b"))) lim(eqArr(e e([nor]"sum")))) limLow(e(groupChr(groupChrPr(chr=⏝ pos=bot vertJc=top) e("c"))) lim(eqArr(e e("d")))) limUpp(e(groupChr(groupChrPr(chr=⏞ pos=top vertJc=bot) e("e"))) lim("f")))
+      #|oMath(limLow(e(limUpp(e(groupChr(groupChrPr(chr=⏟ pos=bot vertJc=top) e("x"))) lim("b"))) lim("a")))
+      #|
+    ),
+  )
+}
+
+///|
+test "spaces in an equation stay beside text, as Typst keeps them" {
+  // Typst keeps a space only beside text, a box or a fence, and not where
+  // it spaces operators itself.
+  inspect(
+    equations(
+      (
+        #|$x "if" y$ $a | b$ $a + "b"$ $x = "y"$ $f (x)$ $a "," b$ $(a "b")$
+        #|$a "if"_2 b$ $a class("normal", "if") b$ $a "x\ny" b$
+      ),
+    ),
+    content=(
+      #|oMath("x " [nor]"if" " y")
+      #|oMath("a | b")
+      #|oMath("a+" [nor]"b")
+      #|oMath("x=" [nor]"y")
+      #|oMath("f" d(e("x")))
+      #|oMath("a " [nor]"," " b")
+      #|oMath(d(e("a " [nor]"b")))
+      #|oMath("a" sSub(e([nor]"if") sub("2")) "b")
+      #|oMath("a " [nor]"if" " b")
+      #|oMath("a" [nor]"x y" "b")
       #|
     ),
   )

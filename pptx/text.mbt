@@ -182,6 +182,8 @@ priv struct EquationDrawing {
   drawn : StringBuilder
   /// Where its glyphs are, by their source.
   glyphs : Map[@syntax.Span, DrawnExtent]
+  /// Its font's space (Typst's math space), in em, once a glyph is drawn.
+  mut space : Double?
 }
 
 ///|
@@ -1001,6 +1003,7 @@ fn Collector::within(self : Collector, block : Block, ctx : Context) -> Context 
           },
           drawn: StringBuilder(),
           glyphs: {},
+          space: None,
         }),
       )
       { ..ctx, equation: self.equations.length(), display, }
@@ -1230,6 +1233,9 @@ fn Collector::draw(self : Collector, item : Item) -> Unit {
   }
   let text = item.source
   drawing.drawn.write_string(text.text)
+  if drawing.space is None {
+    drawing.space = Some(text.font.math().space_width.get())
+  }
   let to_pt = text.size.to_pt() * item.scale
   let seen : Set[@syntax.Span] = Set([])
   let mut cursor = item.x
@@ -1271,7 +1277,8 @@ fn Collector::check(self : Collector, equation : Int32) -> Unit {
   guard drawing.drawn.to_string() is drawn && drawn != "" else { return }
   let span = drawing.span
   let layout = (span : @syntax.Span) => drawing.glyphs.get(span)
-  match read_equation(drawing.equation, drawing.display, layout) {
+  let space = drawing.space.unwrap_or(4.0 / 18.0)
+  match read_equation(drawing.equation, drawing.display, layout, space~) {
     Ok((formula, lost)) =>
       match match_drawn(formula, drawn) {
         Some(formula) => {
