@@ -178,9 +178,10 @@ pptx/
   table.mbt        table/grid -> a:tbl
   shape.mbt        classified shapes -> prstGeom or custGeom, text-in-shape
   paint.mbt        Paint/Stroke -> fill/ln (sRGB via to_rgb, gradient stop bisection)
-  image.mbt        author images -> Picture (SVG + PNG fallback, Webp/Pixel -> PNG)
+  image.mbt        author images -> pictures: placement, EXIF turn, clip-as-crop
+  media.mbt        image bytes PowerPoint reads (PNG/JPEG/GIF, SVG + PNG fallback)
   math.mbt         equation -> OMML (§3.4)
-  link.mbt         Url / Position / Location -> run or shape hyperlink, page remap
+  link.mbt         Url / Position / Location -> run, shape or picture hyperlink
   present.mbt      speaker notes, subslides -> animations, sections
   assemble.mbt     slide creation, shape ids, media dedup, link resolution
 ```
@@ -656,16 +657,48 @@ XML.
     and a rounded rectangle whose stroke is much thicker than its
     corners' radius, which layout draws as a filled ring, a `custGeom`.
 - **Clipping:**
-  - An image inside a clip uses picture `srcRect` cropping, plus
-    `roundRect`/`ellipse` geometry when the clip is a rounded rect or an
-    ellipse.
-  - Any other clip is dropped with a warning.
-- **Images:**
-  - PNG, JPEG and GIF are kept as they are. Webp and `Pixel` images are
-    encoded to PNG, after converting ICC colour to sRGB.
-  - SVG becomes `svgBlip` plus a PNG fallback.
-  - PDF images become SVG through `hayro_svg`, plus PNG.
+  - An image inside clips is cropped to them (`srcRect`), in the image's
+    own frame, and takes the `roundRect` or `ellipse` geometry of the
+    innermost rounded clip whose box is the visible part (a
+    `box(clip: true, radius: ..)` around a photo, a round avatar).
+  - A clip that is not a rectangle, a rounded rectangle or an ellipse
+    (corners of different radii) crops to its box, and a clip turned
+    against the image does not crop; both with a warning. So does a
+    rounded clip that is not the whole visible part (a circle around a
+    wide photo leaves a half disc), with a warning. A clip around what
+    the clips inside it leave of the image cuts nothing and is passed
+    over. Pictures hidden by their clips are left out.
+  - Shapes are not clipped (§3.4 Shapes), with a warning.
+- **Images** (`image.mbt` places them, `media.mbt` prepares their bytes,
+  once per image for the deck):
+  - A picture is placed like a shape: turned, scaled and mirrored
+    (`flipH`) as Typst draws it; a skewed image fills the box around it,
+    with a warning.
+  - PNG, JPEG and GIF are kept as they are. A JPEG's EXIF orientation
+    becomes the picture's turn and flip, and the tag is set to upright,
+    so every viewer shows the same pixels the same way; the media plan
+    carries the turn, so the tag rewritten and the turn applied are one
+    decision. A JPEG whose tag is not where Typst found it, and any other
+    image with an orientation (PNG), is encoded as Typst shows it. EXIF
+    reads stay in their segment; broken EXIF is no orientation.
+  - An animated GIF animates in PowerPoint; Typst shows its first frame.
+  - An image or a shape in a line of text (an inline `box`) keeps its
+    room: a no-break space as wide as it (`spc`) stands where it is
+    drawn, so the text wraps around it as Typst wraps it.
+  - WebP and `Pixel` images are encoded to PNG, converted from their ICC
+    profile to sRGB (`moxcms`). Pixelated images (`scaling:
+    "pixelated"`) are enlarged with whole pixels, to 512 pixels at most
+    16 times, as PowerPoint smooths what it scales.
+  - SVG images are written out by usvg (references, styles and gradients
+    resolved, text as outlines of the fonts Typst chose) as `svgBlip`,
+    with a PNG rendered by `render` for viewers without SVG (2048 pixels
+    on its longer side, as large as it may be shown). PDF images become
+    SVG through `hayro_svg`, the same way.
   - Media goes through `embed_image_mut`, which de-duplicates by content.
+  - Known limits: alt text (office.mbt's `Picture` has no `descr` yet),
+    and images in tables and equations, which wait for phases 7 and 8.
+  - Verification note: LibreOffice's PDF export drops SVG gradients,
+    also for an SVG file on its own; its screen rendering draws them.
 - **Equations:**
   - The MathML route is dropped. `html/mathml.mbt` needs an engine and style
     chain that a `PagedDocument` doesn't have. It also drops skewed
@@ -683,13 +716,29 @@ XML.
   - Constructs that can't be mapped use OMML's linear format, with a warning.
 - **Code (`raw` blocks):** a monospace text box, with syntax colours as run
   colours and lines as paragraphs.
-- **Links:**
-  - Hyperlinks go on text runs. Links on non-text content become
-    `ShapeHyperlink`s.
-  - `Location` targets are resolved through `paged_introspector()`, as in
-    `pdf/link.mbt`, and become slide jumps.
-  - Targets are remapped for `--pages`, and dropped when the target page is
-    excluded.
+- **Links** (`link.mbt`):
+  - A link's destination is the one layout marks its frames with (the
+    `Link` items inside its tagged block). Text inside gets a hyperlink
+    on its runs, and shapes and pictures inside get a click action
+    (`ShapeHyperlink`); the innermost link wins, and a space between
+    runs is linked only when the text on both sides is.
+  - A link's own destination is the mark of its own frames: a link
+    inside it marks its frames, and is passed over.
+  - URLs stay URLs, percent-encoded where a URI cannot hold a character.
+    `Position` and `Location` targets (references, outline entries,
+    footnotes, `link(<label>)`) are resolved through
+    `paged_introspector()`, as in `pdf/link.mbt`, and become slide jumps;
+    a target on no page, or on the link's own slide (a footnote's marker
+    and entry, an outline on its slide), is dropped.
+  - A text box or a shape whose text is all one link is clicked as a
+    whole, and its text keeps its colour: a button, a caption, a line
+    that is a link.
+  - `Links::slide` maps a page to its slide: every page is a slide now;
+    page selection (`--pages`) and merged subslides change only it.
+  - Known limit: PowerPoint draws hyperlink text in the theme's hyperlink
+    colour, underlined. Keeping Typst's colour needs the
+    `ahyp:hlinkClr val="tx"` extension in `a:hlinkClick`, which office.mbt
+    cannot write yet (follow-up there).
 
 ### 3.5 Presentation features and assembly
 

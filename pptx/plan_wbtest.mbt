@@ -7,6 +7,7 @@ fn page(width : Double, height : Double, fill? : @library.Paint) -> PageModel {
     size: @library.Axes::new(@library.Abs::pt(width), @library.Abs::pt(height)),
     fill,
     root: Block::new(Root, None),
+    links: Links::none(),
   }
 }
 
@@ -202,4 +203,10 @@ test "many resized pages are listed briefly" {
       #|["a PPTX deck has one slide size, but the pages have different sizes (pages 2, 3, 4, 5, 6, … (7 pages) are scaled to fit the size of the first page)"]
     ),
   )
+}
+
+///|
+/// Links in a deck without pages to point to.
+fn Links::none() -> Links {
+  { position: _ => None, pages: 0, here: -1, }
 }

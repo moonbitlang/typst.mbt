@@ -2,9 +2,9 @@
 // text inside them, in drawing order. Lengths are in points.
 
 ///|
-fn shapes(markup : String) -> String raise {
+fn shapes(markup : String, files? : Map[String, Bytes]) -> String raise {
   let report = @doc.Document([@doc.Markup(markup)]).compile_paged(
-    @doc.DocWorld::in_memory(),
+    @doc.DocWorld::in_memory(files?),
   )
   guard report.errors.length() == 0 else {
     fail(report.errors.map(e => e.message).join(" | "))
@@ -26,6 +26,7 @@ fn shapes(markup : String) -> String raise {
       match shape {
         TextBox(text) => out.write_string("text \{quoted(text)}\n")
         Geom(geom) => dump_geom(geom, out)
+        Picture(picture) => dump_picture(picture, out)
       }
     }
   }
@@ -55,9 +56,8 @@ fn quoted(text : TextBoxPlan) -> String {
 }
 
 ///|
-fn dump_geom(geom : GeomPlan, out : StringBuilder) -> Unit {
-  let at = geom.at
-  let kind = match geom.kind {
+fn kind_text(kind : GeomKind) -> String {
+  match kind {
     RectGeom => "rect"
     RoundRectGeom(adj) => "roundRect \{adj}"
     EllipseGeom => "ellipse"
@@ -76,6 +76,11 @@ fn dump_geom(geom : GeomPlan, out : StringBuilder) -> Unit {
       "custom [\{path}]"
     }
   }
+}
+
+///|
+/// Where a shape is, its turn and flips.
+fn placement_text(at : Placement) -> String {
   let rotation = if at.rotation == 0.0 {
     ""
   } else {
@@ -83,6 +88,50 @@ fn dump_geom(geom : GeomPlan, out : StringBuilder) -> Unit {
   }
   let flips = (if at.flip_h { " flipH" } else { "" }) +
     (if at.flip_v { " flipV" } else { "" })
+  "\{pt(at.x)},\{pt(at.y)} \{pt(at.w)}x\{pt(at.h)}\{rotation}\{flips}"
+}
+
+///|
+fn link_text(link : LinkPlan?) -> String {
+  match link {
+    Some(UrlLink(url)) => " link \{url}"
+    Some(SlideLink(slide)) => " link slide \{slide + 1}"
+    None => ""
+  }
+}
+
+///|
+fn dump_picture(picture : PicturePlan, out : StringBuilder) -> Unit {
+  let media = match picture.media {
+    Raster(bytes, ..) =>
+      if bytes.length() >= 4 && bytes[0:4] == b"\x89PNG"[:] {
+        "png"
+      } else if bytes.length() >= 2 && bytes[0:2] == b"\xFF\xD8"[:] {
+        "jpeg"
+      } else if bytes.length() >= 3 && bytes[0:3] == b"GIF"[:] {
+        "gif"
+      } else {
+        "raster"
+      }
+    Vector(..) => "svg"
+  }
+  let kind = match picture.kind {
+    RectGeom => ""
+    kind => " " + kind_text(kind)
+  }
+  let { left, top, right, bottom, } = picture.crop
+  let crop = if left == 0.0 && top == 0.0 && right == 0.0 && bottom == 0.0 {
+    ""
+  } else {
+    " crop \{num(left)} \{num(top)} \{num(right)} \{num(bottom)}"
+  }
+  out.write_string(
+    "picture \{media}\{kind} \{placement_text(picture.at)}\{crop}\{link_text(picture.link)}\n",
+  )
+}
+
+///|
+fn dump_geom(geom : GeomPlan, out : StringBuilder) -> Unit {
   let fill = match geom.fill {
     Some(fill) => " fill " + fill.describe()
     None => ""
@@ -98,7 +147,7 @@ fn dump_geom(geom : GeomPlan, out : StringBuilder) -> Unit {
     None => ""
   }
   out.write_string(
-    "\{kind} \{pt(at.x)},\{pt(at.y)} \{pt(at.w)}x\{pt(at.h)}\{rotation}\{flips}\{fill}\{stroke}\n",
+    "\{kind_text(geom.kind)} \{placement_text(geom.at)}\{fill}\{stroke}\{link_text(geom.link)}\n",
   )
   if geom.text is Some(seat) {
     let wrap = if seat.text.wrap { "" } else { " nowrap" }

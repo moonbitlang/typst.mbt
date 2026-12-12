@@ -567,6 +567,7 @@ fn analyse(unit : TextUnit) -> Paragraph {
   let pieces : Array[Piece] = []
   let mut wraps = false
   let mut slack = @double.infinity
+  let mut tracked : Double? = None
   for i, line in lines {
     let spaced = line.spaced()
     for j, item in line.logical {
@@ -577,26 +578,57 @@ fn analyse(unit : TextUnit) -> Paragraph {
       if i == n - 1 && j == line.logical.length() - 1 {
         text = text.trim_end(chars=" ").to_owned()
       }
-      // A space for a gap takes none of the decorations around it.
-      if j > 0 &&
-        !line.logical[j - 1].ctx.label &&
-        spaced(line.logical[j - 1], item) {
-        push_run(pieces, " ", {
-          ..run_style(item),
-          tracking: 0.0,
-          baseline: 0,
-          underline: false,
-          strike: false,
-          highlight: None,
-        })
+      // A space for a gap takes none of the decorations around it, and
+      // the link of the text on both sides.
+      let gap_style = (before : Item?) => {
+        ..run_style(item),
+        tracking: 0.0,
+        baseline: 0,
+        underline: false,
+        strike: false,
+        highlight: None,
+        link: match before {
+          Some(before) if before.ctx.link == item.ctx.link => before.ctx.link
+          _ => None
+        },
+      }
+      if j > 0 && !line.logical[j - 1].ctx.label {
+        let before = line.logical[j - 1]
+        match image_gap(unit.holes, line, before, item) {
+          Some(width) =>
+            push_run(
+              pieces,
+              "\u{A0}",
+              hole_run(gap_style(Some(before)), item, width),
+            )
+          None =>
+            if spaced(before, item) {
+              push_run(pieces, " ", gap_style(Some(before)))
+            }
+        }
+      } else if j == 0 && i > 0 && !rtl {
+        // An image that starts a line, past the start of the others.
+        let start = left + margin
+        if unit.holes
+          .iter()
+          .any(h => {
+            h.x1 <= item.x + tol && h.x0 >= start - tol && h.holds(line.y)
+          }) &&
+          item.x - start > tol {
+          push_run(
+            pieces,
+            "\u{A0}",
+            hole_run(gap_style(None), item, item.x - start),
+          )
+        }
       }
       // An item too short to show its tracking (a hyphen) has that of the
-      // text before it.
-      let style = match (item.tracking, pieces.last()) {
-        (None, Some(Run(_, before) | LineBreak(before))) =>
-          { ..run_style(item), tracking: before.tracking, }
+      // text before it, not of the spaces for gaps and images.
+      let style = match (item.tracking, tracked) {
+        (None, Some(tracking)) => { ..run_style(item), tracking, }
         _ => run_style(item)
       }
+      tracked = Some(style.tracking)
       push_run(pieces, text, style)
     }
     guard i < n - 1 else { break }
@@ -873,6 +905,7 @@ fn run_style(item : Item) -> RunStyle {
     underline: item.ctx.underline,
     strike: item.ctx.strike,
     highlight: item.ctx.highlight,
+    link: item.ctx.link,
   }
 }
 
@@ -1070,6 +1103,7 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
     placeholder: None,
     drawn: paragraphs.fold(init=first.drawn, (d, p) => d.join(p.drawn)),
     surface: first.surface,
+    link: None,
     paragraphs: plans,
   }
 }
@@ -1078,4 +1112,50 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
 /// Points to EMU.
 fn emu(pt : Double) -> Int64 {
   (pt * emu_per_pt).round().to_int64()
+}
+
+///|
+/// The width between two items next to each other on a line when an image
+/// is between them.
+fn image_gap(holes : Array[Hole], line : Line, a : Item, b : Item) -> Double? {
+  let (lo, hi) = if a.x <= b.x {
+    (a.x + a.width, b.x)
+  } else {
+    (b.x + b.width, a.x)
+  }
+  let tol = position_tolerance
+  if hi - lo > tol &&
+    holes
+    .iter()
+    .any(h => h.x0 >= lo - tol && h.x1 <= hi + tol && h.holds(line.y)) {
+    Some(hi - lo)
+  } else {
+    None
+  }
+}
+
+///|
+/// Whether an image is on the line with this baseline: inline images sit
+/// on it, or reach across it.
+fn Hole::holds(self : Hole, baseline : Double) -> Bool {
+  self.top <= baseline + position_tolerance &&
+  self.bottom >= baseline - position_tolerance
+}
+
+///|
+/// A no-break space as wide as an image in the text, `width` points, in
+/// the style of the text after it: PowerPoint keeps room for the picture
+/// drawn there, and wraps the text around it as Typst does.
+fn hole_run(style : RunStyle, item : Item, width : Double) -> RunStyle {
+  let advance = match item.source.font.ttf() {
+    Some(face) =>
+      match face.glyph_index('\u{A0}') {
+        Some(id) => item.source.font.x_advance(id.0).map(em => em.get())
+        None => None
+      }
+    None => None
+  }
+  // Most fonts' space is a quarter of an em.
+  let advance = advance.unwrap_or(0.25) * item.size
+  { ..style, tracking: width - advance, }
 }

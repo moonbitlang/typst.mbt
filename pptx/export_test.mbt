@@ -713,3 +713,65 @@ test "radial fills, mirrored shapes and open freeforms are PowerPoint's own" {
     ),
   )
 }
+
+///|
+test "pictures embed their media once, cropped, rounded and linked" {
+  let (deck, warnings, errors) = export_markup(
+    (
+      #|#set page(width: 400pt, height: 300pt, margin: 20pt)
+      #|#let dot = bytes((255, 0, 0, 0, 0, 255))
+      #|#let img(..args) = image(dot, format: (encoding: "rgb8", width: 2, height: 1), ..args)
+      #|#box(clip: true, radius: 4pt, img(width: 40pt))
+      #|#link("https://typst.app", img(width: 40pt, height: 40pt, fit: "cover"))
+      #|#image(bytes("<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='20' height='10' fill='green'/></svg>"), width: 40pt)
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(errors.length(), content="0")
+  debug_inspect(warnings, content="[]")
+  let xml = slide_xml(deck, 0)
+  let pictures = xml.split("<p:pic>").drop(1).map(s => s.to_owned()).collect()
+  inspect(pictures.length(), content="3")
+  // One image, embedded once.
+  let embed = (pic : String) => between(pic, "r:embed=\"", "\"")
+  inspect(embed(pictures[0]) == embed(pictures[1]), content="true")
+  inspect(
+    between(pictures[0], "<p:cNvPr", ">"),
+    content=(
+      #| id="2" name="Picture 1"/
+    ),
+  )
+  inspect(
+    between(pictures[0], "<a:prstGeom", "</a:prstGeom>"),
+    content=(
+      #| prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 20000"/></a:avLst>
+    ),
+  )
+  inspect(
+    between(pictures[1], "<a:srcRect", "/>"),
+    content=(
+      #| l="25000" t="0" r="25000" b="0"
+    ),
+  )
+  inspect(
+    between(pictures[1], "<a:hlinkClick", ">"),
+    content=(
+      #| r:id="rId5"/
+    ),
+  )
+  debug_inspect(
+    deck.hyperlink_target(
+      0,
+      between(pictures[1], "<a:hlinkClick r:id=\"", "\""),
+    ),
+    content=(
+      #|Some(ExternalUrl("https://typst.app"))
+    ),
+  )
+  inspect(
+    between(pictures[2], "<a:blip ", "</a:blip>"),
+    content=(
+      #|r:embed="rId3"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId4"/></a:ext></a:extLst>
+    ),
+  )
+}

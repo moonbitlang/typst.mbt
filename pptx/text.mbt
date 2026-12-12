@@ -45,6 +45,9 @@ priv struct TextBoxPlan {
   drawn : Drawn
   /// The shape its text is drawn on, by its place in the drawing order.
   surface : Int32?
+  /// Where clicking the box goes, when all its text is one link (see
+  /// `lift_link`).
+  link : LinkPlan?
   paragraphs : Array[ParPlan]
 }
 
@@ -146,6 +149,8 @@ priv struct RunStyle {
   underline : Bool
   strike : Bool
   highlight : Rgba?
+  /// Where the text links to.
+  link : LinkPlan?
 }
 
 ///|
@@ -184,6 +189,8 @@ priv struct Context {
   list : ListMark?
   /// Whether the item is a list item's marker or number.
   label : Bool
+  /// The innermost link the item is in.
+  link : LinkPlan?
 }
 
 ///|
@@ -264,6 +271,18 @@ priv struct TextUnit {
   /// Whether the unit is a piece of a line set apart from the rest (see
   /// `split_at_gaps`), whose box hugs it.
   hug : Bool
+  /// The places of the images in its lines.
+  holes : Array[Hole]
+}
+
+///|
+/// The place of an image or a shape in a line, in box space: it is drawn
+/// there, and the text keeps room for it (see `hole_run`).
+priv struct Hole {
+  x0 : Double
+  x1 : Double
+  top : Double
+  bottom : Double
 }
 
 ///|
@@ -278,6 +297,7 @@ priv struct Collector {
   fit : PageFit
   warnings : Warnings
   faces : Map[@library.FontInstance, Face]
+  links : Links
   entries : Array[Entry]
   /// The unit that receives text: the paragraph being gathered, or the
   /// text found directly in a block.
@@ -309,6 +329,7 @@ fn plan_text(
     fit,
     warnings,
     faces: Map([]),
+    links: page.links,
     entries: [],
     open: None,
     side: None,
@@ -330,6 +351,7 @@ fn plan_text(
     artifact: false,
     list: None,
     label: false,
+    link: None,
   }
   collector.walk(page.root, page.root, ctx)
   // Lines, and the pieces of lines that are set apart.
@@ -340,8 +362,10 @@ fn plan_text(
         unit.rtl = base_rtl(unit.items)
         unit.lines = split_lines(unit.items, unit.rtl, unit.rules)
         for part in split_at_leaps(unit) {
-          for piece in split_at_gaps(part) {
-            entries.push(Unit(piece))
+          for held in split_at_surfaces(part, shapes) {
+            for piece in split_at_gaps(held) {
+              entries.push(Unit(piece))
+            }
           }
         }
       }
@@ -429,9 +453,16 @@ fn Collector::walk(
         self.rule(shape, pos, region, ctx)
       Leaf({ item: Shape(_, _), .. }) if ctx.deco.draws_at(block.children, i) =>
         ()
-      Leaf({ item: Shape(_, _) | Image(_, _, _), .. }) =>
+      Leaf({ item: Shape(_, _) | Image(_, _, _) as item, pos, region, .. }) =>
         if self.open is Some(_) {
           self.drawn_over = true
+          // An inline box's image or shape, if text goes on after it.
+          let bounds = match item {
+            Shape(shape, _) => geometry_bounds(shape.geometry)
+            Image(_, size, _) => (0.0, 0.0, size.x.to_pt(), size.y.to_pt())
+            _ => (0.0, 0.0, 0.0, 0.0)
+          }
+          self.hole(bounds, pos, region)
         } else {
           self.barrier()
         }
@@ -474,9 +505,15 @@ fn Collector::walk(
             self.gather(sub, self.within(sub, ctx))
             self.close()
           }
-          // Inline content continues the text around it.
-          Inline(_) | Footnote | Code(false) | Equation(false) | Quote(false) =>
-            self.walk(sub, container, self.within(sub, ctx))
+          // Inline content continues the text around it. Text with no
+          // paragraph has an image only in an inline box: a block image
+          // would make paragraphs of the text around it.
+          Inline(_)
+          | Footnote
+          | Code(false)
+          | Equation(false)
+          | Quote(false)
+          | Image => self.walk(sub, container, self.within(sub, ctx))
           _ => {
             self.close()
             // A list's items and nested lists share its boxes.
@@ -614,6 +651,10 @@ fn Collector::gather(self : Collector, block : Block, ctx : Context) -> Unit {
         self.add(self.item(text, pos, region, order, ctx))
       Leaf({ item: Shape(shape, _), pos, region, .. }) if ctx.equation != 0 =>
         self.rule(shape, pos, region, ctx)
+      Leaf({ item: Image(_, size, _), pos, region, .. }) if ctx.equation == 0 =>
+        self.hole((0.0, 0.0, size.x.to_pt(), size.y.to_pt()), pos, region)
+      Leaf({ item: Shape(shape, _), pos, region, .. }) =>
+        self.hole(geometry_bounds(shape.geometry), pos, region)
       Leaf(_) | Sub({ kind: Equation(true), .. }) => ()
       Sub(sub) => self.gather(sub, self.within(sub, ctx))
     }
@@ -642,6 +683,7 @@ fn TextUnit::new(
     list: ctx.list,
     par,
     hug: false,
+    holes: [],
   }
 }
 
@@ -746,11 +788,40 @@ fn Collector::add(self : Collector, item : Item) -> Unit {
   match self.side {
     Some(side) if same_transform(side.items[0], item) => side.items.push(item)
     _ => {
-      let side = { ..unit, items: [item], lines: [], par: None, }
+      let side = { ..unit, items: [item], lines: [], par: None, holes: [], }
       self.entries.push(Unit(side))
       self.side = Some(side)
     }
   }
+}
+
+///|
+/// Note the place of an image or a shape in the text being gathered, by
+/// its box (x0, y0, x1, y1, in points from `pos`).
+fn Collector::hole(
+  self : Collector,
+  bounds : (Double, Double, Double, Double),
+  pos : @library.Point,
+  region : Region,
+) -> Unit {
+  guard self.open is Some(unit) else { return }
+  let ts = region.ts
+  let angle = @math.atan2(ts.ky.get(), ts.sx.get())
+  let (x0, y0, x1, y1) = bounds
+  let point = (x : Double, y : Double) => {
+    pos + @library.Point::new(@library.Abs::pt(x), @library.Abs::pt(y))
+  }
+  let corners = [point(x0, y0), point(x1, y0), point(x0, y1), point(x1, y1)].map(p => {
+      to_box(region, p, self.fit, angle)
+    },
+  )
+  let xs = corners.map(c => c.0)
+  let ys = corners.map(c => c.1)
+  let min = (vs : Array[Double]) => vs.fold(init=@double.infinity, @cmp.minimum)
+  let max = (vs : Array[Double]) => {
+    vs.fold(init=@double.neg_infinity, @cmp.maximum)
+  }
+  unit.holes.push({ x0: min(xs), x1: max(xs), top: min(ys), bottom: max(ys), })
 }
 
 ///|
@@ -784,6 +855,7 @@ fn Collector::within(self : Collector, block : Block, ctx : Context) -> Context 
           }
         None => ctx
       }
+    Inline(Link) => { ..ctx, link: self.links.within(block, ctx.link), }
     Inline(Sub) => { ..ctx, script: -1, }
     Inline(Super) => { ..ctx, script: 1, }
     Equation(false) => {

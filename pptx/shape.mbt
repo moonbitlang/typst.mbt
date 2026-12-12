@@ -13,6 +13,8 @@ priv struct GeomPlan {
   /// Whether the shape is the page's background or watermark, which holds
   /// no text.
   backdrop : Bool
+  /// Where clicking the shape goes.
+  link : LinkPlan?
   /// The text inside the shape: a block's fill or stroke and its text are
   /// one shape, as a person would draw it.
   text : Seat?
@@ -39,15 +41,16 @@ fn plan_shapes(
   warnings : Warnings,
 ) -> Array[GeomPlan] {
   let shapes = []
-  collect_shapes(page.root, Decorations::none(), false, fit, warnings, shapes)
+  let within = { deco: Decorations::none(), backdrop: false, link: None, }
+  collect_shapes(page.root, within, page.links, fit, warnings, shapes)
   merge_outlines(shapes)
 }
 
 ///|
 fn collect_shapes(
   block : Block,
-  deco : Decorations,
-  backdrop : Bool,
+  within : Within,
+  links : Links,
   fit : PageFit,
   warnings : Warnings,
   out : Array[GeomPlan],
@@ -56,10 +59,11 @@ fn collect_shapes(
     match child {
       Sub({ kind: Equation(_) | Table | TableCell(_), .. }) => ()
       Sub(sub) => {
-        let backdrop = backdrop || sub.kind is Artifact(Background | Watermark)
-        collect_shapes(sub, deco.within(sub.kind), backdrop, fit, warnings, out)
+        let within = within.enter(sub, links)
+        collect_shapes(sub, within, links, fit, warnings, out)
       }
-      Leaf({ item: Shape(_, _), .. }) if deco.draws_at(block.children, i) => ()
+      Leaf({ item: Shape(_, _), .. }) if within.deco.draws_at(block.children, i) =>
+        ()
       Leaf({ item: Shape(shape, span), pos, region, order, }) => {
         let span = if span.is_detached() { block.span() } else { span }
         if plan_shape(
@@ -70,7 +74,7 @@ fn collect_shapes(
             warnings,
           )
           is Some(plan) {
-          let plan = { ..plan, backdrop, }
+          let plan = { ..plan, backdrop: within.backdrop, link: within.link, }
           if plan.at.outside_clips(region, fit) {
             warnings.once(
               span,
@@ -83,6 +87,25 @@ fn collect_shapes(
       }
       Leaf(_) => ()
     }
+  }
+}
+
+///|
+/// What the blocks around a shape or picture make of it.
+priv struct Within {
+  deco : Decorations
+  /// Whether it is in the page's background or watermark.
+  backdrop : Bool
+  /// The innermost link it is in.
+  link : LinkPlan?
+}
+
+///|
+fn Within::enter(self : Within, block : Block, links : Links) -> Within {
+  {
+    deco: self.deco.within(block.kind),
+    backdrop: self.backdrop || block.kind is Artifact(Background | Watermark),
+    link: links.within(block, self.link),
   }
 }
 
@@ -106,14 +129,9 @@ fn Placement::outside_clips(
   while next is Some(r) {
     next = r.parent
     guard r.clip is Some(clip) else { continue }
-    let (_, at) = freeform(
+    let (x0, y0, x1, y1) = Affine::of_item(r, @library.Point::zero(), fit).bounds(
       clip.items(),
-      Affine::of_item(r, @library.Point::zero(), fit),
     )
-    let x0 = at.x.to_double() / emu_per_pt
-    let y0 = at.y.to_double() / emu_per_pt
-    let x1 = x0 + at.w.to_double() / emu_per_pt
-    let y1 = y0 + at.h.to_double() / emu_per_pt
     if cx - half_w < x0 - tol ||
       cx + half_w > x1 + tol ||
       cy - half_h < y0 - tol ||
@@ -155,7 +173,18 @@ fn plan_shape(
   })
   guard fill is Some(_) || stroke is Some(_) else { return None }
   let (kind, at) = place(outline, map)
-  Some(as_rule({ kind, at, fill, stroke, order, backdrop: false, text: None, }))
+  Some(
+    as_rule({
+      kind,
+      at,
+      fill,
+      stroke,
+      order,
+      backdrop: false,
+      link: None,
+      text: None,
+    }),
+  )
 }
 
 ///|
@@ -234,17 +263,51 @@ fn Placement::same(self : Placement, other : Placement) -> Bool {
 /// drawn before it whose box holds each of its items, turned as the text
 /// is. The page's background holds no text.
 fn surface(unit : TextUnit, shapes : Array[GeomPlan]) -> Int32? {
-  let first = Drawn::of(unit.items).first
+  surface_of(unit.items, shapes)
+}
+
+///|
+fn surface_of(items : Array[Item], shapes : Array[GeomPlan]) -> Int32? {
+  let first = Drawn::of(items).first
   let mut found = None
   for k, shape in shapes {
     if shape.order < first &&
       !shape.backdrop &&
       shape.kind is (RectGeom | RoundRectGeom(_) | EllipseGeom | CustomGeom(_)) &&
-      unit.items.iter().all(item => shape.at.holds_item(item)) {
+      items.iter().all(item => shape.at.holds_item(item)) {
       found = Some(k)
     }
   }
   found
+}
+
+///|
+/// Split text that no paragraph holds where its lines go from one shape to
+/// another: the text of two rectangles one after the other, whose content
+/// has no paragraph of its own, is two texts. The lines of a paragraph stay
+/// together, whatever is drawn under some of them.
+fn split_at_surfaces(
+  unit : TextUnit,
+  shapes : Array[GeomPlan],
+) -> Array[TextUnit] {
+  guard unit.par is None && unit.lines.length() > 1 else { return [unit] }
+  let surfaces = unit.lines.map(line => surface_of(line.items, shapes))
+  let pieces = [[unit.lines[0]]]
+  for i in 1..<unit.lines.length() {
+    if surfaces[i] != surfaces[i - 1] {
+      pieces.push([unit.lines[i]])
+    } else {
+      pieces[pieces.length() - 1].push(unit.lines[i])
+    }
+  }
+  guard pieces.length() > 1 else { return [unit] }
+  pieces.map(lines => {
+    let items = []
+    for line in lines {
+      items.append(line.logical)
+    }
+    { ..unit, items, lines, }
+  })
 }
 
 ///|
@@ -353,6 +416,7 @@ fn Placement::contains(self : Placement, x : Double, y : Double) -> Bool {
 fn hosts(
   shapes : Array[GeomPlan],
   boxes : Array[TextBoxPlan],
+  pictures : Array[PicturePlan],
 ) -> Array[(Int32, Seat)?] {
   let index : Map[Int32, Int32] = Map([])
   for k, shape in shapes {
@@ -366,13 +430,11 @@ fn hosts(
     let alone = (0)
       .until(boxes.length())
       .all(j => j == i || !host.at.overlaps(boxes[j]))
-    let covered = shapes
-      .iter()
-      .any(other => {
-        other.order > host.order &&
-        other.order < box.drawn.last &&
-        other.at.overlaps(box)
-      })
+    let between = (order : Int32, at : Placement) => {
+      order > host.order && order < box.drawn.last && at.overlaps(box)
+    }
+    let covered = shapes.iter().any(other => between(other.order, other.at)) ||
+      pictures.iter().any(picture => between(picture.order, picture.at))
     guard alone && !covered && host.seat(box) is Some(seat) else { return None }
     Some((k, seat))
   })

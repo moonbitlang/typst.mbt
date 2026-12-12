@@ -665,7 +665,9 @@ fn split_at_gaps(unit : TextUnit) -> Array[TextUnit] {
   for i in 1..<line.items.length() {
     let (a, b) = (line.items[i - 1], line.items[i])
     // A list item's label stays with its text, whatever the indent.
+    // An image between them is in the text (see `image_gap`).
     let apart = b.x - (a.x + a.width) > gap_apart * @cmp.maximum(a.size, b.size) &&
+      image_gap(unit.holes, line, a, b) is None &&
       (b.ctx.equation == 0 || b.ctx.equation != a.ctx.equation) &&
       !(a.ctx.label || b.ctx.label)
     if apart {

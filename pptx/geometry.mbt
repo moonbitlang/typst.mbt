@@ -42,6 +42,121 @@ fn Affine::apply(self : Affine, x : Double, y : Double) -> (Double, Double) {
 }
 
 ///|
+/// The map that applies `inner` first, then this one.
+fn Affine::after(self : Affine, inner : Affine) -> Affine {
+  {
+    a: self.a * inner.a + self.c * inner.b,
+    b: self.b * inner.a + self.d * inner.b,
+    c: self.a * inner.c + self.c * inner.d,
+    d: self.b * inner.c + self.d * inner.d,
+    e: self.a * inner.e + self.c * inner.f + self.e,
+    f: self.b * inner.e + self.d * inner.f + self.f,
+  }
+}
+
+///|
+/// The map back; `None` when the map flattens the plane.
+fn Affine::invert(self : Affine) -> Affine? {
+  let det = self.a * self.d - self.b * self.c
+  guard det.abs() > 1.0e-12 else { return None }
+  let a = self.d / det
+  let b = -self.b / det
+  let c = -self.c / det
+  let d = self.a / det
+  Some({
+    a,
+    b,
+    c,
+    d,
+    e: -(a * self.e + c * self.f),
+    f: -(b * self.e + d * self.f),
+  })
+}
+
+///|
+/// Whether the map keeps a box's sides along the axes: it scales, mirrors
+/// and moves, or turns by a multiple of a quarter turn.
+fn Affine::axis_aligned(self : Affine) -> Bool {
+  let tiny = 1.0e-9 *
+    (self.a.abs() + self.b.abs() + self.c.abs() + self.d.abs())
+  (self.b.abs() <= tiny && self.c.abs() <= tiny) ||
+  (self.a.abs() <= tiny && self.d.abs() <= tiny)
+}
+
+///|
+/// A path's items, mapped.
+fn Affine::map_items(
+  self : Affine,
+  items : Array[@library.CurveItem],
+) -> Array[@library.CurveItem] {
+  let at = (p : @library.Point) => {
+    let (x, y) = self.apply(p.x.to_pt(), p.y.to_pt())
+    point(x, y)
+  }
+  items.map(item => {
+    match item {
+      Move(p) => Move(at(p))
+      Line(p) => Line(at(p))
+      Cubic(a, b, p) => Cubic(at(a), at(b), at(p))
+      Close => Close
+    }
+  })
+}
+
+///|
+/// The box around a path, mapped, from (`x0`, `y0`) to (`x1`, `y1`): the
+/// box of its curves, not of their control points.
+fn Affine::bounds(
+  self : Affine,
+  items : Array[@library.CurveItem],
+) -> (Double, Double, Double, Double) {
+  path_bounds(self.map_items(items))
+}
+
+///|
+/// The box around a path; empty, from infinity to minus infinity, when
+/// the path has no points.
+fn path_bounds(
+  items : Array[@library.CurveItem],
+) -> (Double, Double, Double, Double) {
+  let mut x0 = @double.infinity
+  let mut y0 = @double.infinity
+  let mut x1 = -@double.infinity
+  let mut y1 = -@double.infinity
+  let reach = (p : (Double, Double)) => {
+    x0 = @cmp.minimum(x0, p.0)
+    y0 = @cmp.minimum(y0, p.1)
+    x1 = @cmp.maximum(x1, p.0)
+    y1 = @cmp.maximum(y1, p.1)
+  }
+  let mut current = (0.0, 0.0)
+  for item in items {
+    match item {
+      Move(p) | Line(p) => {
+        current = xy(p)
+        reach(current)
+      }
+      Cubic(a, b, p) => {
+        let piece : Bezier = {
+          p0: current,
+          c1: xy(a),
+          c2: xy(b),
+          p3: xy(p),
+          straight: false,
+        }
+        for t in piece.extremes() {
+          reach(piece.at(t))
+        }
+        current = piece.p3
+        reach(current)
+      }
+      Close => ()
+    }
+  }
+  (x0, y0, x1, y1)
+}
+
+///|
 /// How much the map scales lengths, on average.
 fn Affine::scale(self : Affine) -> Double {
   (self.a * self.d - self.b * self.c).abs().sqrt()
@@ -100,6 +215,101 @@ priv enum Outline {
   Segment(Double, Double, Double, Double)
   /// Any other outline.
   Freeform(Array[@library.CurveItem])
+}
+
+///|
+/// Whether a point is inside a rectangle, a rounded rectangle or an
+/// ellipse, give or take `tol`; `false` for other outlines.
+fn Outline::holds(self : Outline, x : Double, y : Double, tol : Double) -> Bool {
+  match self {
+    Box(x0, y0, x1, y1, r) => {
+      guard x >= x0 - tol && x <= x1 + tol && y >= y0 - tol && y <= y1 + tol else {
+        return false
+      }
+      // In a corner, inside its arc.
+      let cx = @cmp.maximum(x0 + r, @cmp.minimum(x, x1 - r))
+      let cy = @cmp.maximum(y0 + r, @cmp.minimum(y, y1 - r))
+      let (dx, dy) = (x - cx, y - cy)
+      dx * dx + dy * dy <= (r + tol) * (r + tol)
+    }
+    Oval(x0, y0, x1, y1) => {
+      let (rx, ry) = ((x1 - x0) / 2.0 + tol, (y1 - y0) / 2.0 + tol)
+      guard rx > 0.0 && ry > 0.0 else { return false }
+      let (dx, dy) = ((x - (x0 + x1) / 2.0) / rx, (y - (y0 + y1) / 2.0) / ry)
+      dx * dx + dy * dy <= 1.0
+    }
+    Segment(_, _, _, _) | Freeform(_) => false
+  }
+}
+
+///|
+/// Points around a rectangle, a rounded rectangle or an ellipse, close
+/// enough that it is inside a convex outline when they are.
+fn Outline::samples(self : Outline) -> Array[(Double, Double)] {
+  let around = (
+    cx : Double,
+    cy : Double,
+    rx : Double,
+    ry : Double,
+    from : Int32,
+    to : Int32,
+  ) => {
+    (from * 4)
+    .until(to * 4 + 1)
+    .map(k => {
+      let a = k.to_double() * @math.PI / 8.0
+      (cx + rx * @math.cos(a), cy + ry * @math.sin(a))
+    })
+    .to_array()
+  }
+  match self {
+    Box(x0, y0, x1, y1, r) if r > 0.0 => {
+      let out = []
+      out.append(around(x1 - r, y1 - r, r, r, 0, 1))
+      out.append(around(x0 + r, y1 - r, r, r, 1, 2))
+      out.append(around(x0 + r, y0 + r, r, r, 2, 3))
+      out.append(around(x1 - r, y0 + r, r, r, 3, 4))
+      out
+    }
+    Box(x0, y0, x1, y1, _) => [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+    Oval(x0, y0, x1, y1) =>
+      around(
+        (x0 + x1) / 2.0,
+        (y0 + y1) / 2.0,
+        (x1 - x0) / 2.0,
+        (y1 - y0) / 2.0,
+        0,
+        4,
+      )
+    Segment(x0, y0, x1, y1) => [(x0, y0), (x1, y1)]
+    Freeform(items) => {
+      let (x0, y0, x1, y1) = path_bounds(items)
+      [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+    }
+  }
+}
+
+///|
+/// The box of a geometry, in points from its origin: x0, y0, x1, y1.
+fn geometry_bounds(
+  geometry : @library.Geometry,
+) -> (Double, Double, Double, Double) {
+  match geometry {
+    Line(_) | Rect(_) => {
+      let (x, y) = match geometry {
+        Line(to) => (to.x.to_pt(), to.y.to_pt())
+        Rect(size) => (size.x.to_pt(), size.y.to_pt())
+        Curve(_) => (0.0, 0.0)
+      }
+      (
+        @cmp.minimum(0.0, x),
+        @cmp.minimum(0.0, y),
+        @cmp.maximum(0.0, x),
+        @cmp.maximum(0.0, y),
+      )
+    }
+    Curve(curve) => path_bounds(curve.items())
+  }
 }
 
 ///|
@@ -464,41 +674,7 @@ fn freeform(
     None => map
   }
   let at = (p : @library.Point) => own.apply(xy(p).0, xy(p).1)
-  // The box around the path, with the extremes of its curves.
-  let mut x0 = @double.infinity
-  let mut y0 = @double.infinity
-  let mut x1 = -@double.infinity
-  let mut y1 = -@double.infinity
-  let reach = (p : (Double, Double)) => {
-    x0 = @cmp.minimum(x0, p.0)
-    y0 = @cmp.minimum(y0, p.1)
-    x1 = @cmp.maximum(x1, p.0)
-    y1 = @cmp.maximum(y1, p.1)
-  }
-  let mut current = (0.0, 0.0)
-  for item in items {
-    match item {
-      Move(p) | Line(p) => {
-        current = at(p)
-        reach(current)
-      }
-      Cubic(a, b, p) => {
-        let piece : Bezier = {
-          p0: current,
-          c1: at(a),
-          c2: at(b),
-          p3: at(p),
-          straight: false,
-        }
-        for t in piece.extremes() {
-          reach(piece.at(t))
-        }
-        current = piece.p3
-        reach(current)
-      }
-      Close => ()
-    }
-  }
+  let (x0, y0, x1, y1) = own.bounds(items)
   guard x0 <= x1 && y0 <= y1 else {
     return (
       CustomGeom([]),

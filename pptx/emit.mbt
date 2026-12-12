@@ -27,12 +27,17 @@ fn emit(plan : DeckPlan) -> Bytes raise @presentation.PptxError {
   for i, slide in plan.slides {
     let current = deck.slide_at(i)
     let first_id = current.next_shape_id()
-    let shapes = slide.shapes.mapi((j, shape) => {
-      match shape {
-        TextBox(text) => text_box(text, first_id + j, plan.fonts)
-        Geom(geom) => geom_shape(geom, first_id + j, plan.fonts)
-      }
-    })
+    let shapes = []
+    for j, shape in slide.shapes {
+      let id = first_id + j
+      shapes.push(
+        match shape {
+          TextBox(text) => text_box(text, id, plan.fonts)
+          Geom(geom) => geom_shape(geom, id, plan.fonts)
+          Picture(picture) => picture_shape(deck, i, picture, id)
+        },
+      )
+    }
     deck.update_slide_mut(i, {
       ..current,
       background: slide.background.map(background),
@@ -190,6 +195,7 @@ fn text_box(
     ..box,
     transform: box.transform.map(t => turned(t, plan.rotation)),
     text_body: Some(text_body(plan, fonts, (0L, 0L, 0L, 0L))),
+    hyperlink: plan.link.map(click),
   }
   AutoShape(
     match plan.placeholder {
@@ -328,7 +334,7 @@ fn geom_shape(plan : GeomPlan, id : Int32, fonts : ThemeFonts?) -> @slide.Shape 
       effects: None,
       start: None,
       end: None,
-      hyperlink: None,
+      hyperlink: plan.link.map(click),
       extension: [],
     })
   }
@@ -353,7 +359,7 @@ fn geom_shape(plan : GeomPlan, id : Int32, fonts : ThemeFonts?) -> @slide.Shape 
         (seat.left, seat.top, seat.right, seat.bottom),
       )
     }),
-    hyperlink: None,
+    hyperlink: plan.link.map(click),
     extension: [],
   }
   AutoShape(
@@ -363,6 +369,89 @@ fn geom_shape(plan : GeomPlan, id : Int32, fonts : ThemeFonts?) -> @slide.Shape 
       _ => shape
     },
   )
+}
+
+///|
+/// A picture, its media embedded in the slide.
+fn picture_shape(
+  deck : @presentation.Presentation,
+  slide : Int32,
+  plan : PicturePlan,
+  id : Int32,
+) -> @slide.Shape raise @presentation.PptxError {
+  let at = plan.at
+  let name = "Picture \{id - 1}"
+  let (x, y, cx, cy) : (@units.Emu, @units.Emu, @units.Emu, @units.Emu) = (
+    Emu(at.x),
+    Emu(at.y),
+    Emu(at.w),
+    Emu(at.h),
+  )
+  let picture = match plan.media {
+    Raster(bytes, ..) => {
+      let rid = deck.embed_image_mut(slide, bytes.to_fixedarray())
+      @slide.Picture::of_image(id~, name~, rid, x~, y~, cx~, cy~)
+    }
+    Vector(svg~, fallback~) => {
+      let (png_embed_id, svg_embed_id) = deck.embed_svg_image_mut(
+        slide,
+        svg_bytes=svg.to_fixedarray(),
+        fallback_bytes=fallback.to_fixedarray(),
+      )
+      @slide.Picture::of_svg_image(
+        id~,
+        name~,
+        png_embed_id~,
+        svg_embed_id~,
+        x~,
+        y~,
+        cx~,
+        cy~,
+      )
+    }
+  }
+  let crop = plan.crop
+  let picture = if crop == { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, } {
+    picture
+  } else {
+    picture.with_crop(
+      left=Percentage(crop.left),
+      top=Percentage(crop.top),
+      right=Percentage(crop.right),
+      bottom=Percentage(crop.bottom),
+    )
+  }
+  let geometry : @slide.Geometry? = match plan.kind {
+    RoundRectGeom(adj) =>
+      Some(Preset(RoundRect, [{ name: "adj", fmla: "val \{adj}", }]))
+    EllipseGeom => Some(Preset(Ellipse, []))
+    _ => picture.geometry
+  }
+  Picture({
+    ..picture,
+    transform: Some(
+      turned(
+        @slide.Transform::new(
+          offset={ x, y, },
+          extent={ cx, cy, },
+          flip_h=at.flip_h,
+          flip_v=at.flip_v,
+        ),
+        at.rotation,
+      ),
+    ),
+    geometry,
+    hyperlink: plan.link.map(click),
+  })
+}
+
+///|
+/// What clicking a shape or picture does.
+fn click(link : LinkPlan) -> @slide.ShapeHyperlink {
+  match link {
+    UrlLink(url) => @slide.ShapeHyperlink::external(url)
+    SlideLink(slide) => @slide.ShapeHyperlink::to_slide(slide)
+  }
 }
 
 ///|
@@ -591,6 +680,12 @@ fn run_properties(
     complex_script: Some(cs),
     fill: Some(SolidFill(color_of(style.color))),
     highlight: style.highlight.map(c => color_of(over_white(c))),
+    hyperlink_target: style.link.map(link => {
+      match link {
+        UrlLink(url) => ExternalUrl(url)
+        SlideLink(slide) => InternalSlide(slide)
+      }
+    }),
   }
 }
 

@@ -2,9 +2,9 @@
 // paragraphs are set and how their runs are styled. Lengths are in points.
 
 ///|
-fn boxes(markup : String) -> String raise {
+fn boxes(markup : String, files? : Map[String, Bytes]) -> String raise {
   let report = @doc.Document([@doc.Markup(markup)]).compile_paged(
-    @doc.DocWorld::in_memory(),
+    @doc.DocWorld::in_memory(files?),
   )
   guard report.errors.length() == 0 else {
     fail(report.errors.map(e => e.message).join(" | "))
@@ -54,7 +54,9 @@ fn dump_box(text : TextBoxPlan, out : StringBuilder) -> Unit {
     Some(Title) => " [title]"
     Some(CenterTitle) => " [centre title]"
   }
-  out.write_string("box \{at}\{rotation}\{wrap}\{role}\{placeholder}\n")
+  out.write_string(
+    "box \{at}\{rotation}\{wrap}\{role}\{placeholder}\{link_text(text.link)}\n",
+  )
   for par in text.paragraphs {
     let align = match par.align {
       Left => "left"
@@ -137,6 +139,11 @@ fn style_str(style : RunStyle) -> String {
   }
   if style.baseline != 0 {
     parts.push("baseline \{style.baseline}")
+  }
+  match style.link {
+    Some(UrlLink(url)) => parts.push("link \{url}")
+    Some(SlideLink(slide)) => parts.push("link slide \{slide + 1}")
+    None => ()
   }
   if style.highlight is Some(color) {
     parts.push("highlight \{hex(color)}")
@@ -1769,6 +1776,114 @@ test "hyphenated left-aligned text wraps at its soft hyphens" {
       #|box 10,5.05 82.75x43.17
       #|  par left spacing 14.39
       #|    "Incomprehensi{shy}bilities character{shy}ization" Libertinus Serif 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
+test "a link inside a link is the inner one's, and the rest the outer one's" {
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+        #|#outline(title: none)
+        #|#link("https://a.org")[#link("https://b.org")[B] and A]
+        #|#pagebreak()
+        #|= Intro to #link("https://typst.app")[Typst]
+      ),
+    ),
+    content=(
+      #|slide 1
+      #|box 20,15.05 260x14.39 nowrap
+      #|  par left spacing 14.39
+      #|    "Intro to " Libertinus Serif 11 #000000 en link slide 2
+      #|    "Typst" Libertinus Serif 11 #000000 en link https://typst.app
+      #|    " .............................................. ⁠2" Libertinus Serif 11 #000000 en link slide 2
+      #|box 20,35.49 260x14.39
+      #|  par left spacing 14.39
+      #|    "B" Libertinus Serif 11 #000000 en link https://b.org
+      #|    " and A" Libertinus Serif 11 #000000 en link https://a.org
+      #|slide 2
+      #|box 20,13.07 260x19.94 heading [title]
+      #|  par left spacing 19.94
+      #|    "Intro to " Libertinus Serif 15.4 #000000 en bold
+      #|    "Typst" Libertinus Serif 15.4 #000000 en bold link https://typst.app
+      #|
+    ),
+  )
+}
+
+///|
+test "a box whose text is all one link is clicked as a whole, and links to its own slide are dropped" {
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+        #|#place(bottom + right, link("https://typst.app")[The Typst site])
+        #|Text with a footnote.#footnote[A note.] See @fig.
+        #|#figure(rect(width: 10pt, height: 10pt), caption: [A square]) <fig>
+      ),
+    ),
+    content=(
+      #|box 216.27,145.16 63.73x14.39 nowrap link https://typst.app
+      #|  par left spacing 14.39
+      #|    "The Typst site" Libertinus Serif 11 #000000 en
+      #|box 20,15.05 260x14.39
+      #|  par left spacing 14.39
+      #|    "Text with a footnote." Libertinus Serif 11 #000000 en
+      #|    "1" Libertinus Serif 11 #000000 en baseline 30
+      #|    " See Figure 1." Libertinus Serif 11 #000000 en
+      #|box 20,52.64 260x14.39
+      #|  par center spacing 14.39
+      #|    "Figure 1: A square" Libertinus Serif 11 #000000 en
+      #|box 20,169.64 260x12.23
+      #|  par left spacing 12.23 indent 9.35
+      #|    "1" Libertinus Serif 9.35 #000000 en baseline 30
+      #|    "A note." Libertinus Serif 9.35 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
+test "a URL's spaces and other letters a URI cannot hold are encoded" {
+  inspect(
+    uri_escaped("https://example.com/a b/über?q=\"x\"&r=%20#{y}"),
+    content="https://example.com/a%20b/%C3%BCber?q=%22x%22&r=%20#%7By%7D",
+  )
+}
+
+///|
+test "links are on their runs, and point to URLs or slides" {
+  inspect(
+    boxes(
+      (
+        #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+        #|See #link("https://typst.app")[the Typst site] or #link(<later>)[the next slide].
+        #|#pagebreak()
+        #|= Later <later>
+        #|Back to #link((page: 1, x: 0pt, y: 0pt))[the start].
+      ),
+    ),
+    content=(
+      #|slide 1
+      #|box 20,15.05 260x14.39
+      #|  par left spacing 14.39
+      #|    "See " Libertinus Serif 11 #000000 en
+      #|    "the Typst site" Libertinus Serif 11 #000000 en link https://typst.app
+      #|    " or " Libertinus Serif 11 #000000 en
+      #|    "the next slide" Libertinus Serif 11 #000000 en link slide 2
+      #|    "." Libertinus Serif 11 #000000 en
+      #|slide 2
+      #|box 20,13.07 260x19.94 heading [title]
+      #|  par left spacing 19.94
+      #|    "Later" Libertinus Serif 15.4 #000000 en bold
+      #|box 20,33.23 260x14.39
+      #|  par left spacing 14.39
+      #|    "Back to " Libertinus Serif 11 #000000 en
+      #|    "the start" Libertinus Serif 11 #000000 en link slide 1
+      #|    "." Libertinus Serif 11 #000000 en
       #|
     ),
   )

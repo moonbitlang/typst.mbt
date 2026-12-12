@@ -32,6 +32,8 @@ priv struct PageModel {
   fill : @library.Paint?
   /// The page's block tree.
   root : Block
+  /// What the document's links point to.
+  links : Links
 }
 
 ///|
@@ -66,10 +68,11 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
     on_page: Map([]),
     drawn: 0,
   }
+  let links = Links::new(document)
   let pages : Array[PageModel] = document
     .pages()
     .iter()
-    .map(page => {
+    .mapi((index, page) => {
       walker.start_page()
       let region = {
         ts: @library.Transform::identity(),
@@ -87,6 +90,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
         size: page.frame.size(),
         fill: page.fill_or_transparent(),
         root: walker.root,
+        links: links.on(index),
       }
     })
     .collect()

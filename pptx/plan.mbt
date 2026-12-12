@@ -46,6 +46,8 @@ priv enum ShapePlan {
   /// A rectangle, an ellipse, a line or a freeform, perhaps with text in
   /// it.
   Geom(GeomPlan)
+  /// An image the author put on the page.
+  Picture(PicturePlan)
 }
 
 ///|
@@ -54,6 +56,7 @@ fn ShapePlan::text(self : ShapePlan) -> TextBoxPlan? {
   match self {
     TextBox(text) => Some(text)
     Geom(geom) => geom.text.map(seat => seat.text)
+    Picture(_) => None
   }
 }
 
@@ -63,6 +66,7 @@ fn ShapePlan::order(self : ShapePlan) -> Int32 {
     // Over whatever is drawn among its text.
     TextBox(text) => text.drawn.last
     Geom(geom) => geom.order
+    Picture(picture) => picture.order
   }
 }
 
@@ -99,21 +103,41 @@ fn plan_deck(
     fills[0] is Some(_) &&
     fills.iter().all(fill => fill == fills[0])
   let master_background = if shared { fills[0] } else { None }
+  let media = Media::new()
   let slides = pages.mapi((i, page) => {
     let fit = page_fit(page.size, width, height)
     let geoms = plan_shapes(page, fit, warnings)
+    let pictures = plan_pictures(page, fit, media, warnings)
     let boxes = plan_text(page, fit, geoms, warnings)
     let layout = plan_title(page.root, boxes)
-    let hosted = hosts(geoms, boxes)
+    let hosted = hosts(geoms, boxes, pictures)
     let shapes = []
     for i, box in boxes {
       match hosted[i] {
-        Some((k, seat)) => geoms[k] = { ..geoms[k], text: Some(seat), }
-        None => shapes.push(TextBox(box))
+        Some((k, seat)) => {
+          let geom = geoms[k]
+          geoms[k] = match seat.text.lift_link() {
+            Some((text, link)) if geom.link is None || geom.link == Some(link) =>
+              { ..geom, link: Some(link), text: Some({ ..seat, text, }), }
+            _ => { ..geom, text: Some(seat), }
+          }
+        }
+        None =>
+          shapes.push(
+            TextBox(
+              match box.lift_link() {
+                Some((box, link)) => { ..box, link: Some(link), }
+                None => box
+              },
+            ),
+          )
       }
     }
     for geom in geoms {
       shapes.push(Geom(geom))
+    }
+    for picture in pictures {
+      shapes.push(Picture(picture))
     }
     // Later shapes on top; the order of a page's items is unique.
     shapes.sort_by((a, b) => a.order().compare(b.order()))
@@ -386,15 +410,6 @@ fn find_pending(
   for child in block.children {
     match child {
       Sub(sub) => find_pending(sub, span, warnings)
-      Leaf({ item: Image(_, _, at), .. }) =>
-        warnings.once(
-          if at.is_detached() {
-            span
-          } else {
-            at
-          },
-          "PPTX export does not support images yet",
-        )
       Leaf(_) => ()
     }
   }
@@ -408,7 +423,6 @@ fn BlockKind::pending(self : BlockKind) -> String? {
     List(Bibliography) => Some("bibliographies")
     Equation(_) => Some("equations")
     Table | TableCell(_) => Some("tables")
-    Inline(Link) => Some("links")
     Root
     | List(Bullet | Numbered | Terms)
     | Detached(_)
