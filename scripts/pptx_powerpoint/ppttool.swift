@@ -4,6 +4,10 @@
 //   ppttool clip <out.pdf>
 //       Write the pasteboard's PDF (what PowerPoint's `copy object slide`
 //       puts there) to <out.pdf>. Fails when the pasteboard holds none.
+//   ppttool clip-clear
+//       Empty the pasteboard.
+//   ppttool clip-save <file.plist> / clip-restore <file.plist>
+//       Save the pasteboard's items, every type of each, and put them back.
 //   ppttool pages <pdf>
 //       Print the page count and each page's size.
 //   ppttool bands <pdf> [<page> [<x0> <x1>]]
@@ -77,8 +81,9 @@ struct Band {
 /// The runs of rows holding ink (a pixel darker than mid grey), in points
 /// from the top, within x0..x1 (points). Gaps under 0.5pt join. Vertical
 /// rules (ink at most 1.5pt wide and at least 15pt tall, such as a table's
-/// column borders) are left out, as they would join every row they cross;
-/// no glyph's stem is that thin and tall.
+/// column borders) are left out, as they would join every row they cross.
+/// So are glyphs that thin and tall (a `|` or a bracket of 20pt and more),
+/// on both sides alike: their line's band is that of its other ink.
 func bands(_ page: PDFPage, x0: Double? = nil, x1: Double? = nil) -> [Band] {
   let k = 8.0
   let rep = render(page, scale: CGFloat(k))
@@ -185,8 +190,8 @@ func compare(_ args: [String]) {
     return
   }
   let a = bands(typstPage, x0: x0, x1: x1), b = bands(pptPage, x0: x0, x1: x1)
-  // A band left out costs as much as a match 4pt off: a band further off
-  // than that is reported as two unmatched bands.
+  // A band left out costs as much as a match 4pt off: a pair further off
+  // than two of those (8pt) is reported as two unmatched bands.
   let pairs = align(a, b, gap: 4)
   var worst = 0.0, xworst = 0.0, unmatched = 0, over = 0, xover = 0
   var lines: [String] = []
@@ -232,6 +237,32 @@ func clip(_ out: String) {
     }
   }
   fail("no PDF on the pasteboard (types: \((pb.types ?? []).map { $0.rawValue }.joined(separator: " ")))")
+}
+
+func clipSave(_ path: String) {
+  let items = (NSPasteboard.general.pasteboardItems ?? []).map { item in
+    var types: [String: Data] = [:]
+    for t in item.types { if let d = item.data(forType: t) { types[t.rawValue] = d } }
+    return types
+  }
+  do {
+    let data = try PropertyListSerialization.data(fromPropertyList: items, format: .binary, options: 0)
+    try data.write(to: URL(fileURLWithPath: path))
+  } catch { fail("cannot save the pasteboard to \(path): \(error)") }
+}
+
+func clipRestore(_ path: String) {
+  guard let data = FileManager.default.contents(atPath: path),
+    let items = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Data]]
+  else { fail("cannot read \(path)") }
+  let pb = NSPasteboard.general
+  pb.clearContents()
+  let restored = items.map { types -> NSPasteboardItem in
+    let item = NSPasteboardItem()
+    for (t, d) in types { item.setData(d, forType: NSPasteboard.PasteboardType(t)) }
+    return item
+  }
+  if !restored.isEmpty && !pb.writeObjects(restored) { fail("cannot restore the pasteboard") }
 }
 
 func writePNG(_ rep: NSBitmapImageRep, _ path: String) {
@@ -306,12 +337,19 @@ func fontmetrics(_ names: [String]) {
 }
 
 let argv = Array(CommandLine.arguments.dropFirst())
-guard let command = argv.first else { fail("usage: ppttool clip|pages|bands|compare|png|pair|fontmetrics ...") }
+guard let command = argv.first else { fail("usage: ppttool clip|clip-clear|clip-save|clip-restore|pages|bands|compare|png|pair|fontmetrics ...") }
 let rest = Array(argv.dropFirst())
 switch command {
 case "clip":
   guard rest.count == 1 else { fail("clip <out.pdf>") }
   clip(rest[0])
+case "clip-clear": NSPasteboard.general.clearContents()
+case "clip-save":
+  guard rest.count == 1 else { fail("clip-save <file.plist>") }
+  clipSave(rest[0])
+case "clip-restore":
+  guard rest.count == 1 else { fail("clip-restore <file.plist>") }
+  clipRestore(rest[0])
 case "pages":
   let doc = openPDF(rest[0])
   for i in 0..<doc.pageCount {
