@@ -45,12 +45,16 @@ for example, may not open. For each fixture it does this:
    clipboard as PDF, and `ppttool clip` saves it. PowerPoint's scripted
    "save as PDF" hangs in the sandbox, so the harness doesn't use it.
    Presentations are addressed by name (`pptx-fidelity-<fixture>.pptx`),
-   never as the active one. The clipboard's text is restored at the end.
+   never as the active one. The clipboard is emptied before each copy,
+   so a copy that fails stops the run instead of saving the slide before.
+   The clipboard's items are saved first and put back at the end.
 3. Compare each page with its slide (`ppttool compare`). Both are drawn at
    8 pixels per point. A *band* is a run of rows holding ink (darker than
    mid grey): a line of text, an equation, a rule. Gaps under 0.5pt join.
    Vertical rules (at most 1.5pt wide and 15pt tall) are left out, or a
-   table's column borders would join all its rows into one band. The
+   table's column borders would join all its rows into one band. So are
+   glyphs that thin and tall, such as a 20pt `|`, on both sides alike:
+   their line is measured by its other ink. The
    bands of the two sides are aligned in order (a band can be missing on
    either side), and each pair is compared:
    - its top and bottom, against `--tol` (1pt);
@@ -73,7 +77,10 @@ on a regression against it:
 - a page that passed now differs;
 - a page that differed differs more: its worst offset grew by more than
   the tolerance, or more bands are unmatched;
-- a page is missing.
+- a page that differed has no slide, or a slide of another size, where it
+  had neither before;
+- a page is missing, or is not in the reference (an extra slide, or a
+  fixture that grew a page or is new).
 
 A page that starts to pass is reported as an improvement. Run with
 `--update` after an intended change and commit the new reference with it.

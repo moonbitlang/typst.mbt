@@ -783,10 +783,12 @@ XML.
     drawn, so the text wraps around it as Typst wraps it. A gap between
     words that no space glyph fills (`h`, a term's separator, a heading's
     number) is a space as wide as Typst made it, by `spc` too. A line
-    after the first that starts past the paragraph's margin (an image, or
-    `h` such as `#h(1fr)` after `\`) starts with a no-break space as wide
-    as that lead, unless it starts with an equation, whose first item may
-    lie inside it.
+    after the first that starts past the paragraph's margin starts with a
+    no-break space as wide as that lead, measured to its leftmost item:
+    after an image, or, in a left-aligned or justified left-to-right
+    paragraph, after `h` (`#h(1fr)` after `\`) or an inline box's inset,
+    when the lead is more than 0.2em and the line doesn't start with an
+    equation (its first item may lie inside it).
   - WebP and `Pixel` images are encoded to PNG, converted from their ICC
     profile to sRGB (`moxcms`). Pixelated images (`scaling:
     "pixelated"`) are enlarged with whole pixels, to 512 pixels at most

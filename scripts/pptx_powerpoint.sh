@@ -19,14 +19,15 @@
 # It exits 1 on a regression against the reference
 # (tests/pptx/fidelity/results.txt): a page that passed differs, a page that
 # differed has a worst offset grown by more than the tolerance or more
-# unmatched bands, or a page is missing. --update rewrites the reference.
+# unmatched bands, a page has no slide or one of another size where it had
+# none of these, or a page is missing or new. --update rewrites the
+# reference.
 #
-# The clipboard's text is saved and restored. Decks are addressed by name
+# The clipboard is saved and restored. Decks are addressed by name
 # (pptx-fidelity-<fixture>.pptx), never as the active presentation; one left
 # open by an earlier run is closed without saving, since it is out of date.
 set -euo pipefail
-cd "$(dirname "$0")/.."
-root=$PWD
+here=$PWD
 
 update=0
 tol=1
@@ -38,10 +39,13 @@ while [ $# -gt 0 ]; do
     --tol) tol=$2; shift ;;
     --xtol) xtol=$2; shift ;;
     -h | --help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
-    *) fixtures+=("$1") ;;
+    /*) fixtures+=("$1") ;;
+    *) fixtures+=("$here/$1") ;;
   esac
   shift
 done
+cd "$(dirname "$0")/.."
+root=$PWD
 if [ ${#fixtures[@]} -eq 0 ]; then
   fixtures=(tests/pptx/fidelity/*.typ)
 fi
@@ -80,14 +84,16 @@ ppt() { # <applescript line>...: run against PowerPoint, with a timeout
 }
 
 # shot <deck> <outdir>: each slide as PowerPoint draws it, to
-# <outdir>/slide-N.pdf; prints the number of slides.
+# <outdir>/slide-N.pdf; prints the number of slides. It runs in `$(...)`,
+# where bash 3.2 turns `set -e` off, so every step checks for itself.
 shot() {
-  local deck=$1 dir=$2 name n="" k i
+  local deck=$1 dir=$2 name n="" k i open
   name=$(basename "$deck")
-  if [ "$(ppt "tell application \"Microsoft PowerPoint\" to (name of every presentation) contains \"$name\"")" = true ]; then
-    ppt "tell application \"Microsoft PowerPoint\" to close presentation \"$name\" saving no" >/dev/null
+  open=$(ppt "tell application \"Microsoft PowerPoint\" to (name of every presentation) contains \"$name\"") || return 1
+  if [ "$open" = true ]; then
+    ppt "tell application \"Microsoft PowerPoint\" to close presentation \"$name\" saving no" >/dev/null || return 1
   fi
-  open -a "Microsoft PowerPoint" "$deck"
+  open -a "Microsoft PowerPoint" "$deck" || return 1
   for i in $(seq 1 60); do
     n=$(osascript -e "with timeout of 5 seconds" \
       -e "tell application \"Microsoft PowerPoint\" to count slides of presentation \"$name\"" \
@@ -100,17 +106,19 @@ shot() {
     return 1
   fi
   for k in $(seq 1 "$n"); do
-    rm -f "$dir/slide-$k.pdf"
-    ppt "tell application \"Microsoft PowerPoint\" to copy object slide $k of presentation \"$name\"" >/dev/null
-    "$tool" clip "$dir/slide-$k.pdf"
+    # Emptied first, so a copy that fails leaves no PDF to take for it.
+    "$tool" clip-clear || return 1
+    ppt "tell application \"Microsoft PowerPoint\" to copy object slide $k of presentation \"$name\"" >/dev/null || return 1
+    "$tool" clip "$dir/slide-$k.pdf" || return 1
   done
-  ppt "tell application \"Microsoft PowerPoint\" to close presentation \"$name\" saving no" >/dev/null
+  ppt "tell application \"Microsoft PowerPoint\" to close presentation \"$name\" saving no" >/dev/null || return 1
   echo "$n"
 }
 
-saved_clipboard=$(osascript -e 'the clipboard as text' 2>/dev/null || true)
+saved_clipboard=$out/clipboard.plist
+"$tool" clip-save "$saved_clipboard"
 restore_clipboard() {
-  osascript -e 'on run argv' -e 'set the clipboard to item 1 of argv' -e 'end run' "$saved_clipboard" >/dev/null 2>&1 || true
+  "$tool" clip-restore "$saved_clipboard" || echo "pptx_powerpoint.sh: could not restore the clipboard" >&2
 }
 trap restore_clipboard EXIT
 
@@ -132,7 +140,10 @@ for typ in "${fixtures[@]}"; do
     fi
   done
   pages=$("$tool" pages "$dir/typst.pdf" | wc -l | tr -d ' ')
-  slides=$(shot "$deck" "$dir")
+  if ! slides=$(shot "$deck" "$dir"); then
+    echo "pptx_powerpoint.sh: could not copy the slides of $deck out of PowerPoint" >&2
+    exit 1
+  fi
   : >"$dir/report.txt"
   pngs=()
   for k in $(seq 1 "$pages"); do
@@ -192,6 +203,8 @@ fi
 [ -f "$reference" ] || { echo "no reference $reference (run with --update)"; exit 0; }
 status=0
 # field <line> <name>: the number after <name> in a summary line, else 0.
+# A line without bands ("differ no slide", "differ size ...", "differ extra
+# slides") has none of them, and is compared as a whole.
 field() { echo "$1" | awk -v k="$2" '{ for (i = 1; i < NF; i++) if ($i == k) { v = $(i + 1); sub(/pt$/, "", v); print v; exit } } END { if (!v) print 0 }'; }
 # A page that passes in the reference must still pass, and a page that
 # differs must not differ more: its worst offsets may grow by at most the
@@ -211,6 +224,9 @@ while read -r fixture page state rest; do
     status=1
   elif [ "$state" != pass ] && [ "$now" = pass ]; then
     echo "improvement: $fixture $page now passes (run with --update)"
+  elif [ "$line" != "$was" ] && ! echo "$line" | grep -q ' bands '; then
+    echo "regression: $fixture $page was \"${was#* * }\", now \"${line#* * }\"" >&2
+    status=1
   elif [ "$state" != pass ] && awk -v y0="$(field "$was" y)" -v y1="$(field "$line" y)" \
     -v x0="$(field "$was" x)" -v x1="$(field "$line" x)" \
     -v u0="$(field "$was" unmatched)" -v u1="$(field "$line" unmatched)" \
@@ -219,5 +235,16 @@ while read -r fixture page state rest; do
     status=1
   fi
 done <"$reference"
+# A page the reference doesn't have: an extra slide, or a fixture that grew
+# a page or is new. Its result has to be recorded with --update.
+while read -r fixture page rest; do
+  grep -q "^$fixture $page " "$reference" && continue
+  if grep -q "^$fixture " "$reference"; then
+    echo "regression: $fixture $page is not in the reference: \"$rest\"" >&2
+  else
+    echo "new fixture: $fixture $page is not in the reference (run with --update)" >&2
+  fi
+  status=1
+done <"$results"
 [ $status = 0 ] && echo "no regressions against $reference"
 exit $status

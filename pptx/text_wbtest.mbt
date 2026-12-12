@@ -1230,7 +1230,7 @@ test "an inline box's inset is no space, and a gap's space is plain and as wide 
 }
 
 ///|
-test "a gap that starts a line is a no-break space as wide as it" {
+test "a gap that starts a line is a no-break space as wide as it, a right-to-left word none" {
   inspect(
     boxes(
       (
@@ -1238,11 +1238,12 @@ test "a gap that starts a line is a no-break space as wide as it" {
         #|First \
         #|#h(1fr) pushed right \
         #|#h(2em) indented \
+        #|#text(fill: red)[שלום] עולם end \
         #|last
       ),
     ),
     content=(
-      #|box 10,6.45 180x57.56
+      #|box 10,6.45 180x71.95
       #|  par left spacing 14.39
       #|    "First" Libertinus Serif 11 #000000 en
       #|    <br>
@@ -1251,6 +1252,9 @@ test "a gap that starts a line is a no-break space as wide as it" {
       #|    <br>
       #|    " " Libertinus Serif 11 #000000 en tracking 19.25
       #|    "indented" Libertinus Serif 11 #000000 en
+      #|    <br>
+      #|    "שלום" Libertinus Serif 11 #ff4136 en
+      #|    " עולם end" Libertinus Serif 11 #000000 en
       #|    <br>
       #|    "last" Libertinus Serif 11 #000000 en
       #|
