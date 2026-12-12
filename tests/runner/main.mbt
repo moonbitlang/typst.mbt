@@ -259,6 +259,19 @@ async fn main {
     // Documents that use real packages (see `packages_stage.mbt`): frames
     // and SVG like `paged` and `svg`.
     "packages" => run_packages_stage(filter, verbose, args.contains("--times"))
+    // Like `paged`, but exported to PPTX, opened again and checked against
+    // the frames (see `pptx_stage.mbt`). There are no goldens.
+    "pptx" =>
+      run_stage(
+        "pptx",
+        pptx_report,
+        filter,
+        verbose,
+        select=tc => is_paged(tc.attrs),
+        skip_file=text => text.has_prefix("// SKIP"),
+        matches=(_, actual) => actual == "ok\n",
+        missing="ok\n",
+      )
     // The twins of the EDSL (`doc/twins`) against their Typst sources (see
     // `edsl_stage.mbt`).
     "edsl" => run_edsl_stage(filter, verbose)

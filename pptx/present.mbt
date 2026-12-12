@@ -105,16 +105,23 @@ fn present(
   while start < pages.length() {
     let mut end = start + 1
     if merge {
-      while end < pages.length() && continues(marks, end) {
+      // Only adjacent pages of the document: a selection of pages that
+      // leaves a step out does not merge the steps around it.
+      while end < pages.length() &&
+            pages[end].index == pages[end - 1].index + 1 &&
+            continues(marks, end) {
         end += 1
       }
     }
     let merged = if end - start > 1 {
       // A link to a page of the run goes to the slide it is merged into,
       // where it goes nowhere: `emit` drops it, and the steps are compared
-      // without it.
+      // without it. Links hold document pages; the run's pages are
+      // adjacent ones.
+      let first = pages[start].index
+      let last = pages[end - 1].index
       let run = (link : LinkPlan) => {
-        link is PageLink(page) && page >= start && page < end
+        link is PageLink(page) && page >= first && page <= last
       }
       merge_subslides(
         slides[start:end].map(slide => {

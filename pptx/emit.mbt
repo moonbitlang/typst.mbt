@@ -638,11 +638,13 @@ priv struct Writer {
 }
 
 ///|
-/// The slide that shows a page, for a link to it; `None` for the slide
-/// being written, where a jump goes nowhere.
+/// The slide that shows a page, for a link to it; `None` for a page that
+/// is not exported, and for the slide being written, where a jump goes
+/// nowhere.
 fn Writer::slide(self : Writer, page : Int32) -> Int32? {
-  let slide = self.slides[page]
-  guard slide != self.here else { None }
+  guard self.slides.get(page) is Some(slide) && slide >= 0 && slide != self.here else {
+    None
+  }
   Some(slide)
 }
 

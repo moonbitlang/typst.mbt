@@ -5,9 +5,10 @@
 fn export_markup(
   markup : String,
   options~ : @pptx.PptxOptions = @pptx.PptxOptions::default(),
+  files~ : Map[String, Bytes] = {},
 ) -> (@presentation.Presentation?, Array[String], Array[String]) raise {
   let report = @doc.Document([@doc.Markup(markup)]).compile_paged(
-    @doc.DocWorld::in_memory(),
+    @doc.DocWorld::in_memory(files~),
   )
   guard report.errors.length() == 0 else {
     fail(report.errors.map(e => e.message).join(" | "))
@@ -1049,4 +1050,189 @@ test "merged subslides appear on clicks, with notes, sections and links" {
       #|Some(InternalSlide(0))
     ),
   )
+}
+
+///|
+test "selected pages become the slides, and links to the others go nowhere" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt, margin: 10pt)
+      #|One.
+      #|#pagebreak()
+      #|Two.
+      #|#pagebreak()
+      #|#link((page: 1, x: 0pt, y: 0pt))[Back to one.]
+      #|#link((page: 2, x: 0pt, y: 0pt))[Back to two.]
+    ),
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(2), end: None, }]),
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="2")
+  let second = slide_xml(deck, 1)
+  // Only the link to page 2, now slide 1, is left.
+  inspect(second.split("<a:hlinkClick ").count() - 1, content="1")
+  debug_inspect(
+    deck.hyperlink_target(1, between(second, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(InternalSlide(0))
+    ),
+  )
+}
+
+///|
+/// The pdfpc marks of a step of a logical slide, as touying writes them.
+let step_marks : String =
+  #|#let mark(n, step) = [#metadata((t: "NewSlide")) <pdfpc>#metadata((t: "Overlay", v: step - 1)) <pdfpc>#metadata((t: "LogicalSlide", v: n)) <pdfpc>]
+  #|#set page(width: 200pt, height: 120pt, margin: 10pt)
+
+///|
+test "selected pages and merged steps: links keep their pages" {
+  // Pages 1, 3, 4 and 5: the steps on pages 4 and 5 link to page 3, which
+  // is exported, and stay links once merged.
+  let (deck, warnings, _) = export_markup(
+    step_marks +
+    "\n" +
+    (
+      #|#mark(1, 1) One.
+      #|#pagebreak()
+      #|#mark(2, 1) Two.
+      #|#pagebreak()
+      #|#mark(3, 1) Three.
+      #|#pagebreak()
+      #|#mark(4, 1) Four. #link((page: 3, x: 0pt, y: 0pt))[Back.]
+      #|#pagebreak()
+      #|#mark(4, 2) Four. #link((page: 3, x: 0pt, y: 0pt))[Back.]
+      #|
+      #|More.
+    ),
+    options=@pptx.PptxOptions::new(
+      merge_subslides=true,
+      pages=@library.PageRanges([
+        { start: Some(1), end: Some(1), },
+        { start: Some(3), end: None, },
+      ]),
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="3")
+  let merged = slide_xml(deck, 2)
+  inspect(merged.split("<a:hlinkClick ").count() - 1, content="1")
+  debug_inspect(
+    deck.hyperlink_target(2, between(merged, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(InternalSlide(1))
+    ),
+  )
+}
+
+///|
+test "steps are not merged across a page left out" {
+  // Three steps that merge, each adding a paragraph.
+  let markup = step_marks +
+    "\n" +
+    (
+      #|#mark(1, 1) A.
+      #|#pagebreak()
+      #|#mark(1, 2) A.
+      #|
+      #|B.
+      #|#pagebreak()
+      #|#mark(1, 3) A.
+      #|
+      #|B.
+      #|
+      #|C.
+    )
+  let slides = (pages : @library.PageRanges?) => {
+    let (deck, _, _) = export_markup(
+      markup,
+      options=@pptx.PptxOptions::new(merge_subslides=true, pages?),
+    )
+    deck.unwrap().slide_count()
+  }
+  inspect(slides(None), content="1")
+  // Without the middle step, the first and the last stay apart.
+  inspect(
+    slides(
+      Some(
+        @library.PageRanges([
+          { start: Some(1), end: Some(1), },
+          { start: Some(3), end: Some(3), },
+        ]),
+      ),
+    ),
+    content="2",
+  )
+}
+
+///|
+test "a link to a page after the selection goes nowhere" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt, margin: 10pt)
+      #|#link((page: 2, x: 0pt, y: 0pt))[Ahead.]
+      #|#pagebreak()
+      #|Two.
+    ),
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(1), end: Some(1), }]),
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="1")
+  inspect(slide_xml(deck, 0).contains("hlinkClick"), content="false")
+}
+
+///|
+test "a selection of no pages" {
+  // A deck without slides, which PowerPoint opens, as `--pages` past the
+  // end exports no images for PNG.
+  let (deck, warnings, errors) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt)
+      #|One.
+    ),
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(5), end: Some(6), }]),
+    ),
+  )
+  debug_inspect(
+    (warnings, errors),
+    content=(
+      #|([], [])
+    ),
+  )
+  debug_inspect(
+    deck.map(deck => deck.slide_count()),
+    content=(
+      #|Some(0)
+    ),
+  )
+}
+
+///|
+test "pages left out are not reported on" {
+  let files : Map[String, Bytes] = {
+    "/refs.bib": b"@article{a, title={T}, author={A}, journal={J}, year={2020}}",
+  }
+  let markup =
+    #|#set page(width: 200pt, height: 200pt)
+    #|#bibliography("refs.bib", full: true)
+    #|#pagebreak()
+    #|Two.
+  let (_, all, _) = export_markup(markup, files~)
+  inspect(all.length() > 0, content="true")
+  let (_, selected, _) = export_markup(
+    markup,
+    files~,
+    options=@pptx.PptxOptions::new(
+      pages=@library.PageRanges([{ start: Some(2), end: None, }]),
+    ),
+  )
+  debug_inspect(selected, content="[]")
 }

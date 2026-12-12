@@ -16,7 +16,7 @@ pub struct PptxOptions {
   // private fields
 }
 pub fn PptxOptions::default() -> Self
-pub fn PptxOptions::new(strict? : Bool, timestamp? : Timestamp, merge_subslides? : Bool) -> Self
+pub fn PptxOptions::new(strict? : Bool, timestamp? : Timestamp, merge_subslides? : Bool, pages? : @library.PageRanges) -> Self
 
 pub struct Timestamp {
   // private fields

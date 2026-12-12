@@ -952,21 +952,22 @@ XML.
     order; links to any of its pages go to it.
 - **Sections and metadata.** The document title, author, keywords and date go
   into the core properties.
-- **Known limit (office.mbt):** its notes master has no slide-image or body
-  placeholder, so printed notes pages come out blank in LibreOffice (the
-  notes themselves are there, and show in the notes pane). Follow-up there.
+- **Notes pages.** Since `pptx@0.2.1` the notes master has PowerPoint's
+  slide-image and notes placeholders, sized for the deck's slides, with 12pt
+  notes. Printed notes pages and notes exported to PDF show both, including
+  in LibreOffice; with `pptx@0.2.0` they were blank there.
 
 ## 4. Integration
 
-- The library function and `doc/` export ship first. The CLI stays identical
-  to upstream.
-- Add the CLI later:
-  - `--format pptx` and the `.pptx` extension;
-  - dispatch in `cli/compile.mbt` (format selection, the binary-stdout guard
-    and export). `OutputFormat::is_paged` is unused today.
-  - `scripts/gen_cli_help.mbtx` scrapes the upstream `typst` binary, which has
-    no pptx. Add a post-processing step there that inserts the pptx format,
-    rather than editing `cli/help_gen.mbt`.
+- The library function and `doc/` export ship first.
+- The CLI (phase V, done):
+  - `typst compile talk.typ talk.pptx`, or `--format pptx`; `-` writes to
+    stdout like PDF and PNG.
+  - `--pages` selects the slides; a link to a page left out goes nowhere.
+  - `--creation-timestamp` sets the deck's dates, as for PDF.
+  - `cli/help_gen.mbt` stays upstream's scraped text. `port_help`
+    (`cli/clap.mbt`) adds `pptx` to the possible formats when the help is
+    printed, so regenerating the help needs no change.
 - Options: `page_size_policy`, `merge_subslides` (off by default), `strict`
   (warnings become errors).
 - There is no "outlines" mode and no fallback DPI.
@@ -1061,6 +1062,40 @@ drops would be missing on both sides.
   - text boxes may be taller than their bbox, within the slack allowed;
   - no unintended overlap between text boxes.
 
+**Implemented (phase V, `tests/runner/pptx_stage.mbt`).** The deck is
+re-opened as a raw OPC package, not through the typed model, so the model
+cannot hide anything.
+- Text is compared as a multiset of letters and digits per page and slide,
+  not in reading order. Reading order and drawing order differ on purpose,
+  and spaces, punctuation and list markers are where the two sides
+  legitimately differ. On the slide side it counts runs and OMML text,
+  letter and digit `a:buChar` bullets, and the numbers PowerPoint draws for
+  `a:buAutoNum`, rendered per scheme. Numbers continue per level of a text
+  body while the scheme and its `startAt` stay the same. A shallower or an
+  unnumbered paragraph, an empty one included, restarts them. It skips the
+  `mc:Fallback` of equations, nested or empty ones included. Mathematical
+  alphanumerics count as their plain letters.
+- The lints that are implemented:
+  - unique shape ids, the slide tree's own included, outside equation
+    fallbacks, which repeat their shape as PowerPoint does;
+  - every `r:embed`/`r:id`/`r:link` resolves, and every internal target
+    part exists;
+  - notes slides are linted like slides;
+  - no shape of zero or negative size;
+  - no more pictures than images;
+  - a slide size between 1 and 56 in;
+  - no warning without a message.
+- Not yet: the structure counts (headings, list levels, table spans, links)
+  and the placement checks. Both need ground truth from the frames
+  (tags), and are follow-ups.
+- `tests/runner/pptx_stage_wbtest.mbt` tests the oracle itself, on local
+  documents in the EDSL's world, so it needs no test data. That includes
+  slides with injected faults that each lint must catch.
+
+- **Pending:** the first run on the 2299-case corpus, which needs the test
+  data (`scripts/ci/data.sh`) and the goldens' font manifest. Until then
+  the stage is not in `scripts/ci/stages.tsv`, so CI does not run it.
+
 Wire it without goldens, like the `recompile` and `edsl` stages. Run it in
 release mode and record its time. Add its count to `scripts/ci/stages.tsv`.
 Allowed failures go to `known_failures/pptx.txt`, only in listed
@@ -1092,10 +1127,26 @@ zero errors on:
 - the showcase pages;
 - one probe per feature.
 
-It covers `mc:AlternateContent`/OMML. Our CI has to provide it without
-fetching at test time. Either pin office.mbt's validator tool and .NET in the
-CI image, or vendor the small `tools/openxml-validator` project. Decide this
-in phase V.
+It covers `mc:AlternateContent`/OMML.
+
+**Decided and done (phase V):** the validator is vendored, pptx-only, as
+`tests/pptx/validator`, and runs strictly, with no baseline of accepted
+errors. CI needs only .NET 8 (`actions/setup-dotnet`), not a second
+repository.
+- `tests/pptx/*.typ` holds one probe per feature area: text and runs,
+  lists, math, tables, shapes, images and links, code, and a deck with
+  notes and sections.
+- `scripts/ci/pptx_validate.sh` exports each probe with the CLI and
+  validates it. A probe that exports with a diagnostic fails too. It also
+  exports the deck probe in local time (a UTC offset in the dates) and with
+  `--pages`. The `pptx` CI job runs it, and `required` depends on it.
+- The validator's NuGet graph is pinned by `packages.lock.json` and
+  restored in locked mode, with `setup-dotnet`'s cache.
+- Not covered: merged subslides' `p:timing`, since the CLI has no option
+  for merging. The touying decks of §6.6 were validated with office.mbt's
+  validator in phase 9.
+- A deck with an undeclared attribute injected fails it, so the check is
+  live.
 
 ### 6.6 Real decks in real viewers
 

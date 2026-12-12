@@ -15,6 +15,8 @@ pub struct PptxOptions {
   /// Whether the subslides of a logical slide become one slide on which
   /// their steps appear on clicks.
   priv merge_subslides : Bool
+  /// The pages to export, numbered from 1; `None` for all.
+  priv pages : @library.PageRanges?
 }
 
 ///|
@@ -29,12 +31,15 @@ pub struct PptxOptions {
 ///   one slide, on which each step's shapes and paragraphs appear on a
 ///   click. Steps that change, move or hide what an earlier step showed
 ///   stay one slide each.
+/// - `pages`: export only these pages, as `--pages` does for PDF. A link
+///   to a page that is not exported goes nowhere.
 pub fn PptxOptions::new(
   strict~ : Bool = false,
   timestamp? : Timestamp,
   merge_subslides~ : Bool = false,
+  pages? : @library.PageRanges,
 ) -> PptxOptions {
-  { strict, timestamp, merge_subslides, }
+  { strict, timestamp, merge_subslides, pages, }
 }
 
 ///|

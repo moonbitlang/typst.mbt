@@ -1029,7 +1029,7 @@ test "a page of another size is scaled and centred on the slide" {
       #|box 60,5.05 80x14.39
       #|  par left spacing 14.39
       #|    "Second" Libertinus Serif 11 #000000 en
-      #|warning: a PPTX deck has one slide size, but the pages have different sizes (page 2 is scaled to fit the size of the first page)
+      #|warning: a PPTX deck has one slide size, but the pages have different sizes (page 2 is scaled to fit the size of page 1)
       #|
     ),
   )

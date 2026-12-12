@@ -26,6 +26,8 @@
 ///|
 /// One page as the later stages see it.
 priv struct PageModel {
+  /// The page's index in the document.
+  index : Int32
   /// The size of the page frame, without bleed.
   size : @library.Size
   /// The page background, `None` when it is transparent or `auto`.
@@ -94,6 +96,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
       walker.attach(walker.root, [])
       walker.root.prune()
       {
+        index,
         size: page.frame.size(),
         fill: page.fill_or_transparent(),
         root: walker.root,

@@ -4,6 +4,7 @@
 ///|
 fn page(width : Double, height : Double, fill? : @library.Paint) -> PageModel {
   {
+    index: 0,
     size: @library.Axes::new(@library.Abs::pt(width), @library.Abs::pt(height)),
     fill,
     root: Block::new(Root, None),
@@ -13,11 +14,12 @@ fn page(width : Double, height : Double, fill? : @library.Paint) -> PageModel {
 }
 
 ///|
+/// Plans the pages as a document's, numbered in order.
 fn plan_pages(pages : Array[PageModel]) -> (DeckPlan, Array[String]) {
   let warnings = Warnings::new()
   let plan = plan_deck(
     (Default::default() : @library.DocumentInfo),
-    pages,
+    pages.mapi((i, page) => { ..page, index: i, }),
     PptxOptions::default(),
     warnings,
   )
@@ -85,7 +87,7 @@ test "pages of another size are reported" {
   debug_inspect(
     warnings,
     content=(
-      #|["a PPTX deck has one slide size, but the pages have different sizes (page 2 is scaled to fit the size of the first page)"]
+      #|["a PPTX deck has one slide size, but the pages have different sizes (page 2 is scaled to fit the size of page 1)"]
     ),
   )
 }
@@ -201,7 +203,7 @@ test "many resized pages are listed briefly" {
   debug_inspect(
     warnings,
     content=(
-      #|["a PPTX deck has one slide size, but the pages have different sizes (pages 2, 3, 4, 5, 6, … (7 pages) are scaled to fit the size of the first page)"]
+      #|["a PPTX deck has one slide size, but the pages have different sizes (pages 2, 3, 4, 5, 6, … (7 pages) are scaled to fit the size of page 1)"]
     ),
   )
 }
@@ -210,4 +212,29 @@ test "many resized pages are listed briefly" {
 /// Links in a deck without pages to point to.
 fn Links::none() -> Links {
   { position: _ => None, pages: 0, here: -1, }
+}
+
+///|
+test "resized pages are named by their page in the document" {
+  // Pages 2 to 4 of a document, as `--pages 2-4` selects them.
+  let warnings = Warnings::new()
+  let pages = [page(960.0, 540.0), page(540.0, 540.0), page(960.0, 540.0)].mapi((
+      i,
+      page,
+    ) => { ..page, index: i + 1, },
+  )
+  ignore(
+    plan_deck(
+      (Default::default() : @library.DocumentInfo),
+      pages,
+      PptxOptions::default(),
+      warnings,
+    ),
+  )
+  debug_inspect(
+    warnings.diagnostics().map(w => w.hints.map(h => h.v).join("")),
+    content=(
+      #|["page 3 is scaled to fit the size of page 2"]
+    ),
+  )
 }

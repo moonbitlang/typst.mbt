@@ -27,7 +27,8 @@ priv struct DeckPlan {
   properties : PropertiesPlan
   /// The theme's fonts; `None` keeps the template's.
   fonts : ThemeFonts?
-  /// The slide that shows each page.
+  /// The slide that shows each page of the document, by its index; -1 for
+  /// a page that is not exported.
   slide_of_page : Array[Int32]
   /// Where the deck's sections start, in order.
   sections : Array[SectionPlan]
@@ -210,12 +211,19 @@ fn plan_deck(
       builds: [],
     }
   })
-  let (slides, slide_of_page, sections) = present(
+  let (slides, slide_of_kept, sections) = present(
     pages,
     marks,
     slides,
     options.merge_subslides,
   )
+  let documented = pages.fold(init=0, (n, page) => {
+    @cmp.maximum(n, page.index + 1)
+  })
+  let slide_of_page = Array::make(documented, -1)
+  for k, page in pages {
+    slide_of_page[page.index] = slide_of_kept[k]
+  }
   {
     width,
     height,
@@ -326,10 +334,10 @@ fn plan_sizes(pages : Array[PageModel], warnings : Warnings) -> (Int64, Int64) {
     )
   }
   let resized = []
-  for i, page in pages {
+  for page in pages {
     let (w, h) = page_emu(page.size)
     if (w - w0).abs() > 1.0 || (h - h0).abs() > 1.0 {
-      resized.push(i + 1)
+      resized.push(page.index + 1)
     }
   }
   if !resized.is_empty() {
@@ -351,7 +359,7 @@ fn plan_sizes(pages : Array[PageModel], warnings : Warnings) -> (Int64, Int64) {
     warnings.once(
       @syntax.Span::detached(),
       "a PPTX deck has one slide size, but the pages have different sizes",
-      hint="\{which} scaled to fit the size of the first page",
+      hint="\{which} scaled to fit the size of page \{pages[0].index + 1}",
     )
   }
   (width, height)
