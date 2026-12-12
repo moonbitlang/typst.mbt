@@ -113,8 +113,14 @@ priv struct ParPlan {
   /// The first line's indent from the margin, in EMU; negative for a
   /// hanging indent, but not past the box's edge.
   indent : Int64
-  /// The exact distance between baselines, in points.
+  /// The distance between baselines, in points.
   line_spacing : Double
+  /// Where the paragraph holds an equation: its line spacing as a
+  /// percentage of PowerPoint's single spacing, not in exact points.
+  /// PowerPoint sets equations in its own math font, to heights Typst
+  /// cannot know; an exact line would not hold one, but a line spaced
+  /// relatively grows to fit it (`single_line_em`).
+  percent : Double?
   /// The space above the paragraph, in points.
   space_before : Double
   rtl : Bool
@@ -123,6 +129,13 @@ priv struct ParPlan {
   /// The bullet or number of a paragraph in a list.
   marker : Marker?
   pieces : Array[Piece]
+}
+
+///|
+/// Whether the paragraph is a display equation alone, which PowerPoint
+/// shows as one (`m:oMathPara`).
+fn ParPlan::display_math(self : ParPlan) -> Bool {
+  self.pieces is [Math({ display: true, .. }, _)]
 }
 
 ///|

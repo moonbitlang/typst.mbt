@@ -296,8 +296,26 @@ fn text_body(
   {
     body_properties: Some(properties),
     list_style: None,
-    paragraphs: plan.paragraphs.map(par => {
-      paragraph(par, writer, placeholder=plan.placeholder is Some(_))
+    paragraphs: plan.paragraphs.mapi((i, par) => {
+      // PowerPoint ignores the space before a display equation, but not the
+      // space after the paragraph above it.
+      let (before, after) = (
+        if par.display_math() {
+          0.0
+        } else {
+          par.space_before
+        },
+        match plan.paragraphs.get(i + 1) {
+          Some(next) if next.display_math() => next.space_before
+          _ => 0.0
+        },
+      )
+      paragraph(
+        { ..par, space_before: before, },
+        writer,
+        placeholder=plan.placeholder is Some(_),
+        space_after=after,
+      )
     }),
     extension: [],
   }
@@ -746,6 +764,7 @@ fn paragraph(
   plan : ParPlan,
   writer : Writer,
   placeholder~ : Bool,
+  space_after~ : Double = 0.0,
 ) -> @slide.Paragraph {
   let run = (style : RunStyle) => {
     run_properties(style, writer, full=placeholder)
@@ -760,8 +779,7 @@ fn paragraph(
         let omml = omml_of(
           equation.formula,
           text,
-          // A display equation alone in its paragraph is PowerPoint's.
-          display=equation.display && plan.pieces.length() == 1,
+          display=plan.display_math(),
           align=plan.align,
         )
         MathContent(
@@ -802,10 +820,22 @@ fn paragraph(
       indent: set(plan.indent != 0L, Emu(plan.indent), Emu(0L), full=indents),
       // DrawingML's limit; planning splits paragraphs before their lines
       // are that far apart.
-      line_spacing: Some(Points(Pt(@cmp.minimum(1584.0, plan.line_spacing)))),
+      line_spacing: Some(
+        if plan.percent is Some(percent) {
+          Percent(Percentage(percent))
+        } else {
+          Points(Pt(@cmp.minimum(1584.0, plan.line_spacing)))
+        },
+      ),
       space_before: set(
         plan.space_before != 0.0,
         Points(Pt(plan.space_before)),
+        Points(Pt(0.0)),
+        full=placeholder,
+      ),
+      space_after: set(
+        space_after != 0.0,
+        Points(Pt(space_after)),
         Points(Pt(0.0)),
         full=placeholder,
       ),

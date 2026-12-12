@@ -523,7 +523,7 @@ test "slide titles go in the title placeholder of their layout" {
 
 ///|
 test "a title placeholder sets what its layout and master would" {
-  // Neither bold nor italic, left aligned, no space before and no bullet,
+  // Neither bold nor italic, left aligned, no space around and no bullet,
   // and no geometry of its own: PowerPoint places it by its transform.
   let (deck, _, _) = export_markup(
     (
@@ -543,7 +543,7 @@ test "a title placeholder sets what its layout and master would" {
     content=(
       #|<p:ph type="title"/>
       #|false
-      #|<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr marL="0" indent="0" algn="l" rtl="0"><a:lnSpc><a:spcPts val="2014"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:buNone/></a:pPr><a:r><a:rPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Plain title</a:t></a:r><a:endParaRPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:endParaRPr></a:p></p:txBody>
+      #|<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr marL="0" indent="0" algn="l" rtl="0"><a:lnSpc><a:spcPts val="2014"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft><a:buNone/></a:pPr><a:r><a:rPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:rPr><a:t>Plain title</a:t></a:r><a:endParaRPr lang="en" sz="1540" spc="0" kern="100" b="0" i="0" u="none" strike="noStrike" baseline="0" cap="none"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:endParaRPr></a:p></p:txBody>
     ),
   )
 }
@@ -1273,4 +1273,47 @@ test "a bibliography's labels stay text before its entries" {
   inspect(xml.contains("<a:t>[1]\tAnn, “First,” </a:t>"), content="true")
   inspect(xml.contains("<a:t>[2]\tBob, “Second,” </a:t>"), content="true")
   inspect(xml.contains("indent=\"-"), content="true")
+}
+
+///|
+test "the space above a display equation is the space after the paragraph above" {
+  // PowerPoint ignores the space before a display equation (measured in
+  // PowerPoint 16.115), so a gap above one is written below the paragraph
+  // above it, whether that is text or another equation.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt)
+      #|Before.
+      #|$ x = vec(1, 2) $
+      #|$ y = 1 / 2 $
+      #|After.
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let main = match xml.find("<mc:Fallback>") {
+    Some(at) => xml.exact_view(start=0, end=at).to_owned()
+    None => xml
+  }
+  let spacing = main
+    .split("<a:p>")
+    .drop(1)
+    .map(p => {
+      let p = p.to_owned()
+      let kind = if p.contains("m:oMathPara") { "equation" } else { "text" }
+      let before = if p.contains("<a:spcBef>") { " before" } else { "" }
+      let after = if p.contains("<a:spcAft>") { " after" } else { "" }
+      let line = if p.contains("<a:spcPct") { " relative" } else { " exact" }
+      kind + line + before + after
+    })
+    .collect()
+  inspect(
+    spacing.join("\n"),
+    content=(
+      #|text exact after
+      #|equation relative after
+      #|equation relative
+      #|text exact before
+    ),
+  )
 }

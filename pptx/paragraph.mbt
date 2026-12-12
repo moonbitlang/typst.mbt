@@ -34,6 +34,14 @@ let overflow_em = 0.5
 let exact_descent = 0.2
 
 ///|
+/// PowerPoint's single line spacing, in em of a line's largest text. It is
+/// the same for every font (measured in PowerPoint 16.115 with Aptos,
+/// Calibri, Avenir Next, Georgia and Times New Roman, whose own line
+/// heights run from 1.14 to 1.37 em); a line holding an equation grows to
+/// fit it.
+let single_line_em = 1.2
+
+///|
 /// What a paragraph needs to stay where Typst put it when its box widens.
 priv enum Keeps {
   /// The left edge: left-aligned text, or right-to-left text aligned to
@@ -81,6 +89,9 @@ priv struct Paragraph {
   /// How far above the bottom of an exact-height line the viewer puts its
   /// baseline: `exact_descent` of the paragraph's largest text.
   descent : Double
+  /// The top and the bottom of its ink, for a display equation, whose line
+  /// PowerPoint sizes to fit it (`ParPlan::percent`).
+  ink : (Double, Double)?
   /// The width of the widest line, hanging punctuation included.
   widest : Double
   /// Whether Typst wrapped any line, so PowerPoint must wrap them too.
@@ -625,7 +636,8 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
   }
   // A display equation's line is as tall as the equation is above its
   // baseline, so that the box holds it.
-  let single = if lines[0].items[0].ctx.display {
+  let display = lines[0].items[0].ctx.display
+  let single = if display {
     @cmp.maximum(
       single_spacing(unit.items),
       lines[0].y - ink_top(lines[0]) + exact_descent * size,
@@ -791,6 +803,15 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
       margin: emu(margin),
       indent: emu(indent),
       line_spacing: spacing,
+      percent: if display {
+        Some(100.0)
+      } else if pieces.iter().any(p => p is Math(_, _)) {
+        // Text lines keep Typst's pitch; a line with a taller equation
+        // grows, never shrinks into the line above.
+        Some(@cmp.maximum(100.0, spacing / (single_line_em * size) * 100.0))
+      } else {
+        None
+      },
       space_before: 0.0,
       rtl,
       level: match unit.list {
@@ -816,6 +837,11 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
     last: lines[0].y + (count - 1).to_double() * spacing,
     lines: count,
     descent: exact_descent * size,
+    ink: if display {
+      Some((ink_top(lines[0]), ink_bottom(lines[n - 1])))
+    } else {
+      None
+    },
     size,
     widest: lines.fold(init=0.0, (m, l) => @cmp.maximum(m, l.x1 - l.x0)),
     wraps,
@@ -1078,13 +1104,39 @@ fn restarts(prev : Paragraph, next : Paragraph) -> Bool {
 }
 
 ///|
-/// The space PowerPoint must add above a paragraph so its first baseline is
+/// The space PowerPoint must add above a paragraph so its first line is
 /// where Typst put it.
-///
-/// The viewer puts a line's baseline its descent above the bottom of an
-/// exact-height line.
 fn space_between(prev : Paragraph, next : Paragraph) -> Double {
-  next.first - prev.last - next.plan.line_spacing + next.descent - prev.descent
+  next.top() - prev.bottom()
+}
+
+///|
+/// The top of the paragraph's first line as PowerPoint sets it. The viewer
+/// puts a line's baseline its descent above the bottom of an exact-height
+/// line; a line PowerPoint sizes starts at its ink.
+fn Paragraph::top(self : Paragraph) -> Double {
+  match self.ink {
+    Some((top, _)) => top
+    None => self.first - self.plan.line_spacing + self.descent
+  }
+}
+
+///|
+/// The bottom of the paragraph's last line as PowerPoint sets it.
+fn Paragraph::bottom(self : Paragraph) -> Double {
+  match self.ink {
+    Some((_, bottom)) => bottom
+    None => self.last + self.descent
+  }
+}
+
+///|
+/// The height of the paragraph's lines as PowerPoint sets them.
+fn Paragraph::height(self : Paragraph) -> Double {
+  match self.ink {
+    Some((top, bottom)) => bottom - top
+    None => self.lines.to_double() * self.plan.line_spacing
+  }
 }
 
 ///|
@@ -1162,7 +1214,7 @@ fn widens_alike(group : Array[Paragraph], next : Paragraph) -> Bool {
 fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
   let starts = number_starts(paragraphs)
   let first = paragraphs[0]
-  let top = first.first - first.plan.line_spacing + first.descent
+  let top = first.top()
   let mut height = 0.0
   let plans = []
   for i, par in paragraphs {
@@ -1174,7 +1226,7 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
       (@cmp.maximum(0.0, space_between(paragraphs[i - 1], par)) * 100.0).round() /
       100.0
     }
-    height += space_before + par.lines.to_double() * par.plan.line_spacing
+    height += space_before + par.height()
     let marker = match (par.numbered, starts[i]) {
       (Some({ scheme, style, .. }), Some(start)) =>
         Some(Number(scheme, start, style))
@@ -1338,7 +1390,7 @@ fn math_style(unit : TextUnit, item : Item) -> RunStyle {
 let script_scale = 0.75
 
 ///|
-/// The top of the glyphs of a line, and of its fractions' bars.
+/// The top of the glyphs of a line.
 fn ink_top(line : Line) -> Double {
   line.items.fold(init=line.y, (top, item) => {
     let bbox = item.source.bbox()
@@ -1347,6 +1399,20 @@ fn ink_top(line : Line) -> Double {
       top
     } else {
       @cmp.minimum(top, item.y + above * item.scale)
+    }
+  })
+}
+
+///|
+/// The bottom of the glyphs of a line.
+fn ink_bottom(line : Line) -> Double {
+  line.items.fold(init=line.y, (bottom, item) => {
+    let bbox = item.source.bbox()
+    let below = @cmp.maximum(bbox.min.y.to_pt(), bbox.max.y.to_pt())
+    if below.is_inf() {
+      bottom
+    } else {
+      @cmp.maximum(bottom, item.y + below * item.scale)
     }
   })
 }

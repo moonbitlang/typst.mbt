@@ -420,13 +420,35 @@ XML.
   - `lnSpc` is in exact points: the most common gap between adjacent
     baselines. Single-line paragraphs use `0.65em + cap height`, Typst's
     default.
+  - A paragraph holding an equation is spaced relatively instead
+    (`ParPlan::percent`). PowerPoint sets equations in Cambria Math, to
+    heights Typst cannot know, and an exact line does not hold one: the
+    equation runs into the lines around it. Measured in PowerPoint 16.115
+    (equations copied as PDF and their ink measured):
+    - single spacing is 1.2em of a line's largest text for every font
+      (Aptos, Calibri, Avenir Next, Georgia, Times New Roman, whose own
+      line heights run from 1.14 to 1.37em), and a line holding an
+      equation grows to fit it (`single_line_em`);
+    - a display equation (`m:oMathPara`) ignores its own `spcBef`, even
+      50pt, but the `spcAft` of the paragraph above it is kept, text or
+      equation.
+
+    So a display equation is single spaced and its box is measured from
+    its ink; the emitter writes the space above it as the space after the
+    paragraph above. A paragraph with inline equations gets Typst's pitch
+    as a percentage of 1.2em, at least 100%: its text lines keep their
+    places, and a line with a taller equation grows instead of running
+    into the line above.
   - Viewers put the first baseline at `box top + spcPts − descent`, where
     the descent is their own, not the font's. LibreOffice uses 0.2em for
     every font (measured with four fonts whose descenders run from 0.21 to
     0.37em; with it, baselines land within 0.5pt at 60pt). Third-party
     measurements of PowerPoint 16 with percentage spacing found a
-    font-independent 0.24em; its exact spacing is unmeasured. The export
-    uses 0.2em (`exact_descent`) until PowerPoint is measured.
+    font-independent 0.24em. PowerPoint 16.115 with exact spacing puts the
+    baseline about 0.24 of the spacing above the line's bottom for most
+    fonts (0.27 for Avenir Next), 1 to 2pt above where 0.2em puts it at
+    20pt; the rule across spacings and sizes is not pinned down yet. The
+    export uses 0.2em (`exact_descent`).
   - `spcBef` is measured from where PowerPoint puts the previous
     paragraph's last baseline (every line spaced alike), so a taller line
     doesn't make the error grow. It is clamped at 0.

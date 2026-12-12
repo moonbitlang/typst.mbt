@@ -71,7 +71,13 @@ fn dump_box(text : TextBoxPlan, out : StringBuilder) -> Unit {
       Right => "right"
       Justify => "justify"
     }
-    out.write_string("  par \{align} spacing \{num(par.line_spacing)}")
+    if par.percent is Some(percent) {
+      out.write_string(
+        "  par \{align} spacing \{num(par.line_spacing)} as \{num(percent)}%",
+      )
+    } else {
+      out.write_string("  par \{align} spacing \{num(par.line_spacing)}")
+    }
     if par.space_before != 0.0 {
       out.write_string(" before \{num(par.space_before)}")
     }
@@ -628,12 +634,12 @@ test "equations are PowerPoint's: inline in their paragraph, display ones centre
       ),
     ),
     content=(
-      #|box 10,5.32 180x36.26
-      #|  par left spacing 14.39
+      #|box 10,5.32 180x53.49
+      #|  par left spacing 14.39 as 109%
       #|    "Inline " Libertinus Serif 11 #000000 en
       #|    inline "𝑥² + 𝑎/𝑏" NewComputerModernMath 11 #000000 en
       #|    " math." Libertinus Serif 11 #000000 en
-      #|  par center spacing 14.66 before 7.21
+      #|  par center spacing 14.66 as 100% before 11
       #|    display "∑ᵢ₌₁ⁿ 𝑖 = (𝑛(𝑛+1))/2" NewComputerModernMath 11 #000000 en
       #|
     ),
@@ -857,10 +863,10 @@ test "a label without a paragraph in its list's box stays text" {
       #|box 10,91.62 200x14.39
       #|  par left spacing 14.39 indent -13.03 no-marker
       #|    "5." Libertinus Serif 11 #000000 en
-      #|box 10,91.34 200x29.17
-      #|  par center spacing 14.66 margin 12.42 no-marker
+      #|box 10,94.7 200x25.81
+      #|  par center spacing 14.66 as 100% margin 12.42 no-marker
       #|    display "𝑥²" NewComputerModernMath 11 #000000 en
-      #|  par left spacing 14.39 before 0.12 margin 13.03 indent -13.03 number ArabicPeriod from 6
+      #|  par left spacing 14.39 before 2.2 margin 13.03 indent -13.03 number ArabicPeriod from 6
       #|    "Last" Libertinus Serif 11 #000000 en
       #|
     ),
@@ -1175,19 +1181,19 @@ test "stacked pieces of an equation read in a line" {
     ),
     content=(
       #|box 10,7.58 180x41.25
-      #|  par left spacing 14.39
+      #|  par left spacing 14.39 as 109%
       #|    "A half is " Libertinus Serif 11 #000000 en
       #|    inline "1/2" NewComputerModernMath 11 #000000 en
       #|    " of it." Libertinus Serif 11 #000000 en
-      #|  par left spacing 14.39 before 12.47
+      #|  par left spacing 14.39 as 109% before 12.47
       #|    "Sum " Libertinus Serif 11 #000000 en
       #|    inline "∑ᵢ₌₁ⁿ 𝑥" NewComputerModernMath 11 #000000 en
       #|    " here." Libertinus Serif 11 #000000 en
       #|box 11.1,61.85 35.47x14.66 nowrap
-      #|  par left spacing 14.66
+      #|  par left spacing 14.66 as 111.08%
       #|    inline "(𝑎+𝑏)/𝑐 + 𝑥" NewComputerModernMath 11 #000000 en
       #|box 10,82.56 39.6x14.66 nowrap
-      #|  par left spacing 14.66
+      #|  par left spacing 14.66 as 111.08%
       #|    inline "𝑥ᵢ² + √𝑦" NewComputerModernMath 11 #000000 en
       #|
     ),
@@ -1231,7 +1237,7 @@ test "inline equations and quotes continue the text around them" {
     ),
     content=(
       #|box 10,5.32 180x14.39
-      #|  par left spacing 14.39
+      #|  par left spacing 14.39 as 109%
       #|    "Let " Libertinus Serif 11 #000000 en
       #|    inline "𝑥" NewComputerModernMath 11 #000000 en
       #|    " be real, as “they” say." Libertinus Serif 11 #000000 en
@@ -1658,7 +1664,7 @@ test "an inline equation that layout breaks stays in order" {
     ),
     content=(
       #|box 10,5.05 180x29.32
-      #|  par left spacing 14.66 indent 11
+      #|  par left spacing 14.66 as 111.06% indent 11
       #|    "Some words before " Libertinus Serif 11 #000000 en
       #|    inline "𝑎 + 𝑏 + 𝑐 + 𝑑 + 𝑒 + 𝑓 + 𝑔 = ℎ" NewComputerModernMath 11 #000000 en
       #|    " after." Libertinus Serif 11 #000000 en
@@ -1911,10 +1917,10 @@ test "a display equation's number stays text beside it" {
       ),
     ),
     content=(
-      #|box 10,5.05 200x36.69
+      #|box 10,5.05 200x34.61
       #|  par left spacing 14.39
       #|    "Before." Libertinus Serif 11 #000000 en
-      #|  par center spacing 14.66 before 7.64
+      #|  par center spacing 14.66 as 100% before 11
       #|    display "𝐸 = 𝑚𝑐²" NewComputerModernMath 11 #000000 en
       #|box 195.94,27.08 14.06x14.66 nowrap
       #|  par left spacing 14.66
@@ -1938,12 +1944,12 @@ test "an inline fraction has its text's size; tall delimiters keep a display equ
       ),
     ),
     content=(
-      #|box 10,5.32 200x50.84
-      #|  par left spacing 14.39
+      #|box 10,5.32 200x66.38
+      #|  par left spacing 14.39 as 109%
       #|    "Half is " Libertinus Serif 11 #000000 en
       #|    inline "1/2" NewComputerModernMath 11 #000000 en
       #|    " here." Libertinus Serif 11 #000000 en
-      #|  par center spacing 25.45 before 11
+      #|  par center spacing 25.45 as 100% before 11
       #|    display "𝑥 = (𝑎; 𝑏; 𝑐)" NewComputerModernMath 11 #000000 en
       #|
     ),
