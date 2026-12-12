@@ -321,8 +321,11 @@ fn plan_markers(paragraphs : Array[Paragraph]) -> Array[Paragraph] {
     }
   }
   paragraphs.mapi((i, par) => {
-    guard par.list is Some(list) else { return par }
     let plan = par.plan
+    // A label outside a list (the walker lost its list) still stays text.
+    guard par.list is Some(list) else {
+      return if par.label is [_, ..] { label_as_text(par) } else { par }
+    }
     guard par.label is [first, ..] else {
       return { ..par, plan: { ..plan, marker: Some(NoMarker), }, }
     }
@@ -344,20 +347,26 @@ fn plan_markers(paragraphs : Array[Paragraph]) -> Array[Paragraph] {
         }
       (Bullet, _) if marks && text.iter().count() == 1 =>
         { ..par, plan: { ..plan, marker: Some(Bullet(text, style)), }, }
-      _ => {
-        let pieces = []
-        let tab = if plan.pieces.is_empty() { "" } else { "\t" }
-        push_run(pieces, text + tab, label)
-        for piece in plan.pieces {
-          match piece {
-            Run(text, style) => push_run(pieces, text, style)
-            LineBreak(_) | Math(_, _) => pieces.push(piece)
-          }
-        }
-        { ..par, plan: { ..plan, marker: Some(NoMarker), pieces, }, }
-      }
+      _ => label_as_text(par)
     }
   })
+}
+
+///|
+/// A paragraph whose label is text before its own, with a tab that takes
+/// the text to the margin.
+fn label_as_text(par : Paragraph) -> Paragraph {
+  let plan = par.plan
+  let pieces = []
+  let tab = if plan.pieces.is_empty() { "" } else { "\t" }
+  push_run(pieces, label_text(par.label) + tab, run_style(par.label[0]))
+  for piece in plan.pieces {
+    match piece {
+      Run(text, style) => push_run(pieces, text, style)
+      LineBreak(_) | Math(_, _) => pieces.push(piece)
+    }
+  }
+  { ..par, plan: { ..plan, marker: Some(NoMarker), pieces, }, }
 }
 
 ///|

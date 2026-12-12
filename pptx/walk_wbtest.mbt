@@ -853,3 +853,64 @@ test "a footnote entry broken across pages" {
     ),
   )
 }
+
+///|
+test "a bibliography broken across pages keeps its entries in it" {
+  // Typst lays a bibliography out in a grid, whose cells are not blocks;
+  // a broken grid places its cells apart, naming a cell as their parent.
+  let files : Map[String, Bytes] = {
+    "/refs.bib": (
+      #|@book{k, title={Computer Modern Typefaces}, author={Knuth, Donald E.},
+      #|  publisher={Addison-Wesley}, year={1986},
+      #|  url={https://www.worldcat.org/oclc/13157596}}
+    )
+    |> @utf8.encode,
+  }
+  let report = @doc.Document([
+    @doc.Markup(
+      (
+        #|#set page(width: 120pt, height: 140pt, margin: 10pt)
+        #|#cite(<k>)
+        #|#bibliography("/refs.bib", style: "ieee")
+      ),
+    ),
+  ]).compile_paged(@doc.DocWorld::in_memory(files~))
+  let out = StringBuilder()
+  for i, page in walk(report.unwrap()) {
+    out.write_string("page \{i + 1}\n")
+    dump(page.root, 1, out)
+  }
+  inspect(
+    out.to_string(),
+    content=(
+      #|page 1
+      #|  par
+      #|    link
+      #|      "[1]"
+      #|      <link>
+      #|  heading
+      #|    "Bibliography"
+      #|  bibliography
+      #|    label
+      #|      link
+      #|        "[1]"
+      #|        <link>
+      #|    bib-entry
+      #|      "D. E. Knuth, Computer Modern Typefaces. Addison-Wesley, 1986. [Online].  "
+      #|page 2
+      #|  bibliography (continued)
+      #|    bib-entry (continued)
+      #|      "Available: "
+      #|      link
+      #|        "https://"
+      #|        <link>
+      #|        "www.worldcat."
+      #|        <link>
+      #|        "org/oclc/"
+      #|        <link>
+      #|        "13157596"
+      #|        <link>
+      #|
+    ),
+  )
+}

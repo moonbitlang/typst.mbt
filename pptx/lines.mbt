@@ -612,16 +612,17 @@ fn line_spacing(lines : Array[Line], single : Double) -> (Double, Array[Int32]) 
 
 ///|
 /// The spacing of a paragraph of one line of the items: Typst's default
-/// leading and top edge for the largest.
+/// leading and top edge for the largest. A negative font size draws the
+/// text turned; its size is its magnitude.
 fn single_spacing(items : Array[Item]) -> Double {
   let big = items.fold(init=items[0], (m, i) => {
-    if i.size > m.size {
+    if i.size.abs() > m.size.abs() {
       i
     } else {
       m
     }
   })
-  (0.65 + big.face.cap_height) * big.size
+  (0.65 + big.face.cap_height) * big.size.abs()
 }
 
 ///|

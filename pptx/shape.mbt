@@ -181,6 +181,33 @@ fn plan_shape(
   })
   guard fill is Some(_) || stroke is Some(_) else { return None }
   let (kind, at) = place(outline, map)
+  // A shape with no extent draws only what its stroke's caps draw: a line
+  // of no length is a dot with round caps and a square with square ones.
+  if at.w == 0L && at.h == 0L {
+    guard stroke is Some(stroke) && stroke.width > 0L else { return None }
+    let kind = match stroke.cap {
+      Butt => return None
+      Round => EllipseGeom
+      Square => RectGeom
+    }
+    let half = stroke.width / 2L
+    return Some({
+      kind,
+      at: {
+        ..at,
+        x: at.x - half,
+        y: at.y - half,
+        w: stroke.width,
+        h: stroke.width,
+      },
+      fill: Some(stroke.paint),
+      stroke: None,
+      order,
+      backdrop: false,
+      link: None,
+      text: None,
+    })
+  }
   let plan = {
     kind,
     at,
@@ -208,6 +235,7 @@ fn as_rule(shape : GeomPlan) -> GeomPlan {
     shape.fill is Some(paint) &&
     shape.at.rotation == 0.0 &&
     !shape.at.flip_h &&
+    @cmp.maximum(w, h) > 0L &&
     @cmp.minimum(w, h) <= rule_thickness &&
     @cmp.maximum(w, h) >= 4L * @cmp.minimum(w, h) else {
     return shape

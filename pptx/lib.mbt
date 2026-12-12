@@ -38,13 +38,12 @@ fn convert(
   warnings : Warnings,
 ) -> Result[Bytes, Array[@library.SourceDiagnostic]] {
   // Links reach every page, so every page is walked; only the exported
-  // ones are reported on.
+  // ones are planned, and so reported on.
   let pages = walk(document)
   let pages = match options.pages {
     Some(ranges) => pages.filter(page => ranges.includes_page(page.index + 1))
     None => pages
   }
-  report_pending(pages, warnings)
   let plan = plan_deck(document.info(), pages, options, warnings)
   try emit(plan) catch {
     error =>

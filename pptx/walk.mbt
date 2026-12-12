@@ -200,11 +200,23 @@ fn Walker::visit_frame(
         if flags.introspectable && pdfpc_mark(elem) is Some(value) {
           self.pdfpc.push(value)
         }
-        if flags.tagged && classify(elem, self.current().kind) is Some(kind) {
-          let block = Block::new(kind, Some(elem))
-          block.start = Some(region)
-          block.start_at = pos
-          self.push(block)
+        if flags.tagged {
+          match classify(elem, self.current().kind) {
+            Some(kind) => {
+              let block = Block::new(kind, Some(elem))
+              block.start = Some(region)
+              block.start_at = pos
+              self.push(block)
+            }
+            // A cell of a grid that lays out another element (a
+            // bibliography's labels and entries) is not a block, but what
+            // a broken grid places apart names it as its parent: that is
+            // the block the cell is in.
+            None =>
+              if @library.GridCell::of(elem) is Some(_) {
+                self.remember(elem.location(), self.current())
+              }
+          }
         }
       }
       Tag(End(loc, _, flags)) => if flags.tagged { self.close(loc) }

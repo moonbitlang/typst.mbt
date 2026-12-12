@@ -1092,9 +1092,14 @@ cannot hide anything.
   documents in the EDSL's world, so it needs no test data. That includes
   slides with injected faults that each lint must catch.
 
-- **Pending:** the first run on the 2299-case corpus, which needs the test
-  data (`scripts/ci/data.sh`) and the goldens' font manifest. Until then
-  the stage is not in `scripts/ci/stages.tsv`, so CI does not run it.
+- **First corpus run:** 2279 of 2299 passed. The 20 failures were real
+  export bugs, all fixed: text of a negative size got a box of negative
+  height; lines of no length became connectors of no size (now what their
+  caps draw: a dot, a square or nothing); a bibliography's labels were
+  dropped, as its entries were not a list, nor attached to it when its
+  grid broke across pages (the walker now resolves an internal grid's
+  cells to the block around them). The stage now passes in full and runs
+  in CI (`scripts/ci/stages.tsv`), with no known failures.
 
 Wire it without goldens, like the `recompile` and `edsl` stages. Run it in
 release mode and record its time. Add its count to `scripts/ci/stages.tsv`.

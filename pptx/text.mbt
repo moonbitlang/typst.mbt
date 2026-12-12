@@ -238,7 +238,8 @@ priv struct Context {
 }
 
 ///|
-/// A bullet or numbered list that text is in.
+/// A bullet or numbered list, or a bibliography, that text is in. A
+/// bibliography's labels stay text before a tab (`plan_markers`).
 priv struct ListMark {
   /// The list's block, which numbers its items as one sequence.
   list : Block
@@ -590,7 +591,25 @@ fn Collector::walk(
           // would make paragraphs of the text around it.
           Inline(_) | Footnote | Code(false) | Quote(false) | Image =>
             self.walk(sub, container, self.within(sub, ctx))
-          _ => {
+          // Other blocks keep their text in boxes of their own. Each kind
+          // is named, so a new kind needs a decision here.
+          Root
+          | Detached(_)
+          | Artifact(_)
+          | List(_)
+          | ItemBody
+          | TermBody
+          | Outline
+          | Figure
+          | Caption
+          | Table
+          | TableCell(_)
+          | Grid
+          | GridCell(_)
+          | Quote(true)
+          | Code(true)
+          | FootnoteEntry
+          | Placed => {
             self.close()
             // A list's items and nested lists share its boxes.
             let inner = match sub.kind {
@@ -978,7 +997,7 @@ fn Collector::within(self : Collector, block : Block, ctx : Context) -> Context 
     Artifact(Background | Watermark) =>
       { ..ctx, backdrop: true, artifact: true, }
     Artifact(_) => { ..ctx, artifact: true, }
-    List(Bullet | Numbered as kind) =>
+    List(Bullet | Numbered | Bibliography as kind) =>
       {
         ..ctx,
         list: Some({

@@ -1217,22 +1217,60 @@ test "a selection of no pages" {
 
 ///|
 test "pages left out are not reported on" {
-  let files : Map[String, Bytes] = {
-    "/refs.bib": b"@article{a, title={T}, author={A}, journal={J}, year={2020}}",
-  }
   let markup =
     #|#set page(width: 200pt, height: 200pt)
-    #|#bibliography("refs.bib", full: true)
+    #|#overline[One.]
     #|#pagebreak()
     #|Two.
-  let (_, all, _) = export_markup(markup, files~)
+  let (_, all, _) = export_markup(markup)
   inspect(all.length() > 0, content="true")
   let (_, selected, _) = export_markup(
     markup,
-    files~,
     options=@pptx.PptxOptions::new(
       pages=@library.PageRanges([{ start: Some(2), end: None, }]),
     ),
   )
   debug_inspect(selected, content="[]")
+}
+
+///|
+test "text of a negative size gets a box of a positive size" {
+  // Typst draws it turned; PowerPoint takes no negative sizes.
+  let (deck, _, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 120pt)
+      #|#set text(-10pt)
+      #|Turned.
+    ),
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  inspect(xml.contains("cy=\"-") || xml.contains("cx=\"-"), content="false")
+  inspect(xml.contains("<a:t>Turned.</a:t>"), content="true")
+}
+
+///|
+test "a bibliography's labels stay text before its entries" {
+  let files : Map[String, Bytes] = {
+    "/refs.bib": (
+      #|@article{a, title={First}, author={Ann}, journal={J}, year={2020}}
+      #|@article{b, title={Second}, author={Bob}, journal={J}, year={2021}}
+    )
+    |> @utf8.encode,
+  }
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt)
+      #|See @a and @b.
+      #|#bibliography("refs.bib", title: none)
+    ),
+    files~,
+  )
+  guard deck is Some(deck) else { fail("no deck") }
+  debug_inspect(warnings, content="[]")
+  let xml = slide_xml(deck, 0)
+  // Each entry hangs from its label, as a person types a reference list.
+  inspect(xml.contains("<a:t>[1]\tAnn, “First,” </a:t>"), content="true")
+  inspect(xml.contains("<a:t>[2]\tBob, “Second,” </a:t>"), content="true")
+  inspect(xml.contains("indent=\"-"), content="true")
 }

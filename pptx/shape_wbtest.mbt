@@ -209,6 +209,26 @@ test "lines become connectors that run either way" {
 }
 
 ///|
+test "a line of no length is what its caps draw" {
+  inspect(
+    shapes(
+      (
+        #|#set page(width: 300pt, height: 200pt, margin: 10pt)
+        #|#place(dx: 100pt, dy: 50pt, line(length: 0pt, stroke: 4pt))
+        #|#place(dx: 100pt, dy: 50pt, line(length: 0pt, stroke: (thickness: 4pt, cap: "round")))
+        #|#place(dx: 100pt, dy: 50pt, line(length: 0pt, stroke: (thickness: 4pt, cap: "square", paint: red)))
+        #|#place(dx: 100pt, dy: 50pt, rect(width: 0pt, height: 0pt, fill: blue))
+      ),
+    ),
+    content=(
+      #|ellipse 108,58 4x4 fill #000000
+      #|rect 108,58 4x4 fill #ff4136
+      #|
+    ),
+  )
+}
+
+///|
 test "polygons and paths are freeforms" {
   inspect(
     shapes(
