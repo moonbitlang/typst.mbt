@@ -703,7 +703,15 @@ fn MathReader::atoms(
     )
   } else if @library.CasesElem::of(content) is Some(cases) {
     let cells = denominator(chain)
-    let lines = Aligned(cases.children().map(c => self.cell(c, cells)))
+    let lines = cases.children().map(c => self.cell(c, cells))
+    // Typst starts the rows at the left; OMML centres an equation array's
+    // rows unless they align, so without alignment points of their own,
+    // they align at their starts.
+    let lines = if lines.iter().any(has_align_point) {
+      Aligned(lines)
+    } else {
+      Aligned(lines.map(line => Row([AlignPoint, line])))
+    }
     let delim = cases.delim(chain)
     let (open, close) = (
       delim.open().map(c => c.to_string()).unwrap_or(""),

@@ -24,14 +24,14 @@ let edge_tolerance = 0.01
 let overflow_em = 0.5
 
 ///|
-/// How far above the bottom of an exact-height line (`spcPts`) a viewer
-/// puts the baseline, in em of the line's largest text. Viewers set lines
-/// with metrics of their own, not the font's: LibreOffice uses 0.2 em for
-/// every font (measured with Avenir Next, Didot, Arial and Georgia, whose
-/// descenders run from 0.21 to 0.37 em). PowerPoint's exact spacing is not
-/// measured yet (plan §6.6); with percentage spacing it was seen to leave
-/// 0.24 em.
-let exact_descent = 0.2
+/// How far above the bottom of a line PowerPoint puts its baseline, as a
+/// share of the line's height: a quarter, for every font and size, with
+/// exact (`spcPts`) and percentage spacing alike (measured in PowerPoint
+/// 16.115 with Aptos, Calibri, Times New Roman, Georgia, Consolas and
+/// Arial at 12, 24 and 48pt, spaced 1 to 2 em; within 0.6pt). Viewers set
+/// lines with metrics of their own, not the font's; LibreOffice leaves
+/// 0.2 em instead (plan §3.2).
+let line_descent = 0.25
 
 ///|
 /// PowerPoint's single line spacing, in em of a line's largest text. It is
@@ -86,8 +86,8 @@ priv struct Paragraph {
   last : Double
   /// The number of lines PowerPoint shows, empty ones included.
   lines : Int32
-  /// How far above the bottom of an exact-height line the viewer puts its
-  /// baseline: `exact_descent` of the paragraph's largest text.
+  /// How far above the bottom of a line PowerPoint puts its baseline
+  /// (`line_descent`).
   descent : Double
   /// The top and the bottom of its ink, for a display equation, whose line
   /// PowerPoint sizes to fit it (`ParPlan::percent`).
@@ -634,13 +634,14 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
     }
     Center | Right => (centred.unwrap_or(0.0), 0.0)
   }
-  // A display equation's line is as tall as the equation is above its
-  // baseline, so that the box holds it.
+  // A display equation's line is tall enough to hold the equation above
+  // its baseline, which PowerPoint puts `line_descent` of it above its
+  // bottom.
   let display = lines[0].items[0].ctx.display
   let single = if display {
     @cmp.maximum(
       single_spacing(unit.items),
-      lines[0].y - ink_top(lines[0]) + exact_descent * size,
+      (lines[0].y - ink_top(lines[0])) / (1.0 - line_descent),
     )
   } else {
     single_spacing(unit.items)
@@ -702,11 +703,17 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
             push_run(
               pieces,
               "\u{A0}",
-              hole_run(gap_style(Some(before)), item, width),
+              gap_run(gap_style(Some(before)), item, '\u{A0}', width),
             )
+          // As wide as Typst made it: a space between words that Typst set
+          // apart, or the room of `h` or a term's separator.
           None =>
-            if spaced(before, item) {
-              push_run(pieces, " ", gap_style(Some(before)))
+            if spaced(before, item) is Some(width) {
+              push_run(
+                pieces,
+                " ",
+                gap_run(gap_style(Some(before)), item, ' ', width),
+              )
             }
         }
       } else if j == 0 && i > 0 && !rtl {
@@ -721,7 +728,7 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
           push_run(
             pieces,
             "\u{A0}",
-            hole_run(gap_style(None), item, item.x - start),
+            gap_run(gap_style(None), item, '\u{A0}', item.x - start),
           )
         }
       }
@@ -836,7 +843,7 @@ fn analyse(unit : TextUnit, equations : Array[EquationPlan?]) -> Paragraph {
     first: lines[0].y,
     last: lines[0].y + (count - 1).to_double() * spacing,
     lines: count,
-    descent: exact_descent * size,
+    descent: line_descent * spacing,
     ink: if display {
       Some((ink_top(lines[0]), ink_bottom(lines[n - 1])))
     } else {
@@ -1111,9 +1118,9 @@ fn space_between(prev : Paragraph, next : Paragraph) -> Double {
 }
 
 ///|
-/// The top of the paragraph's first line as PowerPoint sets it. The viewer
-/// puts a line's baseline its descent above the bottom of an exact-height
-/// line; a line PowerPoint sizes starts at its ink.
+/// The top of the paragraph's first line as PowerPoint sets it. PowerPoint
+/// puts a line's baseline its descent above the line's bottom; a line it
+/// sizes to an equation starts at the equation's ink.
 fn Paragraph::top(self : Paragraph) -> Double {
   match self.ink {
     Some((top, _)) => top
@@ -1303,20 +1310,28 @@ fn Hole::holds(self : Hole, baseline : Double) -> Bool {
 }
 
 ///|
-/// A no-break space as wide as an image in the text, `width` points, in
-/// the style of the text after it: PowerPoint keeps room for the picture
-/// drawn there, and wraps the text around it as Typst does.
-fn hole_run(style : RunStyle, item : Item, width : Double) -> RunStyle {
+/// A space `space` as wide as a gap in the text, `width` points, in the
+/// style of the text after it. For an image in the text it is a no-break
+/// space: PowerPoint keeps room for the picture drawn there and wraps the
+/// text around it as Typst does. Between words it is as wide as Typst set
+/// them apart.
+fn gap_run(
+  style : RunStyle,
+  item : Item,
+  space : Char,
+  width : Double,
+) -> RunStyle {
   let advance = match item.source.font.ttf() {
     Some(face) =>
-      match face.glyph_index('\u{A0}') {
+      match face.glyph_index(space) {
         Some(id) => item.source.font.x_advance(id.0).map(em => em.get())
         None => None
       }
     None => None
   }
-  // Most fonts' space is a quarter of an em.
-  let advance = advance.unwrap_or(0.25) * item.size
+  // Most fonts' space is a quarter of an em. A negative size mirrors the
+  // text; the space is as wide.
+  let advance = advance.unwrap_or(0.25) * item.size.abs()
   { ..style, tracking: width - advance, }
 }
 

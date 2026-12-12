@@ -250,7 +250,7 @@ test "matrices, vectors and cases" {
       #|oMath(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("a"))))
       #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("1")) mr(e("2"))))))
       #|oMath(d(dPr(begChr={ endChr=) e(eqArr(e("x " "&" [nor]"if" " x>0") e("0 " "&" [nor]"else")))))
-      #|oMath(d(dPr(begChr= endChr=}) e(eqArr(e("a") e("b")))))
+      #|oMath(d(dPr(begChr= endChr=}) e(eqArr(e("&" "a") e("&" "b")))))
       #|oMath(d(e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e("1") e("2")) mr(e("3") e("4"))))))
       #|warning: PowerPoint's equations have no augmentation lines
       #|
@@ -379,7 +379,7 @@ test "set rules from outside an equation reach its delimiters" {
     content=(
       #|oMath(d(dPr(begChr=[ endChr=]) e(m(mPr(mcs(mc(mcPr(count=2 mcJc=center)))) mr(e("1") e("2"))))) "+" d(e("x")))
       #|oMath(m(mPr(mcs(mc(mcPr(count=1 mcJc=center)))) mr(e("a")) mr(e("b"))))
-      #|oMath(d(dPr(begChr=[ endChr=) e(eqArr(e("a") e("b")))))
+      #|oMath(d(dPr(begChr=[ endChr=) e(eqArr(e("&" "a") e("&" "b")))))
       #|warning: PPTX export could not match an equation to its layout
       #|
     ),
@@ -469,7 +469,7 @@ test "a reversed cases' brace stays on the right" {
       ),
     ),
     content=(
-      #|oMath(d(dPr(begChr= endChr=}) e(eqArr(e("a") e("b")))))
+      #|oMath(d(dPr(begChr= endChr=}) e(eqArr(e("&" "a") e("&" "b")))))
       #|
     ),
   )

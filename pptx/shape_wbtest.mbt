@@ -333,9 +333,9 @@ test "a block's fill holds its text, inset as it is" {
     ),
     content=(
       #|roundRect 17213 10,10 77.8x23.24 fill #e6e6e6
-      #|  text "Inside a block" inset 6.83 1.88 6.83 4.63 nowrap
+      #|  text "Inside a block" inset 6.83 3.28 6.83 3.23 nowrap
       #|rect 10,46.44 280x17.24 fill #ffdc00 stroke #ff4136 1
-      #|  text "First /" inset 5 0.05 5 2.8
+      #|  text "First /" inset 5 1.45 5 1.4
       #|rect 10,76.88 42.15x13.24 fill #7fdbff
       #|text "In a box after it"
       #|
@@ -399,9 +399,9 @@ test "text in an ellipse or a rounded rectangle keeps its place in the text rect
     ),
     content=(
       #|ellipse 10,10 80x80 fill #0074d9
-      #|  text "Walk" inset 7.2 19.72 7.2 22.47
+      #|  text "Walk" inset 7.2 21.11 7.2 21.07
       #|roundRect 50000 10,103.2 200x40 fill #7fdbff
-      #|  text "A pill" inset 7.2 5.57 7.2 8.32
+      #|  text "A pill" inset 7.2 6.97 7.2 6.93
       #|
     ),
   )
@@ -419,7 +419,7 @@ test "a heading in a coloured bar is the slide's title, drawn as the bar" {
     ),
     content=(
       #|rect 0,0 400x33.93 fill #001f3f
-      #|  text "Results" inset 20 5.07 20 8.92 [title]
+      #|  text "Results" inset 20 6.98 20 7.01 [title]
       #|text "Body text."
       #|
     ),
@@ -437,7 +437,7 @@ test "a turned shape holds its turned text" {
     ),
     content=(
       #|rect 20,20 120x41.63 rot 352 fill #ffdc00
-      #|  text "A sticky note, turned eight degrees." inset 10 5.05 7.25 7.8
+      #|  text "A sticky note, turned eight degrees." inset 10 6.45 7.25 6.4
       #|
     ),
   )
@@ -519,7 +519,7 @@ test "text over part of a shape or over the page's background stays a text box" 
       ),
     ),
     content=(
-      #|box 17.03,75.05 265.94x28.78
+      #|box 17.03,76.45 265.94x28.78
       #|  par center spacing 14.39
       #|    "A long centred paragraph that wraps over two lines across the circle." Libertinus Serif 11 #000000 en
       #|
@@ -539,11 +539,11 @@ test "paragraphs of a shape share its column, centred ones too" {
     ),
     content=(
       #|rect 10,10 200x66.31 fill #ffdc00
-      #|  text "Note/A body paragraph long enough to wrap in the note." inset 5 0.05 5 2.79
+      #|  text "Note/A body paragraph long enough to wrap in the note." inset 5 1.41 5 1.4
       #|rect 10,89.51 100x19.24 fill #e6e6e6
-      #|  text "One" inset 7.2 1.05 7.2 3.8
+      #|  text "One" inset 7.2 2.45 7.2 2.4
       #|rect 110,89.51 100x19.24 fill #e6e6e6
-      #|  text "Two" inset 7.2 1.05 7.2 3.8
+      #|  text "Two" inset 7.2 2.45 7.2 2.4
       #|
     ),
   )
@@ -562,7 +562,7 @@ test "turns compare as PowerPoint stores them, and mirrors flip" {
     ),
     content=(
       #|rect 20,20 120x27.24 rot 57.3 fill #ffdc00
-      #|  text "Turned a radian" inset 10 5.05 10 7.8
+      #|  text "Turned a radian" inset 10 6.45 10 6.4
       #|rect 20,100.44 60x30 flipH fill linear 90deg [#ff4136 0%, #0074d9 100%]
       #|
     ),

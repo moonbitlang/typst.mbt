@@ -802,14 +802,14 @@ fn Line::trailing_space(self : Line) -> Double {
 }
 
 ///|
-/// Whether a space stands for the gap between two items that follow each
-/// other in reading order: they are next to each other on the line, far
-/// enough apart, and neither has a space there. The gap of an item in an
-/// inline box that the other is not in starts at the box's edge: the box's
-/// inset is no space. Items repeated to fill a line (an outline's dots)
-/// are not spaced: a space is wider than their gaps, and the line would no
-/// longer fit.
-fn Line::spaced(self : Line) -> (Item, Item) -> Bool {
+/// The width of the gap between two items that follow each other in
+/// reading order, if a space stands for it: they are next to each other on
+/// the line, far enough apart, and neither has a space there. The gap of
+/// an item in an inline box that the other is not in starts at the box's
+/// edge: the box's inset is no space. Items repeated to fill a line (an
+/// outline's dots) are not spaced: a space is wider than their gaps, and
+/// the line would no longer fit.
+fn Line::spaced(self : Line) -> (Item, Item) -> Double? {
   let items = self.items
   let n = items.length()
   let gaps = Array::makei(n - 1, i => {
@@ -820,10 +820,15 @@ fn Line::spaced(self : Line) -> (Item, Item) -> Bool {
     let (fa, fb) = (a.region.frame(), b.region.frame())
     let right = if fb.within(fa) { a.x + a.width } else { a.frame_x.right }
     let left = if fa.within(fb) { b.x } else { b.frame_x.left }
-    left - right > space_gap * @cmp.maximum(a.size, b.size) &&
-    !(repeated(i) && (repeated(i - 1) || repeated(i + 1))) &&
-    !a.text.has_suffix(" ") &&
-    !b.text.has_prefix(" ")
+    let spaced = left - right > space_gap * @cmp.maximum(a.size, b.size) &&
+      !(repeated(i) && (repeated(i - 1) || repeated(i + 1))) &&
+      !a.text.has_suffix(" ") &&
+      !b.text.has_prefix(" ")
+    if spaced {
+      Some(left - right)
+    } else {
+      None
+    }
   })
   let index = (item : Item) => {
     items.search_by(i => physical_equal(i, item)).unwrap_or(-1)
@@ -831,6 +836,10 @@ fn Line::spaced(self : Line) -> (Item, Item) -> Bool {
   (a, b) => {
     let (i, j) = (index(a), index(b))
     let k = @cmp.minimum(i, j)
-    i >= 0 && j >= 0 && (i - j).abs() == 1 && gaps[k]
+    if i >= 0 && j >= 0 && (i - j).abs() == 1 {
+      gaps[k]
+    } else {
+      None
+    }
   }
 }

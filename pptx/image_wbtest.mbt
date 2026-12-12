@@ -95,17 +95,17 @@ test "an image or a shape in a line keeps its room in the text" {
       files~,
     ),
     content=(
-      #|box 20,18.81 260x14.39
+      #|box 20,20.21 260x14.39
       #|  par left spacing 14.39
       #|    "Click " Libertinus Serif 11 #000000 en
       #|    " " Libertinus Serif 11 #000000 en tracking 19.25
       #|    " to start." Libertinus Serif 11 #000000 en
-      #|box 20,39.25 99.12x43.17
+      #|box 20,40.65 99.12x43.17
       #|  par left spacing 14.39
       #|    "Lorem ipsum dolor sit amet, consectetur " Libertinus Serif 11 #000000 en
       #|    " " Libertinus Serif 11 #000000 en tracking 19.25
       #|    " adipiscing elit." Libertinus Serif 11 #000000 en
-      #|box 20,94.23 260x14.39
+      #|box 20,95.62 260x14.39
       #|  par left spacing 14.39
       #|    "Status " Libertinus Serif 11 #000000 en
       #|    " " Libertinus Serif 11 #000000 en tracking 3.25
@@ -338,9 +338,9 @@ test "links on text, shapes and pictures go to URLs and slides" {
       #|picture png 20,20 40x20 link https://typst.app
       #|rect 20,53.2 20x10 fill #ff4136 link page 2
       #|rect 20,76.4 27.97x17.24 fill #0074d9 link https://typst.app
-      #|  text "Buy" inset 5 0.05 5 2.8 nowrap
+      #|  text "Buy" inset 5 1.45 5 1.4 nowrap
       #|rect 20,106.84 49.62x17.24 fill #0074d9 link https://typst.app
-      #|  text "Buy at A" inset 5 0.05 5 2.8 nowrap
+      #|  text "Buy at A" inset 5 1.45 5 1.4 nowrap
       #|slide 2
       #|text "Later"
       #|

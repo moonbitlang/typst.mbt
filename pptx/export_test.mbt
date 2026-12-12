@@ -634,7 +634,7 @@ test "shapes are PowerPoint's shapes, with their text and in drawing order" {
   inspect(
     between(block, "<a:bodyPr", ">"),
     content=(
-      #| wrap="none" lIns="81141" tIns="18277" rIns="81141" bIns="53201" anchor="t"
+      #| wrap="none" lIns="81141" tIns="36019" rIns="81141" bIns="35459" anchor="t"
     ),
   )
   let line = between(tree, "<p:cxnSp>", "</p:cxnSp>")
@@ -868,7 +868,9 @@ test "a table's cells carry PowerPoint's merges, margins, anchors and borders" {
   debug_inspect(warnings, content="[]")
   guard deck is Some(deck) else { fail("no deck") }
   let xml = slide_xml(deck, 0)
-  // Each slot: its attributes, its margins and anchor, and its borders.
+  // Each slot: its attributes, its margins and anchor, and its borders. A
+  // merged cell's first slot has the borders of its area's edges, the only
+  // ones PowerPoint draws for it.
   let rows = xml
     .split("<a:tr ")
     .drop(1)
@@ -892,17 +894,17 @@ test "a table's cells carry PowerPoint's merges, margins, anchors and borders" {
   inspect(
     rows.collect().join("\n--\n"),
     content=(
-      #|[gridSpan="2" rowSpan="2"|marL="101600" marT="101600" marR="101600" marB="136524" anchor="ctr"|]
+      #|[gridSpan="2" rowSpan="2"|marL="101600" marT="102160" marR="101600" marB="101600" anchor="ctr"|B]
       #|[rowSpan="2" hMerge="1"|marL="0" marT="0" marR="0" marB="0"|]
-      #|[|marL="101600" marT="38735" marR="101600" marB="32537" anchor="t"|]
+      #|[|marL="101600" marT="56477" marR="101600" marB="14795" anchor="t"|]
       #|--
       #|[gridSpan="2" vMerge="1"|marL="0" marT="0" marR="0" marB="0"|B]
       #|[hMerge="1" vMerge="1"|marL="0" marT="0" marR="0" marB="0"|B]
-      #|[|marL="101600" marT="38735" marR="101600" marB="32537" anchor="t"|B]
+      #|[|marL="101600" marT="56477" marR="101600" marB="14795" anchor="t"|B]
       #|--
-      #|[|marL="101600" marT="101600" marR="101600" marB="73660" anchor="b"|T]
+      #|[|marL="101600" marT="101600" marR="101600" marB="55918" anchor="b"|T]
       #|[|marL="0" marT="0" marR="0" marB="0" anchor="t"|T]
-      #|[|marL="101600" marT="38735" marR="101600" marB="101600" anchor="t"|T]
+      #|[|marL="101600" marT="56477" marR="101600" marB="101600" anchor="t"|T]
     ),
   )
   // An empty cell's paragraph is a 1pt end mark, with no run.
@@ -913,6 +915,36 @@ test "a table's cells carry PowerPoint's merges, margins, anchors and borders" {
     content=(
       #|<a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr sz="100"/></a:p>
     ),
+  )
+}
+
+///|
+test "a merged cell has the lines along its edges, even part of one" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(
+      #|  columns: (60pt, 60pt, 60pt),
+      #|  stroke: none,
+      #|  [a], [b], [c],
+      #|  table.cell(colspan: 2)[wide], [d],
+      #|  table.hline(start: 1, end: 2, stroke: 2pt),
+      #|  table.vline(x: 2, start: 1, stroke: 2pt),
+      #|)
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let last_row = xml.split("<a:tr ").collect()[2].to_owned()
+  let wide = last_row.split("</a:tc>").collect()[0].to_owned()
+  // The line under the second column and the one at the span's right are
+  // the merged cell's, as PowerPoint draws only those of its first slot.
+  inspect(
+    ["L", "R", "T", "B"]
+    .filter(side => wide.contains("<a:ln\{side} w=\"25400\""))
+    .join(""),
+    content="RB",
   )
 }
 

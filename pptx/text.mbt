@@ -340,7 +340,7 @@ priv struct TextUnit {
 
 ///|
 /// The place of an image or a shape in a line, in box space: it is drawn
-/// there, and the text keeps room for it (see `hole_run`).
+/// there, and the text keeps room for it (see `gap_run`).
 priv struct Hole {
   x0 : Double
   x1 : Double

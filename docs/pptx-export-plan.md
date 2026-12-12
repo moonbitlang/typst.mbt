@@ -406,7 +406,8 @@ XML.
   - A break inside an inline equation (after an operator) gets a space, so
     PowerPoint can break there.
   - A gap between two items of a line wider than 0.2em, with no space at
-    either side, becomes a space: a heading's number (`h(0.3em)`), `h`.
+    either side, becomes a space as wide as the gap (`spc` makes up the
+    difference): a heading's number (`h(0.3em)`), a term's separator, `h`.
     The gap of an item in an inline box the other is not in starts at the
     box's edge, as its inset is no space. The space keeps the next run's
     font but none of its decorations.
@@ -439,16 +440,16 @@ XML.
     as a percentage of 1.2em, at least 100%: its text lines keep their
     places, and a line with a taller equation grows instead of running
     into the line above.
-  - Viewers put the first baseline at `box top + spcPts − descent`, where
-    the descent is their own, not the font's. LibreOffice uses 0.2em for
-    every font (measured with four fonts whose descenders run from 0.21 to
-    0.37em; with it, baselines land within 0.5pt at 60pt). Third-party
-    measurements of PowerPoint 16 with percentage spacing found a
-    font-independent 0.24em. PowerPoint 16.115 with exact spacing puts the
-    baseline about 0.24 of the spacing above the line's bottom for most
-    fonts (0.27 for Avenir Next), 1 to 2pt above where 0.2em puts it at
-    20pt; the rule across spacings and sizes is not pinned down yet. The
-    export uses 0.2em (`exact_descent`).
+  - Viewers put the first baseline at `box top + line height − descent`,
+    where the descent is their own, not the font's. PowerPoint 16.115 puts
+    it a quarter of the line's height above its bottom, with exact and
+    percentage spacing alike (`line_descent`; its 100% line is 1.2em):
+    measured with Aptos, Calibri, Times New Roman, Georgia, Consolas and
+    Arial at 12, 24 and 48pt, spaced 1 to 2em, within 0.6pt. With it the
+    sample decks' lines land within 0.6pt of Typst's, where 0.2em left
+    them 2.5 to 4.5pt high. LibreOffice uses 0.2em for every font
+    (measured with four fonts whose descenders run from 0.21 to 0.37em),
+    so it sets the export's lines 0.05 to 0.1em lower than PowerPoint.
   - `spcBef` is measured from where PowerPoint puts the previous
     paragraph's last baseline (every line spaced alike), so a taller line
     doesn't make the error grow. It is clamped at 0.
@@ -661,6 +662,9 @@ XML.
     they keep no row from being as low as the table's. Covered slots are
     written as PowerPoint writes a merge: those in a span's first row
     carry its `rowSpan`, those in its first column its `gridSpan`.
+    PowerPoint draws a merged cell's borders from its first slot alone,
+    so that slot has the borders of the merged area's edges: its right
+    from the span's last column, its bottom from its last row.
   - The first row is flagged a header when all its cells are header
     cells; on later pages the repeated header is the table's first row
     again. The table takes no table style (`No Style, No Grid`):
@@ -776,7 +780,9 @@ XML.
   - An animated GIF animates in PowerPoint; Typst shows its first frame.
   - An image or a shape in a line of text (an inline `box`) keeps its
     room: a no-break space as wide as it (`spc`) stands where it is
-    drawn, so the text wraps around it as Typst wraps it.
+    drawn, so the text wraps around it as Typst wraps it. A gap between
+    words that no space glyph fills (`h`, a term's separator, a heading's
+    number) is a space as wide as Typst made it, by `spc` too.
   - WebP and `Pixel` images are encoded to PNG, converted from their ICC
     profile to sRGB (`moxcms`). Pixelated images (`scaling:
     "pixelated"`) are enlarged with whole pixels, to 512 pixels at most
@@ -819,7 +825,12 @@ XML.
       the piece after it;
     - `lr` is `m:d`, with `mid` as its separator when they are one
       character; matrices and vectors are `m:m` in their delimiters, cases
-      an `m:eqArr` after a brace; fractions are `m:f` (`skw`, `lin` with
+      an `m:eqArr` after a brace, each row aligned at its start (`&`
+      first, as Typst starts the rows at the left) unless the rows align
+      themselves; PowerPoint 16.115 spaces a matrix's columns its own
+      way, ignoring `cGp`, `cGpRule` and `cSp` (measured: wider than
+      Typst's 0.5em, the same with any of them), so none are written;
+      fractions are `m:f` (`skw`, `lin` with
       the parentheses layout puts back, `noBar` for a binomial); roots,
       accents, over/underlines (`m:bar`), braces (`m:groupChr`, with the
       annotation as a limit; under a brace, below an empty `m:eqArr` row,
@@ -1241,12 +1252,10 @@ repository.
   - a justified line that ends in `<a:br>` is not stretched (else forced
     breaks in justified paragraphs become new paragraphs);
   - `marL`/`indent` of an `rtl="1"` paragraph apply at its right;
-  - the first baseline with exact spacing is where §3.2 puts it: measure
-    PowerPoint's descent (0.2em in LibreOffice, 0.24em seen with
-    percentage spacing) with fonts of very different descenders, such as
-    Avenir Next and Arial. Also measure a line with a subscript run: in
-    LibreOffice such a line sits about 2pt higher at 18pt, probably because
-    the lowered run's descent counts;
+  - the first baseline is where §3.2 puts it (PowerPoint's descent is
+    measured: a quarter of the line). Still to measure: a line with a
+    subscript run, which in LibreOffice sits about 2pt higher at 18pt,
+    probably because the lowered run's descent counts;
   - a line with a soft-hyphen break is spaced like the others
     (LibreOffice puts the line after one about 2pt lower);
   - numbering (§3.4): a box's paragraphs with one scheme and start at a

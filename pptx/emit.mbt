@@ -405,6 +405,23 @@ fn table_frame(plan : TablePlan, id : Int32, writer : Writer) -> @slide.Shape {
         properties: Some(properties),
       }
     }
+    // PowerPoint draws a merged cell's borders from its first slot alone:
+    // they are those of the merged area's edges, the first line along each
+    // (a line may cover only part of an edge).
+    let (last_row, last_col) = (r + cell.rows - 1, c + cell.cols - 1)
+    let rows = r.until(last_row, inclusive=true).to_array()
+    let cols = c.until(last_col, inclusive=true).to_array()
+    let edge = (slots : Array[Int32], side : (Int32) -> StrokePlan?) => {
+      line_of(
+        slots.iter().map(side).find_first(s => s is Some(_)).unwrap_or(None),
+      )
+    }
+    let properties = properties.with_borders(
+      left=edge(rows, k => plan.borders[k][c].left),
+      right=edge(rows, k => plan.borders[k][last_col].right),
+      top=edge(cols, k => plan.borders[r][k].top),
+      bottom=edge(cols, k => plan.borders[last_row][k].bottom),
+    )
     let properties = match cell.fill {
       Some(fill) => properties.with_fill(fill_of(fill))
       None => properties.with_fill(NoFill)
