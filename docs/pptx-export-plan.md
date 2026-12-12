@@ -858,7 +858,16 @@ XML.
     column). An absolute `h` in an equation is in em of the equation's own
     `text` size.
 - **Code (`raw` blocks):** a monospace text box, with syntax colours as run
-  colours and lines as paragraphs.
+  colours and lines as paragraphs. A block with a fill or stroke is a shape
+  that holds the code.
+  - Code must not wrap where Typst did not: a box (or shape) whose text is
+    all code lines (`Code(true)`) does not wrap, even where it is wider than
+    its widest line. A line Typst wrapped still wraps.
+  - Known limits: the code font is a name; a viewer without it substitutes
+    a font that may not be monospace (office.mbt cannot write a run's
+    `pitchFamily` or embed fonts yet: follow-up there). Wrapped code in an
+    auto-width block with a fill is not seated in its shape: the column is
+    moved to the page by `settle`, and the shape is drawn behind it.
 - **Links** (`link.mbt`):
   - A link's destination is the one layout marks its frames with (the
     `Link` items inside its tagged block). Text inside gets a hyperlink
@@ -870,42 +879,82 @@ XML.
   - URLs stay URLs, percent-encoded where a URI cannot hold a character.
     `Position` and `Location` targets (references, outline entries,
     footnotes, `link(<label>)`) are resolved through
-    `paged_introspector()`, as in `pdf/link.mbt`, and become slide jumps;
-    a target on no page, or on the link's own slide (a footnote's marker
-    and entry, an outline on its slide), is dropped.
+    `paged_introspector()`, as in `pdf/link.mbt`, and become jumps to a
+    page (`PageLink`), which emit maps to the slide that shows it. A
+    target on no page, or on the link's own page (a footnote's marker and
+    entry, an outline on its page), is dropped, so an outer link holds. A
+    link to another page that merged subslides show goes nowhere: merging
+    drops it, and emit drops any link to the slide being written.
   - A text box or a shape whose text is all one link is clicked as a
     whole, and its text keeps its colour: a button, a caption, a line
     that is a link.
-  - `Links::slide` maps a page to its slide: every page is a slide now;
-    page selection (`--pages`) and merged subslides change only it.
+  - `Links::page` maps a position to its page; `DeckPlan::slide_of_page`
+    maps a page to its slide, which page selection (`--pages`) and merged
+    subslides change.
   - Known limit: PowerPoint draws hyperlink text in the theme's hyperlink
     colour, underlined. Keeping Typst's colour needs the
     `ahyp:hlinkClr val="tx"` extension in `a:hlinkClick`, which office.mbt
     cannot write yet (follow-up there).
 
-### 3.5 Presentation features and assembly
+### 3.5 Presentation features and assembly (`present.mbt`)
 
 - **Assembly.** Create every slide before filling any, so slide links to later
   slides resolve.
-- **Notes.** By default touying writes notes as `<pdfpc>` metadata
-  (`(t: "Note", v: ...)`). Read them through `paged_introspector()` and write
-  them with `set_notes_paragraphs_mut`.
-  - With `show-notes-on-second-screen`, the page is twice as wide and the
-    notes are drawn on it. Detect that, crop to the slide half, and take the
-    notes from the metadata.
-  - Notes for one subslide (`speaker-note(subslide: N)`) are joined when
-    subslides merge.
-- **Subslides.** `#pause`/`#uncover` produce consecutive pages for one logical
-  slide.
+- **Touying's marks.** The walker keeps each page's `<pdfpc>` metadata, in
+  order. Touying starts every page with `(t: "NewSlide")`, `(t: "Idx")`,
+  `(t: "Overlay", v: k)` and `(t: "LogicalSlide", v: n)`; notes are
+  `(t: "Note", v: text)`. A page is a later subslide of the page before
+  when both show logical slide `n` and its overlay is greater
+  (`continues`): touying freezes its slide counter on some slides (a focus
+  slide, an appendix), where the overlay starts over.
+- **Notes.** A page's notes become its slide's notes, a paragraph per line:
+  blank lines before and after each note are dropped, blank lines inside it
+  are kept. Several notes on a page are kept in order.
+  - Touying turns a note's content into markup text; that text is kept as
+    it is (no bold or lists in notes).
+  - Not handled: `show-notes-on-second-screen`, which draws the notes on a
+    page twice as wide. The page is exported as it is.
+- **Sections.** Headings, shown or hidden, are collected per page; not those
+  in page furniture or a table, the rest of a heading continued from the
+  page before, or those of a later subslide. If some
+  page has headings, all of them deeper than the outermost level used, that
+  level names sections: the last heading of that level on a page starts a
+  section at its slide (a later one on the same slide replaces it). A deck
+  of one heading level, or one where every slide repeats its section's
+  heading, has no sections. Slides before the first section are in a
+  "Default Section", as PowerPoint names it.
+- **Titles of subslides.** Touying hides a slide's heading on its first
+  subslide only, and hides what comes after a pause, headings too. A later
+  subslide looks for the heading that its first subslide's title showed,
+  not for its own hidden headings.
+- **Subslides.** `#pause`/`#uncover` produce consecutive pages for one
+  logical slide.
   - Merging them into one slide with appear animations is **opt-in**
-    (`merge_subslides`).
-  - Merge only when each step adds whole blocks or whole paragraphs at fixed
-    positions. PowerPoint animates whole shapes or paragraphs, not runs.
-  - Mid-paragraph `#pause`, `#only` (which moves content),
-    `#alternatives`, colour-changing covers and `#touying-equation` keep one
-    slide per page.
-- **Sections and metadata.** Touying sections map to PowerPoint sections. The
-  document title, author, keywords and date go into the core properties.
+    (`merge_subslides`). Without it, every page is a slide.
+  - A run of subslides merges when the last page shows all that the others
+    show: same layout and background, and the shapes of each step are
+    shapes of the last step in the same drawing order (`covers`), each
+    showing the same or fewer of its paragraphs, never fewer than at the
+    step before. Links to pages of the run are left out first. A text box
+    may grow wider when its paragraphs keep their place (a box that hugs a
+    lone display equation spans the column once text is under it); the
+    text in a shape may take more of its height.
+  - A shape that appears whole at a step is built on that click; a shape
+    shown from the first step whose paragraphs appear later has its
+    paragraphs built (`build="p"`). PowerPoint animates whole shapes or
+    paragraphs, not runs.
+  - Otherwise the pages stay slides: a mid-paragraph `#pause`, `#only`
+    (which moves content), `#alternatives`, colour-changing covers, shapes
+    that change their stacking, a shape that appears on a click with only
+    some of its text, and `#touying-equation`. The same applies to a shape
+    whose click (a link its text lifts) changes from step to step.
+  - The notes of a merged slide are the distinct notes of its pages, in
+    order; links to any of its pages go to it.
+- **Sections and metadata.** The document title, author, keywords and date go
+  into the core properties.
+- **Known limit (office.mbt):** its notes master has no slide-image or body
+  placeholder, so printed notes pages come out blank in LibreOffice (the
+  notes themselves are there, and show in the notes pane). Follow-up there.
 
 ## 4. Integration
 
@@ -1070,6 +1119,21 @@ in phase V.
     text.
   - Report the line-break difference rate per deck.
   - `handout-notes.typ` is compared with second-screen notes off.
+- **WPS Office (Mac, free):** `wpscli ppt2pdf <deck> -o <pdf>` renders a
+  deck headlessly with WPS's own layout engine, closer to PowerPoint's than
+  LibreOffice's (phase 9 used it by hand on the touying deck: text, lists,
+  code, tables and the focus slide all match Typst's page). Its limits:
+  - it is sandboxed and reads only folders such as `~/Downloads`;
+  - it draws OMML only with a math font it has: name `Cambria Math` and it
+    shows boxes, and even with its own `DejaVu Math TeX Gyre` it leaves out
+    n-ary operators and radicals, so equations are checked elsewhere;
+  - `--output-type notes-pages` prints an outline instead, so notes pages
+    are checked with LibreOffice
+    (`impress_pdf_Export:{"ExportOnlyNotesPages":...}`).
+- **Merged subslides:** the merged slide must match the last page of its run,
+  and the plan's builds are snapshot-tested (`present_wbtest.mbt`). That
+  each click shows what the matching page shows is checked by hand in a
+  slide show.
 - **Manual, before each release:** open the decks in PowerPoint (Mac and
   Windows), Keynote and Google Slides. Checklist:
   - no repair prompt;
@@ -1125,9 +1189,9 @@ in phase V.
 ## 7. Open decisions
 
 1. ~~Release `pptx@0.2.0`.~~ Done: office.mbt #676 and #677.
-2. Subslide merging: deferred to phase 9 (MVP first). The recommendation
-   stays opt-in, merging only when every step adds whole blocks and falling
-   back to one slide per page with a warning otherwise.
+2. ~~Subslide merging.~~ Decided in phase 9: opt-in, merging whole shapes
+   and paragraphs (§3.5). A slide that cannot merge stays one slide per
+   page without a warning: that is the export's normal output.
 3. Weights other than regular and bold: use the full face name (exact, but
    depends on installed fonts) or round to regular/bold (portable)?
 4. ~~Equations: keep `MathItem`s per equation during layout, or convert

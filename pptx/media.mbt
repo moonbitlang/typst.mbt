@@ -7,6 +7,7 @@
 
 ///|
 /// An image's bytes, as a picture embeds them.
+#derive(Eq)
 priv enum MediaPlan {
   /// PNG, JPEG or GIF, and the EXIF orientation (2 to 8) that the picture
   /// applies to its pixels, if any.

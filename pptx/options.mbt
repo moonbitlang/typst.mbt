@@ -12,6 +12,9 @@ pub struct PptxOptions {
   /// `auto`. Without it, an `auto` date is not written, so the same
   /// document always gives the same bytes.
   priv timestamp : Timestamp?
+  /// Whether the subslides of a logical slide become one slide on which
+  /// their steps appear on clicks.
+  priv merge_subslides : Bool
 }
 
 ///|
@@ -21,11 +24,17 @@ pub struct PptxOptions {
 ///   error instead of a warning.
 /// - `timestamp`: the creation time, used when the document's date is
 ///   `auto`.
+/// - `merge_subslides`: make the pages of one logical slide (the
+///   subslides that `#pause` and `#uncover` make in touying or polylux)
+///   one slide, on which each step's shapes and paragraphs appear on a
+///   click. Steps that change, move or hide what an earlier step showed
+///   stay one slide each.
 pub fn PptxOptions::new(
   strict~ : Bool = false,
   timestamp? : Timestamp,
+  merge_subslides~ : Bool = false,
 ) -> PptxOptions {
-  { strict, timestamp, }
+  { strict, timestamp, merge_subslides, }
 }
 
 ///|

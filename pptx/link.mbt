@@ -7,8 +7,9 @@
 priv enum LinkPlan {
   /// A web address, or any other URL.
   UrlLink(String)
-  /// A slide, by its index in the deck.
-  SlideLink(Int32)
+  /// A page, by its index in the document: the link goes to the slide
+  /// that shows it, which `emit` knows once subslides are merged.
+  PageLink(Int32)
 }
 
 ///|
@@ -18,7 +19,7 @@ priv struct Links {
   /// Where an element is in the document.
   position : (@library.Location) -> @library.PagedPosition?
   pages : Int32
-  /// The slide the links are on.
+  /// The page the links are on.
   here : Int32
 }
 
@@ -33,16 +34,15 @@ fn Links::new(document : @layout.PagedDocument) -> Links {
 }
 
 ///|
-/// The links as seen from a slide.
-fn Links::on(self : Links, slide : Int32) -> Links {
-  { ..self, here: slide, }
+/// The links as seen from a page, by its index.
+fn Links::on(self : Links, page : Int32) -> Links {
+  { ..self, here: page, }
 }
 
 ///|
-/// The slide that shows a page, from 1; `None` for a page that is not on
-/// one. Every page is a slide; page selection and merged subslides change
-/// only this.
-fn Links::slide(self : Links, page : Int64) -> Int32? {
+/// The index of a page, numbered from 1; `None` for a page that is not in
+/// the document.
+fn Links::page(self : Links, page : Int64) -> Int32? {
   if page >= 1L && page <= self.pages.to_int64() {
     Some(page.to_int() - 1)
   } else {
@@ -152,18 +152,22 @@ fn is_blank(text : String) -> Bool {
 }
 
 ///|
-/// The slide or URL of a destination; `None` for a position on no slide,
-/// and for the slide the link is on: a jump there goes nowhere, and a
+/// The page or URL of a destination; `None` for a position on no page,
+/// and for the page the link is on: a jump there goes nowhere, and a
 /// footnote's marker and its entry, a reference to a figure beside it or an
-/// outline on its own slide would only look like links.
+/// outline on its own slide would only look like links. Dropping it here
+/// lets an outer link hold (`within`), and keeps a subslide's footnote
+/// alike on each page. A link to another page that the same slide shows,
+/// once subslides are merged, is dropped when the deck is written
+/// (`Writer::slide`).
 fn Links::resolve(self : Links, dest : @library.Destination) -> LinkPlan? {
   let page = match dest {
     Url(url) => return Some(UrlLink(uri_escaped(url.0)))
     Position(position) => Some(position.page.get())
     Location(loc) => (self.position)(loc).map(p => p.page.get())
   }
-  match page.bind(page => self.slide(page)) {
-    Some(slide) if slide != self.here => Some(SlideLink(slide))
+  match page.bind(page => self.page(page)) {
+    Some(page) if page != self.here => Some(PageLink(page))
     _ => None
   }
 }

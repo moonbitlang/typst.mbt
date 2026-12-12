@@ -13,6 +13,7 @@
 
 ///|
 /// A table on a slide.
+#derive(Eq)
 priv struct TablePlan {
   /// The top left corner, in EMU.
   x : Int64
@@ -33,6 +34,7 @@ priv struct TablePlan {
 
 ///|
 /// A cell, where its spans start.
+#derive(Eq)
 priv struct CellPlan {
   row : Int32
   col : Int32
@@ -48,6 +50,7 @@ priv struct CellPlan {
 
 ///|
 /// Where a cell's text goes when the cell is taller than it.
+#derive(Eq)
 priv enum CellAnchor {
   AnchorTop
   AnchorMiddle
@@ -56,6 +59,7 @@ priv enum CellAnchor {
 
 ///|
 /// The lines along a slot's sides.
+#derive(Eq)
 priv struct Borders {
   mut left : StrokePlan?
   mut right : StrokePlan?
@@ -1200,6 +1204,7 @@ fn stack_boxes(boxes : Array[TextBoxPlan]) -> TextBoxPlan? {
     h: bottom - first.y,
     wrap: boxes.iter().any(b => b.wrap),
     typst_wrapped: boxes.iter().any(b => b.typst_wrapped),
+    code: same(b => b.code),
     widest: boxes.fold(init=0.0, (m, b) => {
       @cmp.maximum(m, b.widest + pt_of(b.x - left))
     }),

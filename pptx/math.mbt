@@ -12,6 +12,7 @@
 ///|
 /// An equation in PowerPoint's structures, each of which an OMML element
 /// writes (see `omml.mbt`).
+#derive(Eq)
 priv enum Formula {
   /// Pieces side by side.
   Row(Array[Formula])
@@ -58,6 +59,7 @@ priv enum Formula {
 }
 
 ///|
+#derive(Eq)
 priv enum FracKind {
   Bar
   Skewed
@@ -68,6 +70,7 @@ priv enum FracKind {
 
 ///|
 /// Text of an equation in one look.
+#derive(Eq)
 priv struct MathRun {
   text : String
   look : MathLook

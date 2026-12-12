@@ -521,6 +521,7 @@ priv enum PathOp {
 ///|
 /// Where a shape is on the slide, in EMU, before its rotation about its
 /// centre, which is in degrees clockwise.
+#derive(Eq)
 priv struct Placement {
   x : Int64
   y : Int64

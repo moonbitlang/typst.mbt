@@ -336,7 +336,7 @@ test "links on text, shapes and pictures go to URLs and slides" {
     content=(
       #|slide 1
       #|picture png 20,20 40x20 link https://typst.app
-      #|rect 20,53.2 20x10 fill #ff4136 link slide 2
+      #|rect 20,53.2 20x10 fill #ff4136 link page 2
       #|rect 20,76.4 27.97x17.24 fill #0074d9 link https://typst.app
       #|  text "Buy" inset 5 0.05 5 2.8 nowrap
       #|rect 20,106.84 49.62x17.24 fill #0074d9 link https://typst.app

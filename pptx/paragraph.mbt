@@ -1188,7 +1188,8 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
   let right = first.column.right + more.right + spare.right
   let widest = paragraphs.fold(init=0.0, (m, p) => @cmp.maximum(m, p.widest))
   let wraps = paragraphs.iter().any(p => p.wraps)
-  let wrap = wraps || right - left > widest + 1.0
+  let code = paragraphs.iter().all(p => p.container.kind is Code(true))
+  let wrap = wraps || (!code && right - left > widest + 1.0)
   // Turn the box's centre into place; PowerPoint turns the box about it.
   let width = right - left
   let (cx, cy) = (left + width / 2.0, top + height / 2.0)
@@ -1202,6 +1203,7 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
     rotation: normal_turn(first.angle * 180.0 / @math.PI),
     wrap,
     typst_wrapped: wraps,
+    code,
     widest,
     role: first.role,
     artifact: first.artifact,

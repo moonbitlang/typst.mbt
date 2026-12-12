@@ -17,6 +17,7 @@
 
 ///|
 /// A text box on a slide; positions and sizes in EMU.
+#derive(Eq)
 priv struct TextBoxPlan {
   /// The left edge of the box, before rotation.
   x : Int64
@@ -32,6 +33,10 @@ priv struct TextBoxPlan {
   wrap : Bool
   /// Whether Typst wrapped any of its lines.
   typst_wrapped : Bool
+  /// Whether all its text is code, whose lines PowerPoint must not wrap
+  /// where Typst did not: a viewer without the code's font draws it in a
+  /// wider one, and code wrapped in the middle of a line reads wrong.
+  code : Bool
   /// The width of its widest line, in points.
   widest : Double
   /// What the box's text is: a heading's font is the theme's heading
@@ -57,6 +62,7 @@ priv struct TextBoxPlan {
 ///|
 /// Where a text's items are in the page's drawing order: a shape drawn
 /// before the first is under all of it, one drawn after the last over it.
+#derive(Eq)
 priv struct Drawn {
   first : Int32
   last : Int32
@@ -90,6 +96,7 @@ priv enum TextRole {
 
 ///|
 /// A placeholder of the slide's layout.
+#derive(Eq)
 priv enum Placeholder {
   /// The slide's title, in a "Title Only" layout.
   Title
@@ -98,6 +105,7 @@ priv enum Placeholder {
 }
 
 ///|
+#derive(Eq)
 priv struct ParPlan {
   align : ParAlign
   /// The start margin of every line, in EMU; not negative.
@@ -118,6 +126,7 @@ priv struct ParPlan {
 }
 
 ///|
+#derive(Eq)
 priv enum ParAlign {
   Left
   Center
@@ -126,6 +135,7 @@ priv enum ParAlign {
 }
 
 ///|
+#derive(Eq)
 priv enum Piece {
   Run(String, RunStyle)
   /// A line break that PowerPoint would not make itself.
@@ -136,6 +146,7 @@ priv enum Piece {
 
 ///|
 /// An equation that PowerPoint's equations show.
+#derive(Eq)
 priv struct EquationPlan {
   formula : Formula
   /// Whether it is a block of its own.

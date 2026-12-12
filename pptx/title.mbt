@@ -23,9 +23,15 @@ priv enum LayoutPlan {
 
 ///|
 /// Make a page's title box the slide's title placeholder, and give the
-/// slide the layout that has it.
-fn plan_title(root : Block, boxes : Array[TextBoxPlan]) -> LayoutPlan {
-  let title = if shown_heading(root, boxes) is Some(k) {
+/// slide the layout that has it. `hidden` are the texts of the page's
+/// hidden headings (`hidden_headings`). Also the hidden heading that the
+/// title shows, if it shows one.
+fn plan_title(
+  hidden : Array[String],
+  boxes : Array[TextBoxPlan],
+) -> (LayoutPlan, String?) {
+  let shown = shown_heading(hidden, boxes)
+  let title = if shown is Some((k, _)) {
     Some((k, Title))
   } else if boxes.search_by(box => box.role == DocTitle && box.titles())
     is Some(k) {
@@ -33,7 +39,7 @@ fn plan_title(root : Block, boxes : Array[TextBoxPlan]) -> LayoutPlan {
   } else {
     top_heading(boxes).map(k => (k, Title))
   }
-  match title {
+  let layout = match title {
     Some((k, placeholder)) => {
       boxes[k] = boxes[k].as_title(placeholder)
       match placeholder {
@@ -43,6 +49,7 @@ fn plan_title(root : Block, boxes : Array[TextBoxPlan]) -> LayoutPlan {
     }
     None => Blank
   }
+  (layout, shown.map(found => found.1))
 }
 
 ///|
@@ -122,18 +129,19 @@ fn top_heading(boxes : Array[TextBoxPlan]) -> Int32? {
 }
 
 ///|
-/// The box that shows a hidden heading's text: touying's slide title. The
-/// page's last hidden heading is the slide's, and those before it are its
-/// section's. The box may number the heading.
-fn shown_heading(root : Block, boxes : Array[TextBoxPlan]) -> Int32? {
-  let headings = []
-  hidden_headings(root, headings)
+/// The box that shows a hidden heading's text, and the heading: touying's
+/// slide title. The page's last hidden heading is the slide's, and those
+/// before it are its section's. The box may number the heading.
+fn shown_heading(
+  headings : Array[String],
+  boxes : Array[TextBoxPlan],
+) -> (Int32, String)? {
   for heading in headings.rev_iter() {
     let found = boxes.search_by(box => {
       box.one_paragraph() && shows(box.text(), heading)
     })
-    if found is Some(_) {
-      return found
+    if found is Some(k) {
+      return Some((k, heading))
     }
   }
   None
@@ -194,14 +202,26 @@ fn TextBoxPlan::text(self : TextBoxPlan) -> String {
 /// two texts read: a heading's plain text has straight quotes where the
 /// page shows curly ones, and a theme may show it in capitals.
 fn plain(text : String) -> String {
+  let folded = StringBuilder()
+  for c in text.to_lower() {
+    folded.write_char(
+      match c {
+        '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => '\''
+        '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' => '"'
+        c => c
+      },
+    )
+  }
+  squeezed(folded.to_string())
+}
+
+///|
+/// Text without its invisible characters and with each run of white space
+/// as one space, without space at its ends.
+fn squeezed(text : String) -> String {
   let out = StringBuilder()
   let mut space = false
-  for c in text.to_lower() {
-    let c = match c {
-      '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' => '\''
-      '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{201F}' => '"'
-      c => c
-    }
+  for c in text {
     match c {
       '\u{AD}' | '\u{200B}' => ()
       ' ' | '\t' | '\n' | '\u{A0}' | '\u{2028}' => space = true

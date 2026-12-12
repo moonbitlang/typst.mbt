@@ -25,6 +25,7 @@ fn emit(plan : DeckPlan) -> Bytes raise @presentation.PptxError {
     )
   }
   for i, slide in plan.slides {
+    let writer = { fonts: plan.fonts, slides: plan.slide_of_page, here: i, }
     let current = deck.slide_at(i)
     let first_id = current.next_shape_id()
     let shapes = []
@@ -32,21 +33,59 @@ fn emit(plan : DeckPlan) -> Bytes raise @presentation.PptxError {
       let id = first_id + j
       shapes.push(
         match shape {
-          TextBox(text) => text_box(text, id, plan.fonts)
-          Geom(geom) => geom_shape(geom, id, plan.fonts)
-          Picture(picture) => picture_shape(deck, i, picture, id)
-          Table(table) => table_frame(table, id, plan.fonts)
+          TextBox(text) => text_box(text, id, writer)
+          Geom(geom) => geom_shape(geom, id, writer)
+          Picture(picture) => picture_shape(deck, i, picture, id, writer)
+          Table(table) => table_frame(table, id, writer)
         },
       )
     }
-    deck.update_slide_mut(i, {
+    let filled : @slide.Slide = {
       ..current,
       background: slide.background.map(background),
       shapes: [..current.shapes, ..shapes],
-    })
+    }
+    deck.update_slide_mut(
+      i,
+      if slide.builds.is_empty() {
+        filled
+      } else {
+        filled.with_animations(timeline(slide.builds, first_id))
+      },
+    )
+    if !slide.notes.is_empty() {
+      deck.set_notes_mut(i, slide.notes.join("\n"))
+    }
+  }
+  if !plan.sections.is_empty() {
+    deck.set_sections_mut(
+      plan.sections.map(section => {
+        title: section.title,
+        start: section.start,
+      }),
+    )
   }
   deck.set_core_properties_mut(core_properties(plan.properties))
   Bytes::from_array(deck.save())
+}
+
+///|
+/// The clicks of a slide: what appears on a click appears at once, in
+/// drawing order. `first_id` is the id of the slide's first shape.
+fn timeline(builds : Array[BuildPlan], first_id : Int32) -> @slide.Timeline {
+  let mut timeline = @slide.Timeline::new()
+  let mut click = 0
+  for build in builds {
+    let id = first_id + build.shape
+    let effect : @slide.AnimEffect = Entrance(Appear)
+    timeline = if build.click != click {
+      click = build.click
+      timeline.on_click(effect, id, paragraph?=build.paragraph)
+    } else {
+      timeline.with_previous(effect, id, paragraph?=build.paragraph)
+    }
+  }
+  timeline
 }
 
 ///|
@@ -178,11 +217,7 @@ fn core_properties(properties : PropertiesPlan) -> @presentation.CoreProperties 
 }
 
 ///|
-fn text_box(
-  plan : TextBoxPlan,
-  id : Int32,
-  fonts : ThemeFonts?,
-) -> @slide.Shape {
+fn text_box(plan : TextBoxPlan, id : Int32, writer : Writer) -> @slide.Shape {
   let box = @slide.AutoShape::textbox(
     id~,
     name="TextBox \{id - 1}",
@@ -195,8 +230,8 @@ fn text_box(
   let box = {
     ..box,
     transform: box.transform.map(t => turned(t, plan.rotation)),
-    text_body: Some(text_body(plan, fonts, (0L, 0L, 0L, 0L))),
-    hyperlink: plan.link.map(click),
+    text_body: Some(text_body(plan, writer, (0L, 0L, 0L, 0L))),
+    hyperlink: writer.click(plan.link),
   }
   AutoShape(
     match plan.placeholder {
@@ -244,7 +279,7 @@ fn turned(transform : @slide.Transform, rotation : Double) -> @slide.Transform {
 /// top, right and bottom edges.
 fn text_body(
   plan : TextBoxPlan,
-  fonts : ThemeFonts?,
+  writer : Writer,
   insets : (Int64, Int64, Int64, Int64),
 ) -> @slide.TextBody {
   let (left, top, right, bottom) = insets
@@ -262,7 +297,7 @@ fn text_body(
     body_properties: Some(properties),
     list_style: None,
     paragraphs: plan.paragraphs.map(par => {
-      paragraph(par, fonts, placeholder=plan.placeholder is Some(_))
+      paragraph(par, writer, placeholder=plan.placeholder is Some(_))
     }),
     extension: [],
   }
@@ -271,11 +306,7 @@ fn text_body(
 ///|
 /// A table: its grid, its cells with their spans, text, fills, borders
 /// and margins. It takes no table style: everything it shows is its own.
-fn table_frame(
-  plan : TablePlan,
-  id : Int32,
-  fonts : ThemeFonts?,
-) -> @slide.Shape {
+fn table_frame(plan : TablePlan, id : Int32, writer : Writer) -> @slide.Shape {
   let n_rows = plan.rows.length()
   let n_cols = plan.cols.length()
   // The cell that covers each slot.
@@ -369,7 +400,7 @@ fn table_frame(
             bottom=Some(Emu(seat.bottom)),
           ),
           Some({
-            ..text_body(seat.text, fonts, (0L, 0L, 0L, 0L)),
+            ..text_body(seat.text, writer, (0L, 0L, 0L, 0L)),
             body_properties: Some(@slide.BodyProperties::default()),
           }),
         )
@@ -418,7 +449,7 @@ fn table_frame(
 
 ///|
 /// A rectangle, an ellipse, a line or a freeform, and the text in it.
-fn geom_shape(plan : GeomPlan, id : Int32, fonts : ThemeFonts?) -> @slide.Shape {
+fn geom_shape(plan : GeomPlan, id : Int32, writer : Writer) -> @slide.Shape {
   let at = plan.at
   let transform = turned(
     @slide.Transform::new(
@@ -483,7 +514,7 @@ fn geom_shape(plan : GeomPlan, id : Int32, fonts : ThemeFonts?) -> @slide.Shape 
       effects: None,
       start: None,
       end: None,
-      hyperlink: plan.link.map(click),
+      hyperlink: writer.click(plan.link),
       extension: [],
     })
   }
@@ -504,11 +535,11 @@ fn geom_shape(plan : GeomPlan, id : Int32, fonts : ThemeFonts?) -> @slide.Shape 
     text_body: plan.text.map(seat => {
       text_body(
         seat.text,
-        fonts,
+        writer,
         (seat.left, seat.top, seat.right, seat.bottom),
       )
     }),
-    hyperlink: plan.link.map(click),
+    hyperlink: writer.click(plan.link),
     extension: [],
   }
   AutoShape(
@@ -527,6 +558,7 @@ fn picture_shape(
   slide : Int32,
   plan : PicturePlan,
   id : Int32,
+  writer : Writer,
 ) -> @slide.Shape raise @presentation.PptxError {
   let at = plan.at
   let name = "Picture \{id - 1}"
@@ -590,16 +622,51 @@ fn picture_shape(
       ),
     ),
     geometry,
-    hyperlink: plan.link.map(click),
+    hyperlink: writer.click(plan.link),
   })
 }
 
 ///|
+/// What a slide's shapes are written with.
+priv struct Writer {
+  /// The theme's fonts, which runs in them refer to.
+  fonts : ThemeFonts?
+  /// The slide that shows each page.
+  slides : Array[Int32]
+  /// The slide being written.
+  here : Int32
+}
+
+///|
+/// The slide that shows a page, for a link to it; `None` for the slide
+/// being written, where a jump goes nowhere.
+fn Writer::slide(self : Writer, page : Int32) -> Int32? {
+  let slide = self.slides[page]
+  guard slide != self.here else { None }
+  Some(slide)
+}
+
+///|
 /// What clicking a shape or picture does.
-fn click(link : LinkPlan) -> @slide.ShapeHyperlink {
+fn Writer::click(self : Writer, link : LinkPlan?) -> @slide.ShapeHyperlink? {
   match link {
-    UrlLink(url) => @slide.ShapeHyperlink::external(url)
-    SlideLink(slide) => @slide.ShapeHyperlink::to_slide(slide)
+    Some(UrlLink(url)) => Some(@slide.ShapeHyperlink::external(url))
+    Some(PageLink(page)) =>
+      self.slide(page).map(@slide.ShapeHyperlink::to_slide)
+    None => None
+  }
+}
+
+///|
+/// Where a run's link goes.
+fn Writer::hyperlink(
+  self : Writer,
+  link : LinkPlan?,
+) -> @slide.HyperlinkTarget? {
+  match link {
+    Some(UrlLink(url)) => Some(ExternalUrl(url))
+    Some(PageLink(page)) => self.slide(page).map(slide => InternalSlide(slide))
+    None => None
   }
 }
 
@@ -675,10 +742,12 @@ fn line_of(stroke : StrokePlan?) -> @oxml.Stroke {
 ///|
 fn paragraph(
   plan : ParPlan,
-  fonts : ThemeFonts?,
+  writer : Writer,
   placeholder~ : Bool,
 ) -> @slide.Paragraph {
-  let run = (style : RunStyle) => run_properties(style, fonts, full=placeholder)
+  let run = (style : RunStyle) => {
+    run_properties(style, writer, full=placeholder)
+  }
   let content : Array[@slide.ParagraphContent] = plan.pieces.map(piece => {
     match piece {
       Run(text, style) =>
@@ -808,10 +877,10 @@ fn auto_number(scheme : NumberScheme) -> @slide.AutoNumType {
 /// drew every character of the run with it.
 fn run_properties(
   style : RunStyle,
-  fonts : ThemeFonts?,
+  writer : Writer,
   full~ : Bool,
 ) -> @slide.RunProperties {
-  let (latin, ea, cs) = match fonts {
+  let (latin, ea, cs) = match writer.fonts {
     Some(fonts) if fonts.minor == style.font => ("+mn-lt", "+mn-ea", "+mn-cs")
     Some(fonts) if fonts.major == style.font => ("+mj-lt", "+mj-ea", "+mj-cs")
     _ => (style.font, style.font, style.font)
@@ -846,12 +915,7 @@ fn run_properties(
     complex_script: Some(cs),
     fill: Some(SolidFill(color_of(style.color))),
     highlight: style.highlight.map(c => color_of(over_white(c))),
-    hyperlink_target: style.link.map(link => {
-      match link {
-        UrlLink(url) => ExternalUrl(url)
-        SlideLink(slide) => InternalSlide(slide)
-      }
-    }),
+    hyperlink_target: writer.hyperlink(style.link),
   }
 }
 

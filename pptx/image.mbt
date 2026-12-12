@@ -3,6 +3,7 @@
 
 ///|
 /// A picture on a slide.
+#derive(Eq)
 priv struct PicturePlan {
   media : MediaPlan
   /// Where the picture's visible part is: its kind is a rectangle, or a

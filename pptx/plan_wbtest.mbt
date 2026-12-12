@@ -8,6 +8,7 @@ fn page(width : Double, height : Double, fill? : @library.Paint) -> PageModel {
     fill,
     root: Block::new(Root, None),
     links: Links::none(),
+    pdfpc: [],
   }
 }
 

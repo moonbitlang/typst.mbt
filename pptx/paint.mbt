@@ -46,6 +46,7 @@ priv struct StopPlan {
 
 ///|
 /// A line: a shape's outline or a straight line.
+#derive(Eq)
 priv struct StrokePlan {
   paint : FillPlan
   /// In EMU.

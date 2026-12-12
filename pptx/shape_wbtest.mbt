@@ -97,7 +97,7 @@ fn placement_text(at : Placement) -> String {
 fn link_text(link : LinkPlan?) -> String {
   match link {
     Some(UrlLink(url)) => " link \{url}"
-    Some(SlideLink(slide)) => " link slide \{slide + 1}"
+    Some(PageLink(page)) => " link page \{page + 1}"
     None => ""
   }
 }

@@ -978,3 +978,75 @@ test "an equation is PowerPoint's, with its text for other viewers" {
     ),
   )
 }
+
+///|
+test "merged subslides appear on clicks, with notes, sections and links" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 200pt, height: 300pt, margin: 10pt)
+      #|#let mark(n) = [#metadata((t: "NewSlide")) <pdfpc>#metadata((t: "LogicalSlide", v: n)) <pdfpc>]
+      #|#let upto(step, at, body) = if step >= at { body } else { hide(body) }
+      #|#for step in (1, 2, 3) {
+      #|  mark(1)
+      #|  [= Intro]
+      #|  [== Plan]
+      #|  link((page: 3, x: 0pt, y: 0pt))[First.]
+      #|  parbreak()
+      #|  upto(step, 2)[Second.]
+      #|  upto(step, 3)[#rect(fill: red)[Box]]
+      #|  [#metadata((t: "Note", v: "Go slowly.")) <pdfpc>]
+      #|  pagebreak(weak: true)
+      #|}
+      #|#mark(2)
+      #|== Next
+      #|#link((page: 2, x: 0pt, y: 0pt))[Back.]
+    ),
+    options=@pptx.PptxOptions::new(merge_subslides=true),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  inspect(deck.slide_count(), content="2")
+  debug_inspect(
+    deck.sections(),
+    content=(
+      #|[{ title: "Intro", start: 0 }]
+    ),
+  )
+  // Notes slides are in the package's order: one per slide here.
+  let notes = deck
+    .notes_slides()
+    .map(notes => {
+      let xml = @utf8.decode(Bytes::from_array(notes.serialize()))
+      between(xml, "<a:t>", "</a:t>")
+    })
+  debug_inspect(notes, content="[\"Go slowly.\"]")
+  let first = slide_xml(deck, 0)
+  inspect(
+    between(first, "<p:cNvPr id=\"4\"", "</p:sp>").contains(
+      "<a:t>Second.</a:t>",
+    ),
+    content="true",
+  )
+  // The second paragraph of the text, then the box, each on a click.
+  inspect(
+    first.contains("<p:bldP spid=\"4\" grpId=\"1\" build=\"p\"/>"),
+    content="true",
+  )
+  inspect(
+    between(first, "<p:pRg ", "/>"),
+    content=(
+      #|st="1" end="1"
+    ),
+  )
+  inspect(first.contains("<p:spTgt spid=\"5\"/>"), content="true")
+  // A link to another page of the slide goes nowhere; one from the next
+  // slide goes to it.
+  inspect(first.contains("hlinkClick"), content="false")
+  let second = slide_xml(deck, 1)
+  debug_inspect(
+    deck.hyperlink_target(1, between(second, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(InternalSlide(0))
+    ),
+  )
+}

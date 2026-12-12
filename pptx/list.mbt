@@ -11,6 +11,7 @@
 
 ///|
 /// The bullet or number of a paragraph in a list.
+#derive(Eq)
 priv enum Marker {
   /// A list item's paragraph after its first.
   NoMarker
@@ -23,6 +24,7 @@ priv enum Marker {
 
 ///|
 /// How a marker differs from the text after it; `None` where it does not.
+#derive(Eq)
 priv struct MarkerStyle {
   font : String?
   /// The size, in percent of the text's.

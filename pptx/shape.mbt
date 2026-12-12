@@ -3,6 +3,7 @@
 
 ///|
 /// A shape on a slide.
+#derive(Eq)
 priv struct GeomPlan {
   kind : GeomKind
   at : Placement
@@ -22,6 +23,7 @@ priv struct GeomPlan {
 
 ///|
 /// Text in a shape, and its distances from the shape's edges, in EMU.
+#derive(Eq)
 priv struct Seat {
   text : TextBoxPlan
   left : Int64
@@ -592,7 +594,10 @@ fn seat_text(
     return None
   }
   Some({
-    text: { ..box, wrap: box.typst_wrapped || width > box.widest + 1.0, },
+    text: {
+      ..box,
+      wrap: box.typst_wrapped || (!box.code && width > box.widest + 1.0),
+    },
     left,
     top: if cell {
       top

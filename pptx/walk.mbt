@@ -34,6 +34,10 @@ priv struct PageModel {
   root : Block
   /// What the document's links point to.
   links : Links
+  /// The page's marks for pdfpc (`<pdfpc>` metadata), which presentation
+  /// packages (touying, polylux) write: speaker notes and which logical
+  /// slide the page shows.
+  pdfpc : Array[@library.Value]
 }
 
 ///|
@@ -55,6 +59,8 @@ priv struct Walker {
   on_page : Map[@library.Location, Block]
   /// The number of frame items drawn so far on the current page.
   mut drawn : Int32
+  /// The current page's `<pdfpc>` metadata, in document order.
+  pdfpc : Array[@library.Value]
 }
 
 ///|
@@ -67,6 +73,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
     by_loc: Map([]),
     on_page: Map([]),
     drawn: 0,
+    pdfpc: [],
   }
   let links = Links::new(document)
   let pages : Array[PageModel] = document
@@ -91,6 +98,7 @@ fn walk(document : @layout.PagedDocument) -> Array[PageModel] {
         fill: page.fill_or_transparent(),
         root: walker.root,
         links: links.on(index),
+        pdfpc: walker.pdfpc.copy(),
       }
     })
     .collect()
@@ -107,6 +115,7 @@ fn Walker::start_page(self : Walker) -> Unit {
   self.root = Block::new(Root, None)
   self.on_page.clear()
   self.drawn = 0
+  self.pdfpc.clear()
   let open = self.stack.copy()
   self.stack.clear()
   for entry in open {
@@ -184,13 +193,17 @@ fn Walker::visit_frame(
           None => self.visit_frame(group.frame, inner)
         }
       }
-      Tag(Start(elem, flags)) =>
+      Tag(Start(elem, flags)) => {
+        if flags.introspectable && pdfpc_mark(elem) is Some(value) {
+          self.pdfpc.push(value)
+        }
         if flags.tagged && classify(elem, self.current().kind) is Some(kind) {
           let block = Block::new(kind, Some(elem))
           block.start = Some(region)
           block.start_at = pos
           self.push(block)
         }
+      }
       Tag(End(loc, _, flags)) => if flags.tagged { self.close(loc) }
       Text(_) | Shape(_, _) | Image(_, _, _) | Link(_, _) => {
         self.current().children.push(
@@ -475,4 +488,15 @@ fn classify(elem : @library.Content, parent : BlockKind) -> BlockKind? {
   } else {
     None
   }
+}
+
+///|
+/// The value of `<pdfpc>` metadata.
+fn pdfpc_mark(elem : @library.Content) -> @library.Value? {
+  guard elem.label() is Some(label) &&
+    label.resolve() == "pdfpc" &&
+    @library.MetadataElem::of(elem) is Some(metadata) else {
+    return None
+  }
+  Some(metadata.value())
 }

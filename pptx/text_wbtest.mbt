@@ -155,7 +155,7 @@ fn style_str(style : RunStyle) -> String {
   }
   match style.link {
     Some(UrlLink(url)) => parts.push("link \{url}")
-    Some(SlideLink(slide)) => parts.push("link slide \{slide + 1}")
+    Some(PageLink(page)) => parts.push("link page \{page + 1}")
     None => ()
   }
   if style.highlight is Some(color) {
@@ -1806,9 +1806,9 @@ test "a link inside a link is the inner one's, and the rest the outer one's" {
       #|slide 1
       #|box 20,15.05 260x14.39 nowrap
       #|  par left spacing 14.39
-      #|    "Intro to " Libertinus Serif 11 #000000 en link slide 2
+      #|    "Intro to " Libertinus Serif 11 #000000 en link page 2
       #|    "Typst" Libertinus Serif 11 #000000 en link https://typst.app
-      #|    " .............................................. ⁠2" Libertinus Serif 11 #000000 en link slide 2
+      #|    " .............................................. ⁠2" Libertinus Serif 11 #000000 en link page 2
       #|box 20,35.49 260x14.39
       #|  par left spacing 14.39
       #|    "B" Libertinus Serif 11 #000000 en link https://b.org
@@ -1882,7 +1882,7 @@ test "links are on their runs, and point to URLs or slides" {
       #|    "See " Libertinus Serif 11 #000000 en
       #|    "the Typst site" Libertinus Serif 11 #000000 en link https://typst.app
       #|    " or " Libertinus Serif 11 #000000 en
-      #|    "the next slide" Libertinus Serif 11 #000000 en link slide 2
+      #|    "the next slide" Libertinus Serif 11 #000000 en link page 2
       #|    "." Libertinus Serif 11 #000000 en
       #|slide 2
       #|box 20,13.07 260x19.94 heading [title]
@@ -1891,7 +1891,7 @@ test "links are on their runs, and point to URLs or slides" {
       #|box 20,33.23 260x14.39
       #|  par left spacing 14.39
       #|    "Back to " Libertinus Serif 11 #000000 en
-      #|    "the start" Libertinus Serif 11 #000000 en link slide 1
+      #|    "the start" Libertinus Serif 11 #000000 en link page 1
       #|    "." Libertinus Serif 11 #000000 en
       #|
     ),
@@ -1945,6 +1945,79 @@ test "an inline fraction has its text's size; tall delimiters keep a display equ
       #|    " here." Libertinus Serif 11 #000000 en
       #|  par center spacing 25.45 before 11
       #|    display "𝑥 = (𝑎; 𝑏; 𝑐)" NewComputerModernMath 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
+test "a code block is monospace text in its block, a paragraph per line" {
+  let markup =
+    #|#set page(width: 300pt, height: 200pt, margin: 10pt)
+    #|#show raw.where(block: true): block.with(fill: luma(240), inset: 8pt, radius: 4pt, width: 100%)
+    #|```rust
+    #|fn main() {
+    #|	let x = 1; // one
+    #|}
+    #|```
+    #|Inline `let y` too.
+  // The tab is the spaces Typst lays it out as (`raw.tab-size`). The
+  // lines Typst kept whole stay whole: a viewer without the font draws
+  // the code wider.
+  inspect(
+    shapes(markup),
+    content=(
+      #|roundRect 8421 10,10 280x47.5 fill #f0f0f0
+      #|  text "fn main() {/  let x = 1; // one/}" inset 6.83 2.87 6.83 5.07 nowrap
+      #|text "Inline let y too."
+      #|
+    ),
+  )
+  inspect(
+    boxes(markup),
+    content=(
+      #|box 18,14.04 264x37.22 nowrap
+      #|  par left spacing 12.41
+      #|    "fn" DejaVu Sans Mono 8.8 #d73948 en
+      #|    " " DejaVu Sans Mono 8.8 #000000 en
+      #|    "main" DejaVu Sans Mono 8.8 #4b69c6 en
+      #|    "() {" DejaVu Sans Mono 8.8 #000000 en
+      #|  par left spacing 12.41
+      #|    "  " DejaVu Sans Mono 8.8 #000000 en
+      #|    "let" DejaVu Sans Mono 8.8 #d73948 en
+      #|    " x " DejaVu Sans Mono 8.8 #000000 en
+      #|    "=" DejaVu Sans Mono 8.8 #d73948 en
+      #|    " " DejaVu Sans Mono 8.8 #000000 en
+      #|    "1" DejaVu Sans Mono 8.8 #b60157 en
+      #|    "; " DejaVu Sans Mono 8.8 #000000 en
+      #|    "// one" DejaVu Sans Mono 8.8 #74747c en
+      #|  par left spacing 12.41
+      #|    "}" DejaVu Sans Mono 8.8 #000000 en
+      #|box 10,65.75 280x14.39
+      #|  par left spacing 14.39
+      #|    "Inline " Libertinus Serif 11 #000000 en
+      #|    "let y" DejaVu Sans Mono 8.8 #000000 en
+      #|    " too." Libertinus Serif 11 #000000 en
+      #|
+    ),
+  )
+}
+
+///|
+test "a line of code that Typst wrapped wraps in PowerPoint too" {
+  inspect(
+    shapes(
+      (
+        #|#set page(width: 200pt, height: 200pt, margin: 10pt)
+        #|#show raw.where(block: true): block.with(fill: luma(240), inset: 8pt, width: 100%)
+        #|```
+        #|let x = 1 // a comment that is far too long for one line
+        #|```
+      ),
+    ),
+    content=(
+      #|rect 10,10 180x35.09 fill #f0f0f0
+      #|  text "let x = 1 // a comment that is far too long for one line" inset 8 4.04 5.8 6.24
       #|
     ),
   )

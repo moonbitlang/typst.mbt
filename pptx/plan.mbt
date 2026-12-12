@@ -27,6 +27,10 @@ priv struct DeckPlan {
   properties : PropertiesPlan
   /// The theme's fonts; `None` keeps the template's.
   fonts : ThemeFonts?
+  /// The slide that shows each page.
+  slide_of_page : Array[Int32]
+  /// Where the deck's sections start, in order.
+  sections : Array[SectionPlan]
 }
 
 ///|
@@ -36,6 +40,11 @@ priv struct SlidePlan {
   layout : LayoutPlan
   /// The slide's shapes, in drawing order.
   shapes : Array[ShapePlan]
+  /// The speaker notes, a paragraph each.
+  notes : Array[String]
+  /// What appears on clicks, in order, when the slide is the subslides of
+  /// a page.
+  builds : Array[BuildPlan]
 }
 
 ///|
@@ -122,6 +131,11 @@ fn plan_deck(
   let master_background = if shared { fills[0] } else { None }
   let media = Media::new()
   let columns = table_columns(pages)
+  let marks = pages.map(page => PageMarks::of(page.pdfpc))
+  // The hidden heading that the first subslide of a slide shows as its
+  // title. Touying hides the heading on that subslide only, and hides what
+  // comes after a pause, headings too: the later subslides show its title.
+  let mut slide_title = None
   let slides = pages.mapi((i, page) => {
     let fit = page_fit(page.size, width, height)
     let geoms = plan_shapes(page, fit, warnings)
@@ -129,7 +143,18 @@ fn plan_deck(
     let pictures = plan_pictures(page, fit, media, warnings)
     let boxes = plan_text(page, fit, geoms, tables.slots, warnings)
     let seated = seat_cells(boxes, tables, geoms, pictures)
-    let layout = plan_title(page.root, boxes)
+    let later = continues(marks, i)
+    let hidden = if later {
+      slide_title.map(title => [title]).unwrap_or([])
+    } else {
+      let own = []
+      hidden_headings(page.root, own)
+      own
+    }
+    let (layout, title) = plan_title(hidden, boxes)
+    if !later {
+      slide_title = title
+    }
     let hosted = hosts(geoms, boxes, pictures, tables.plans, seated)
     let shapes = []
     for i, box in boxes {
@@ -173,8 +198,24 @@ fn plan_deck(
         c => c
       }
     })
-    { background: if shared { None } else { fills[i] }, layout, shapes, }
+    {
+      background: if shared {
+        None
+      } else {
+        fills[i]
+      },
+      layout,
+      shapes,
+      notes: [],
+      builds: [],
+    }
   })
+  let (slides, slide_of_page, sections) = present(
+    pages,
+    marks,
+    slides,
+    options.merge_subslides,
+  )
   {
     width,
     height,
@@ -182,6 +223,8 @@ fn plan_deck(
     slides,
     properties: plan_properties(info, options),
     fonts: theme_fonts(slides),
+    slide_of_page,
+    sections,
   }
 }
 
