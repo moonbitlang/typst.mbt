@@ -107,7 +107,9 @@ Measure performance changes using [bench/README.md](bench/README.md); use
 - **PPTX export:** Read [the plan](docs/pptx-export-plan.md). Keep
   office.mbt types in `pptx/emit.mbt`. Run the `pptx` stage (frames against
   the re-opened deck, no goldens) and `scripts/ci/pptx_validate.sh` (schema
-  validation of the probes in `tests/pptx`, needs .NET 8).
+  validation of the probes in `tests/pptx`, needs .NET 8). On macOS with
+  PowerPoint, run `scripts/pptx_powerpoint.sh` after changing placement
+  (see [tests/pptx/README.md](tests/pptx/README.md)).
 - **CLI and watch:** Keep OS access in the kit/platform layer or its existing
   `async/fs` integration, not the synchronous engine. See the bridge
   contract in [kit/watcher/notify.mbt](kit/watcher/notify.mbt). Run
