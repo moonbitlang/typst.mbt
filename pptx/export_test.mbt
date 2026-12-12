@@ -165,15 +165,15 @@ test "content that is not exported yet is reported once per kind" {
     (
       #|Some text. #rect() #rect()
       #|#pagebreak()
-      #|#table(columns: 2)[a][b]
-      #|#table(columns: 2)[c][d]
+      #|$ a + b $
+      #|$ c + d $
     ),
   )
   inspect(deck is Some(_), content="true")
   debug_inspect(
     warnings,
     content=(
-      #|["PPTX export does not support tables yet"]
+      #|["PPTX export does not support equations yet"]
     ),
   )
 }
@@ -181,7 +181,7 @@ test "content that is not exported yet is reported once per kind" {
 ///|
 test "strict export turns warnings into errors" {
   let (deck, warnings, errors) = export_markup(
-    "#table(stroke: none)[a]",
+    "$ a $",
     options=@pptx.PptxOptions::new(strict=true),
   )
   inspect(deck is Some(_), content="false")
@@ -189,7 +189,7 @@ test "strict export turns warnings into errors" {
   debug_inspect(
     errors,
     content=(
-      #|["PPTX export does not support tables yet"]
+      #|["PPTX export does not support equations yet"]
     ),
   )
 }
@@ -280,7 +280,7 @@ test "the same document gives the same bytes" {
 
 ///|
 test "warnings point at the content and strict errors keep the location" {
-  let report = @doc.Document([@doc.Markup("#table[a]\n\n#rect()")]).compile_paged(
+  let report = @doc.Document([@doc.Markup("$ a $\n\n#rect()")]).compile_paged(
     @doc.DocWorld::in_memory(),
   )
   let lenient = report.pptx()
@@ -772,6 +772,161 @@ test "pictures embed their media once, cropped, rounded and linked" {
     between(pictures[2], "<a:blip ", "</a:blip>"),
     content=(
       #|r:embed="rId3"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId4"/></a:ext></a:extLst>
+    ),
+  )
+}
+
+///|
+test "a table is a graphic frame with PowerPoint's table, spans and borders" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(
+      #|  columns: (60pt, 60pt, 60pt),
+      #|  fill: (x, y) => if y == 0 { blue },
+      #|  table.header(table.cell(rowspan: 2)[A], table.cell(colspan: 2)[B]),
+      #|  [c], [d],
+      #|)
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  let frame = between(xml, "<p:graphicFrame>", "<a:tblGrid>")
+  inspect(
+    [
+      between(frame, "<p:cNvPr ", "/>"),
+      between(frame, "<p:xfrm>", "</p:xfrm>"),
+      between(frame, "<a:tblPr", "</a:tblPr>"),
+      between(xml, "<a:tblGrid>", "</a:tblGrid>"),
+    ].join("\n"),
+    content=(
+      #|id="2" name="Table 1"
+      #|<a:off x="254000" y="254000"/><a:ext cx="2286000" cy="564845"/>
+      #| firstRow="1"><a:tableStyleId>{2D5ABB26-0587-4C30-8999-92F81FD0307C}</a:tableStyleId>
+      #|<a:gridCol w="762000"/><a:gridCol w="762000"/><a:gridCol w="762000"/>
+    ),
+  )
+  // Each slot: its spans or merges, its text and its fill.
+  let rows = xml
+    .split("<a:tr ")
+    .drop(1)
+    .map(row => {
+      row
+      .to_owned()
+      .split("</a:tc>")
+      .filter(cell => cell.contains("<a:tc"))
+      .map(cell => {
+        let attrs = between(cell.to_owned(), "<a:tc", ">")
+        let text = cell
+          .split("<a:t>")
+          .drop(1)
+          .map(t => between(t.to_owned(), "", "</a:t>"))
+          .collect()
+          .join("")
+        let fill = if cell.contains(
+            "<a:srgbClr val=\"0074D9\"/></a:solidFill></a:tcPr>",
+          ) {
+          " blue"
+        } else {
+          ""
+        }
+        "[\{attrs.trim()}|\{text}\{fill}]"
+      })
+      .collect()
+      .join(" ")
+    })
+  inspect(
+    rows.collect().join("\n"),
+    content=(
+      #|[rowSpan="2"|A blue] [gridSpan="2"|B blue] [hMerge="1"|]
+      #|[vMerge="1"|] [|] [|]
+      #|[|c] [|d] [|]
+    ),
+  )
+}
+
+///|
+test "a table's cells carry PowerPoint's merges, margins, anchors and borders" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(
+      #|  columns: (60pt, 60pt, 60pt),
+      #|  rows: (20pt, 20pt, 30pt),
+      #|  inset: 8pt,
+      #|  stroke: (x, y) => if y == 2 { (top: 2pt + red) },
+      #|  table.cell(colspan: 2, rowspan: 2, align: horizon)[Big], [r0], [r1],
+      #|  table.cell(align: bottom)[a], [], [c],
+      #|)
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let xml = slide_xml(deck, 0)
+  // Each slot: its attributes, its margins and anchor, and its borders.
+  let rows = xml
+    .split("<a:tr ")
+    .drop(1)
+    .map(row => {
+      row
+      .to_owned()
+      .split("</a:tc>")
+      .filter(cell => cell.contains("<a:tc"))
+      .map(cell => {
+        let cell = cell.to_owned()
+        let attrs = between(cell, "<a:tc", ">").trim()
+        let pr = between(cell, "<a:tcPr", ">")
+        let lines = ["L", "R", "T", "B"]
+          .filter(side => cell.contains("<a:ln\{side} w=\"25400\""))
+          .join("")
+        "[\{attrs}|\{pr.trim()}|\{lines}]"
+      })
+      .collect()
+      .join("\n")
+    })
+  inspect(
+    rows.collect().join("\n--\n"),
+    content=(
+      #|[gridSpan="2" rowSpan="2"|marL="101600" marT="101600" marR="101600" marB="136524" anchor="ctr"|]
+      #|[rowSpan="2" hMerge="1"|marL="0" marT="0" marR="0" marB="0"|]
+      #|[|marL="101600" marT="38735" marR="101600" marB="32537" anchor="t"|]
+      #|--
+      #|[gridSpan="2" vMerge="1"|marL="0" marT="0" marR="0" marB="0"|B]
+      #|[hMerge="1" vMerge="1"|marL="0" marT="0" marR="0" marB="0"|B]
+      #|[|marL="101600" marT="38735" marR="101600" marB="32537" anchor="t"|B]
+      #|--
+      #|[|marL="101600" marT="101600" marR="101600" marB="73660" anchor="b"|T]
+      #|[|marL="0" marT="0" marR="0" marB="0" anchor="t"|T]
+      #|[|marL="101600" marT="38735" marR="101600" marB="101600" anchor="t"|T]
+    ),
+  )
+  // An empty cell's paragraph is a 1pt end mark, with no run.
+  let last_row = xml.split("<a:tr ").collect()[3].to_owned()
+  let empty = last_row.split("</a:tc>").collect()[1].to_owned()
+  inspect(
+    between(empty, "<a:txBody>", "</a:txBody>"),
+    content=(
+      #|<a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr sz="100"/></a:p>
+    ),
+  )
+}
+
+///|
+test "a link in a table's cell is a hyperlink" {
+  let (deck, warnings, _) = export_markup(
+    (
+      #|#set page(width: 300pt, height: 200pt, margin: 20pt)
+      #|#table(columns: 2, [Docs], [See #link("https://typst.app")[typst.app].])
+    ),
+  )
+  debug_inspect(warnings, content="[]")
+  guard deck is Some(deck) else { fail("no deck") }
+  let cell = between(slide_xml(deck, 0), "<a:t>Docs</a:t>", "</a:tbl>")
+  debug_inspect(
+    deck.hyperlink_target(0, between(cell, "<a:hlinkClick r:id=\"", "\"")),
+    content=(
+      #|Some(ExternalUrl("https://typst.app"))
     ),
   )
 }

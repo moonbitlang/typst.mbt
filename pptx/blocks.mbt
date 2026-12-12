@@ -24,8 +24,11 @@ priv struct Block {
   /// The region the block's start tag is in. Layout puts it where the
   /// block's frame begins, even when the block draws nothing, so it shows
   /// which frame a cell's content went into. `None` for the root and for
-  /// continuations.
+  /// continuations, but for the rest of a broken cell, whose frame is laid
+  /// out where the cell goes on its page.
   mut start : Region?
+  /// Where the start tag is in its region: a table cell's top left corner.
+  mut start_at : @library.Point
   children : Array[Child]
 }
 
@@ -204,7 +207,14 @@ priv enum InlineKind {
 
 ///|
 fn Block::new(kind : BlockKind, elem : @library.Content?) -> Block {
-  { kind, elem, continued: false, start: None, children: [], }
+  {
+    kind,
+    elem,
+    continued: false,
+    start: None,
+    start_at: @library.Point::zero(),
+    children: [],
+  }
 }
 
 ///|
@@ -218,13 +228,15 @@ fn Block::span(self : Block) -> @syntax.Span {
 
 ///|
 /// An empty copy of the block, for its continuation on another page or
-/// after an overlapping tag closed it.
-fn Block::continuation(self : Block) -> Block {
+/// after an overlapping tag closed it. `start`: where layout put the rest of
+/// it, a broken cell's frame on the next page.
+fn Block::continuation(self : Block, start : Region?) -> Block {
   {
     kind: self.kind,
     elem: self.elem,
     continued: true,
-    start: None,
+    start,
+    start_at: @library.Point::zero(),
     children: [],
   }
 }

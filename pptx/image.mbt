@@ -29,8 +29,8 @@ priv struct Crop {
 ///|
 /// The pictures on a page, in drawing order.
 ///
-/// Images in tables and equations wait for their phases, as their shapes
-/// do (plan §5).
+/// Images in equations wait for their phase, as their shapes do (plan
+/// §5). An image in a table's cell is a picture over the table.
 fn plan_pictures(
   page : PageModel,
   fit : PageFit,
@@ -55,7 +55,7 @@ fn collect_pictures(
 ) -> Unit {
   for child in block.children {
     match child {
-      Sub({ kind: Equation(_) | Table | TableCell(_), .. }) => ()
+      Sub({ kind: Equation(_), .. }) => ()
       Sub(sub) =>
         collect_pictures(
           sub,
@@ -222,7 +222,7 @@ fn plan_picture(
       (RectGeom, at)
     }
   }
-  let crop = {
+  let crop : Crop = {
     left: x0 / w * 100.0,
     top: y0 / h * 100.0,
     right: (w - x1) / w * 100.0,

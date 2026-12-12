@@ -35,6 +35,7 @@ fn emit(plan : DeckPlan) -> Bytes raise @presentation.PptxError {
           TextBox(text) => text_box(text, id, plan.fonts)
           Geom(geom) => geom_shape(geom, id, plan.fonts)
           Picture(picture) => picture_shape(deck, i, picture, id)
+          Table(table) => table_frame(table, id, plan.fonts)
         },
       )
     }
@@ -265,6 +266,154 @@ fn text_body(
     }),
     extension: [],
   }
+}
+
+///|
+/// A table: its grid, its cells with their spans, text, fills, borders
+/// and margins. It takes no table style: everything it shows is its own.
+fn table_frame(
+  plan : TablePlan,
+  id : Int32,
+  fonts : ThemeFonts?,
+) -> @slide.Shape {
+  let n_rows = plan.rows.length()
+  let n_cols = plan.cols.length()
+  // The cell that covers each slot.
+  let owner = Array::makei(n_rows, _ => Array::make(n_cols, -1))
+  for k, cell in plan.cells {
+    for r in cell.row..<(cell.row + cell.rows) {
+      for c in cell.col..<(cell.col + cell.cols) {
+        owner[r][c] = k
+      }
+    }
+  }
+  // An empty slot's paragraph is as small as PowerPoint allows, with no
+  // margins, so that it keeps no row from being as low as the table's (a
+  // gutter's).
+  let empty : @slide.TableCell = {
+    ..@slide.TableCell::empty(),
+    text_body: Some({
+      body_properties: Some(@slide.BodyProperties::default()),
+      list_style: None,
+      paragraphs: [
+        {
+          ..@slide.Paragraph::of_text(""),
+          content: [],
+          end_run_properties: Some({
+            ..@slide.RunProperties::default(),
+            font_size: Some(Pt(1.0)),
+          }),
+        },
+      ],
+      extension: [],
+    }),
+  }
+  let slot = (r : Int32, c : Int32) => {
+    let sides = plan.borders[r][c]
+    let properties = @slide.TableCellProperties::default()
+      .with_borders(
+        left=line_of(sides.left),
+        right=line_of(sides.right),
+        top=line_of(sides.top),
+        bottom=line_of(sides.bottom),
+      )
+      .with_margins(
+        left=Some(Emu(0)),
+        right=Some(Emu(0)),
+        top=Some(Emu(0)),
+        bottom=Some(Emu(0)),
+      )
+    guard owner[r][c] is k && k >= 0 else {
+      return { ..empty, properties: Some(properties), }
+    }
+    let cell = plan.cells[k]
+    // A slot that a cell's span covers. As PowerPoint writes them, those
+    // in the cell's first row span its rows, and those in its first
+    // column its columns.
+    guard cell.row == r && cell.col == c else {
+      return {
+        ..empty,
+        grid_span: if c == cell.col {
+          cell.cols
+        } else {
+          1
+        },
+        row_span: if r == cell.row {
+          cell.rows
+        } else {
+          1
+        },
+        h_merge: c > cell.col,
+        v_merge: r > cell.row,
+        properties: Some(properties),
+      }
+    }
+    let properties = match cell.fill {
+      Some(fill) => properties.with_fill(fill_of(fill))
+      None => properties.with_fill(NoFill)
+    }
+    let properties = properties.with_anchor(
+      match cell.anchor {
+        AnchorTop => AnchorTop
+        AnchorMiddle => AnchorCenter
+        AnchorBottom => AnchorBottom
+      },
+    )
+    let (properties, text_body) = match cell.text {
+      Some(seat) =>
+        (
+          properties.with_margins(
+            left=Some(Emu(seat.left)),
+            right=Some(Emu(seat.right)),
+            top=Some(Emu(seat.top)),
+            bottom=Some(Emu(seat.bottom)),
+          ),
+          Some({
+            ..text_body(seat.text, fonts, (0L, 0L, 0L, 0L)),
+            body_properties: Some(@slide.BodyProperties::default()),
+          }),
+        )
+      None => (properties, empty.text_body)
+    }
+    {
+      ..empty,
+      grid_span: cell.cols,
+      row_span: cell.rows,
+      text_body,
+      properties: Some(properties),
+    }
+  }
+  let rows = plan.rows.mapi((r, height) => {
+    @slide.TableRow::of_cells(
+      (0).until(n_cols).map(c => slot(r, c)).to_array(),
+      height=Emu(height),
+    )
+  })
+  let table = @slide.Table::of_rows(rows, col_widths=plan.cols.map(w => Emu(w)))
+  let properties : @slide.TableProperties = {
+    ..@slide.TableProperties::default().with_style(NoStyleNoGrid),
+    first_row: if plan.header {
+      Some(true)
+    } else {
+      None
+    },
+    last_row: if plan.footer {
+      Some(true)
+    } else {
+      None
+    },
+  }
+  GraphicFrame(
+    @slide.GraphicFrame::of_table(
+      id~,
+      name="Table \{id - 1}",
+      x=Emu(plan.x),
+      y=Emu(plan.y),
+      cx=Emu(plan.cols.fold(init=0L, (a, b) => a + b)),
+      cy=Emu(plan.rows.fold(init=0L, (a, b) => a + b)),
+      { ..table, properties: Some(properties), },
+    ),
+  )
 }
 
 ///|

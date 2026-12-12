@@ -48,6 +48,9 @@ priv struct TextBoxPlan {
   /// Where clicking the box goes, when all its text is one link (see
   /// `lift_link`).
   link : LinkPlan?
+  /// The table cell its text is in, if the cell is PowerPoint's (an index
+  /// into the page's `CellSlot`s).
+  cell : Int32?
   paragraphs : Array[ParPlan]
 }
 
@@ -260,6 +263,9 @@ priv struct TextUnit {
   container : Block
   /// The cell the paragraph is in.
   cell : Block?
+  /// The cell, if it is PowerPoint's (an index into the page's
+  /// `CellSlot`s).
+  mut slot : Int32?
   role : TextRole
   /// Whether the paragraph is page furniture (see `Context::artifact`).
   artifact : Bool
@@ -323,6 +329,7 @@ fn plan_text(
   page : PageModel,
   fit : PageFit,
   shapes : Array[GeomPlan],
+  slots : Array[CellSlot],
   warnings : Warnings,
 ) -> Array[TextBoxPlan] {
   let collector = {
@@ -354,6 +361,14 @@ fn plan_text(
     link: None,
   }
   collector.walk(page.root, page.root, ctx)
+  // The text of a cell of PowerPoint's table is on what the table draws
+  // over it, not on what is under the table.
+  let floor = (unit : TextUnit) => {
+    match unit.slot {
+      Some(k) => slots[k].order - 1
+      None => -1
+    }
+  }
   // Lines, and the pieces of lines that are set apart.
   let entries = []
   for entry in collector.entries {
@@ -361,8 +376,10 @@ fn plan_text(
       Unit(unit) if !unit.items.is_empty() => {
         unit.rtl = base_rtl(unit.items)
         unit.lines = split_lines(unit.items, unit.rtl, unit.rules)
+        unit.slot = unit.cell.bind(cell => slot_of(slots, cell))
+        let above = floor(unit)
         for part in split_at_leaps(unit) {
-          for held in split_at_surfaces(part, shapes) {
+          for held in split_at_surfaces(part, shapes, above) {
             for piece in split_at_gaps(held) {
               entries.push(Unit(piece))
             }
@@ -380,14 +397,15 @@ fn plan_text(
       None
     }
   })
-  assign_columns(units, page.root, page.size, fit)
+  assign_columns(units, page.root, page.size, fit, slots)
   // Paragraphs, stacked into boxes.
-  let surfaces = units.map(unit => surface(unit, shapes))
+  let surfaces = units.map(unit => surface(unit, shapes, floor(unit)))
   fit_to_surfaces(units, surfaces, shapes)
   let paragraphs = plan_markers(
     units.mapi((i, unit) => {
       ..analyse(unit),
       surface: surfaces[i].map(k => shapes[k].order),
+      slot: units[i].slot,
     }),
   )
   let boxes = []
@@ -678,6 +696,7 @@ fn TextUnit::new(
     framed: false,
     container,
     cell: ctx.cell,
+    slot: None,
     role,
     artifact: ctx.artifact,
     list: ctx.list,

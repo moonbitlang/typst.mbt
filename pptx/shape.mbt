@@ -33,8 +33,9 @@ priv struct Seat {
 ///|
 /// The shapes on a page, in drawing order.
 ///
-/// Decorations are properties of the text; equations and tables keep
-/// their lines until their phases (plan §5).
+/// Decorations are properties of the text; equations keep their lines
+/// until their phase (plan §5). A table's lines and fills are here too,
+/// until `plan_tables` takes those its cells draw.
 fn plan_shapes(
   page : PageModel,
   fit : PageFit,
@@ -57,7 +58,7 @@ fn collect_shapes(
 ) -> Unit {
   for i, child in block.children {
     match child {
-      Sub({ kind: Equation(_) | Table | TableCell(_), .. }) => ()
+      Sub({ kind: Equation(_), .. }) => ()
       Sub(sub) => {
         let within = within.enter(sub, links)
         collect_shapes(sub, within, links, fit, warnings, out)
@@ -66,12 +67,15 @@ fn collect_shapes(
         ()
       Leaf({ item: Shape(shape, span), pos, region, order, }) => {
         let span = if span.is_detached() { block.span() } else { span }
+        // Layout draws a table's sides as lines and its fills as cells'
+        // rectangles, however thin (`plan_tables` takes them).
         if plan_shape(
             shape,
             Affine::of_item(region, pos, fit),
             order,
             span,
             warnings,
+            rules=!(block.kind is Table),
           )
           is Some(plan) {
           let plan = { ..plan, backdrop: within.backdrop, link: within.link, }
@@ -150,6 +154,7 @@ fn plan_shape(
   order : Int32,
   span : @syntax.Span,
   warnings : Warnings,
+  rules~ : Bool = true,
 ) -> GeomPlan? {
   let outline = outline_of(shape.geometry)
   // A line has no inside to fill, and is as thick as the map makes it
@@ -173,18 +178,17 @@ fn plan_shape(
   })
   guard fill is Some(_) || stroke is Some(_) else { return None }
   let (kind, at) = place(outline, map)
-  Some(
-    as_rule({
-      kind,
-      at,
-      fill,
-      stroke,
-      order,
-      backdrop: false,
-      link: None,
-      text: None,
-    }),
-  )
+  let plan = {
+    kind,
+    at,
+    fill,
+    stroke,
+    order,
+    backdrop: false,
+    link: None,
+    text: None,
+  }
+  Some(if rules { as_rule(plan) } else { plan })
 }
 
 ///|
@@ -262,16 +266,24 @@ fn Placement::same(self : Placement, other : Placement) -> Bool {
 /// The shape a paragraph is drawn on, an index into `shapes`: the last
 /// drawn before it whose box holds each of its items, turned as the text
 /// is. The page's background holds no text.
-fn surface(unit : TextUnit, shapes : Array[GeomPlan]) -> Int32? {
-  surface_of(unit.items, shapes)
+fn surface(unit : TextUnit, shapes : Array[GeomPlan], above : Int32) -> Int32? {
+  surface_of(unit.items, shapes, above)
 }
 
 ///|
-fn surface_of(items : Array[Item], shapes : Array[GeomPlan]) -> Int32? {
+///
+/// Only shapes drawn after `above` count: the text of a cell of
+/// PowerPoint's table is on the table, not on what is under the table.
+fn surface_of(
+  items : Array[Item],
+  shapes : Array[GeomPlan],
+  above : Int32,
+) -> Int32? {
   let first = Drawn::of(items).first
   let mut found = None
   for k, shape in shapes {
     if shape.order < first &&
+      shape.order > above &&
       !shape.backdrop &&
       shape.kind is (RectGeom | RoundRectGeom(_) | EllipseGeom | CustomGeom(_)) &&
       items.iter().all(item => shape.at.holds_item(item)) {
@@ -289,9 +301,10 @@ fn surface_of(items : Array[Item], shapes : Array[GeomPlan]) -> Int32? {
 fn split_at_surfaces(
   unit : TextUnit,
   shapes : Array[GeomPlan],
+  above : Int32,
 ) -> Array[TextUnit] {
   guard unit.par is None && unit.lines.length() > 1 else { return [unit] }
-  let surfaces = unit.lines.map(line => surface_of(line.items, shapes))
+  let surfaces = unit.lines.map(line => surface_of(line.items, shapes, above))
   let pieces = [[unit.lines[0]]]
   for i in 1..<unit.lines.length() {
     if surfaces[i] != surfaces[i - 1] {
@@ -413,28 +426,36 @@ fn Placement::contains(self : Placement, x : Double, y : Double) -> Bool {
 /// shape its text is drawn on, when no other text box is on the shape and
 /// no other shape is drawn over the text in between (the text of a shape
 /// is drawn with it), and the box fits (`seat`).
+///
+/// Boxes `seated` in tables' cells are not on the slide; the tables are
+/// drawn over what is under them.
 fn hosts(
   shapes : Array[GeomPlan],
   boxes : Array[TextBoxPlan],
   pictures : Array[PicturePlan],
+  tables : Array[TablePlan],
+  seated : Array[Bool],
 ) -> Array[(Int32, Seat)?] {
   let index : Map[Int32, Int32] = Map([])
   for k, shape in shapes {
     index[shape.order] = k
   }
   boxes.mapi((i, box) => {
-    guard box.surface is Some(order) && index.get(order) is Some(k) else {
+    guard !seated[i] &&
+      box.surface is Some(order) &&
+      index.get(order) is Some(k) else {
       return None
     }
     let host = shapes[k]
     let alone = (0)
       .until(boxes.length())
-      .all(j => j == i || !host.at.overlaps(boxes[j]))
+      .all(j => j == i || seated[j] || !host.at.overlaps(boxes[j]))
     let between = (order : Int32, at : Placement) => {
       order > host.order && order < box.drawn.last && at.overlaps(box)
     }
     let covered = shapes.iter().any(other => between(other.order, other.at)) ||
-      pictures.iter().any(picture => between(picture.order, picture.at))
+      pictures.iter().any(picture => between(picture.order, picture.at)) ||
+      tables.iter().any(table => between(table.order, table.at()))
     guard alone && !covered && host.seat(box) is Some(seat) else { return None }
     Some((k, seat))
   })
@@ -454,19 +475,37 @@ fn GeomPlan::seat(self : GeomPlan, box : TextBoxPlan) -> Seat? {
     (box.placeholder is None || self.at.h <= 3L * box.h) else {
     return None
   }
-  // Half a point.
-  let tol = 6350L
   let (left, top, right, bottom) = self.insets(box)
   // From the shape's text rectangle, which is smaller than its box for an
   // ellipse and a rounded rectangle.
   let (dx, dy) = self.text_rect()
-  let (left, top, right, bottom) = (
-    left - dx,
-    top - dy,
-    right - dx,
-    bottom - dy,
+  seat_text(
+    box,
+    (left - dx, top - dy, right - dx, bottom - dy),
+    self.at.w - 2L * dx,
+    false,
   )
-  guard top >= -tol && bottom >= -tol else { return None }
+}
+
+///|
+/// Where a box's text goes in a box `inner` wide whose sides are `insets`
+/// (left, top, right, bottom) from the text box's: there, narrowed where
+/// that moves no line. `None` when it does not fit: the text box's top or
+/// bottom is outside, or narrowing would move a line or rewrap the text.
+/// `cell`: the box is a table cell's text. PowerPoint wraps it whatever
+/// the box says, so lines Typst did not wrap get all the room there is and
+/// a line wider than the cell does not fit; its top and bottom are the
+/// cell's to settle (see `seat_in_cell`).
+fn seat_text(
+  box : TextBoxPlan,
+  insets : (Int64, Int64, Int64, Int64),
+  inner : Int64,
+  cell : Bool,
+) -> Seat? {
+  // Half a point.
+  let tol = 6350L
+  let (left, top, right, bottom) = insets
+  guard cell || (top >= -tol && bottom >= -tol) else { return None }
   let cut_left = @cmp.maximum(0L, -left)
   let cut_right = @cmp.maximum(0L, -right)
   let anchors = box.paragraphs.map(par => {
@@ -476,9 +515,12 @@ fn GeomPlan::seat(self : GeomPlan, box : TextBoxPlan) -> Seat? {
       (Center, _) => Center
     }
   })
-  // Text Typst wrapped keeps its width: PowerPoint fits whole spaces.
+  // Text Typst wrapped keeps its width: PowerPoint fits whole spaces. A
+  // cell's text may lose the room a box of wrapping text gets beyond its
+  // lines (`spare_em`): the cell's side holds it.
+  let spare = if cell { emu(spare_em * box.em()) } else { 0L }
   let keeps = if box.typst_wrapped {
-    cut_left <= tol && cut_right <= tol
+    cut_left <= tol + spare && cut_right <= tol + spare
   } else {
     anchors
     .iter()
@@ -492,13 +534,13 @@ fn GeomPlan::seat(self : GeomPlan, box : TextBoxPlan) -> Seat? {
   }
   guard keeps else { return None }
   let (left, right) = (@cmp.maximum(0L, left), @cmp.maximum(0L, right))
-  let inner = self.at.w - 2L * dx
   let widest = emu(box.widest)
   // A line alone in its column reads as aligned to its start; centred in
   // the shape with room around it, it is centred, as a person would set
-  // it.
+  // it. A cell's column is its own, and says how its text is aligned.
   let (box, anchors) = match box.paragraphs {
-    [par] if !box.typst_wrapped &&
+    [par] if !cell &&
+      !box.typst_wrapped &&
       anchors is [Left] &&
       !par.pieces.iter().any(piece => piece is LineBreak(_)) &&
       (inner - left - widest - left).abs() <= tol &&
@@ -514,9 +556,28 @@ fn GeomPlan::seat(self : GeomPlan, box : TextBoxPlan) -> Seat? {
   let (left, right) = if box.typst_wrapped {
     (left, right)
   } else if anchors.all(a => a is Left) {
-    (left, if room(left, left) { left } else { @cmp.minimum(right, left) })
+    let right = if room(left, left) {
+      left
+    } else if cell {
+      0L
+    } else {
+      @cmp.minimum(right, left)
+    }
+    (left, right)
   } else if anchors.all(a => a is Right) {
-    (if room(right, right) { right } else { @cmp.minimum(left, right) }, right)
+    let left = if room(right, right) {
+      right
+    } else if cell {
+      0L
+    } else {
+      @cmp.minimum(left, right)
+    }
+    (left, right)
+  } else if anchors.all(a => a is Center) &&
+    (left - right).abs() <= tol &&
+    cell &&
+    !room(left, right) {
+    (0L, 0L)
   } else if anchors.all(a => a is Center) && (left - right).abs() <= tol {
     let inset = @cmp.minimum(@cmp.minimum(left, right), default_inset)
     (inset, inset)
@@ -524,12 +585,25 @@ fn GeomPlan::seat(self : GeomPlan, box : TextBoxPlan) -> Seat? {
     (left, right)
   }
   let width = (inner - left - right).to_double() / emu_per_pt
+  // A line Typst did not wrap that is wider than the cell would wrap
+  // there. (Justified lines may be narrower than their text.)
+  guard !cell || box.typst_wrapped || width + pt_of(tol) >= box.widest else {
+    return None
+  }
   Some({
     text: { ..box, wrap: box.typst_wrapped || width > box.widest + 1.0, },
     left,
-    top: @cmp.maximum(0L, top),
+    top: if cell {
+      top
+    } else {
+      @cmp.maximum(0L, top)
+    },
     right,
-    bottom: @cmp.maximum(0L, bottom),
+    bottom: if cell {
+      bottom
+    } else {
+      @cmp.maximum(0L, bottom)
+    },
   })
 }
 

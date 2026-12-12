@@ -23,8 +23,15 @@ fn boxes(markup : String, files? : Map[String, Bytes]) -> String raise {
       out.write_string("slide \{i + 1}\n")
     }
     for shape in slide.shapes {
-      if shape.text() is Some(text) {
-        dump_box(text, out)
+      match shape {
+        Table(table) =>
+          for cell in table.cells {
+            if cell.text is Some(seat) {
+              out.write_string("cell \{cell.row},\{cell.col}: ")
+              dump_box(seat.text, out)
+            }
+          }
+        _ => if shape.text() is Some(text) { dump_box(text, out) }
       }
     }
   }
@@ -244,12 +251,12 @@ test "a forced break between letters stays forced where the next word would not 
       ),
     ),
     content=(
-      #|box 15,10.05 52.31x28.78 nowrap
+      #|cell 0,0: box 15,10.05 52.31x28.78
       #|  par left spacing 14.39
       #|    "Alice Smith" Libertinus Serif 11 #000000 en
       #|    <br>
       #|    "CEO" Libertinus Serif 11 #000000 en
-      #|box 77.31,10.05 5.42x14.39 nowrap
+      #|cell 0,1: box 77.31,10.05 5.42x14.39
       #|  par left spacing 14.39
       #|    "b" Libertinus Serif 11 #000000 en
       #|
@@ -332,7 +339,7 @@ test "a paragraph that starts with an inline box wraps in its column" {
       #|box 10,5.05 182.75x57.56
       #|  par left spacing 14.39
       #|    "Note: Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magnam aliquam quaerat." Libertinus Serif 11 #000000 en
-      #|box 15,73.65 75.02x14.39 nowrap
+      #|cell 0,0: box 15,73.65 75.02x14.39
       #|  par left spacing 14.39
       #|    "New feature text" Libertinus Serif 11 #000000 en
       #|
@@ -838,7 +845,7 @@ test "a label without a paragraph in its list's box stays text" {
       #|    "Nested first" Libertinus Serif 11 #000000 en
       #|  par left spacing 14.39 indent -13.03 no-marker
       #|    "4." Libertinus Serif 11 #000000 en
-      #|box 28.03,70.36 17.83x14.39 nowrap
+      #|cell 0,0: box 28.03,70.36 17.83x14.39
       #|  par left spacing 14.39 no-marker
       #|    "Cell" Libertinus Serif 11 #000000 en
       #|box 10,91.62 200x14.39
@@ -969,16 +976,16 @@ test "table cells, headers and footers get boxes of their own" {
       #|box 20,1.81 160x14.39
       #|  par left spacing 14.39
       #|    "Head" Libertinus Serif 11 #000000 en
-      #|box 25,20.05 5.03x14.39 nowrap
+      #|cell 0,0: box 25,20.05 5.03x14.39
       #|  par left spacing 14.39
       #|    "a" Libertinus Serif 11 #000000 en
-      #|box 40.03,20.05 5.42x14.39 nowrap
+      #|cell 0,1: box 40.03,20.05 5.57x14.39
       #|  par left spacing 14.39
       #|    "b" Libertinus Serif 11 #000000 en
-      #|box 25,37.29 4.71x14.39 nowrap
+      #|cell 1,0: box 25,37.29 5.03x14.39
       #|  par left spacing 14.39
       #|    "c" Libertinus Serif 11 #000000 en
-      #|box 40.03,37.29 5.57x14.39 nowrap
+      #|cell 1,1: box 40.03,37.29 5.57x14.39
       #|  par left spacing 14.39
       #|    "d" Libertinus Serif 11 #000000 en
       #|box 20,62.73 160x28.78
@@ -1300,10 +1307,10 @@ test "text in a block or cell keeps inside its inset" {
       #|box 17.22,101.04 135.55x28.78
       #|  par center spacing 14.39
       #|    "Centred text in an inset block that wraps" Libertinus Serif 11 #000000 en
-      #|box 15,146.86 67.9x57.56
+      #|cell 0,0: box 15,146.86 82.75x57.56
       #|  par left spacing 14.39
       #|    "Lorem ipsum dolor sit amet, consectetur adipiscing elit." Libertinus Serif 11 #000000 en
-      #|box 105,146.86 80x71.95
+      #|cell 0,1: box 105,146.86 80x71.95
       #|  par justify spacing 14.39
       #|    "Lorem ipsum do{shy}lor sit amet, con{shy}sectetur adipisc{shy}ing elit, sed do eiusmod tempor." Libertinus Serif 11 #000000 en
       #|

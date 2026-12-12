@@ -139,7 +139,7 @@ fn Walker::push(self : Walker, block : Block) -> Unit {
 ///|
 /// Open a continuation of a block that was closed or left elsewhere.
 fn Walker::reopen(self : Walker, entry : (@library.Location?, Block)) -> Unit {
-  let block = entry.1.continuation()
+  let block = entry.1.continuation(None)
   self.current().children.push(Sub(block))
   self.remember(entry.0, block)
   self.stack.push((entry.0, block))
@@ -188,6 +188,7 @@ fn Walker::visit_frame(
         if flags.tagged && classify(elem, self.current().kind) is Some(kind) {
           let block = Block::new(kind, Some(elem))
           block.start = Some(region)
+          block.start_at = pos
           self.push(block)
         }
       Tag(End(loc, _, flags)) => if flags.tagged { self.close(loc) }
@@ -211,6 +212,8 @@ fn Walker::visit_detached(
 ) -> Unit {
   let depth = self.stack.length()
   let detached = Block::new(Detached(parent.location), None)
+  // The rest of a broken cell is laid out where the cell goes on this page.
+  detached.start = Some(region)
   // A float or a footnote entry is drawn apart from the flow around it, so
   // it goes at the page root. The rest of a broken cell stays in its table.
   let in_cell = self.by_loc.get(parent.location)
@@ -295,7 +298,7 @@ fn Walker::attach(self : Walker, block : Block, targets : Array[Block]) -> Unit 
             targets.push(parent)
           }
           (_, Some(parent)) => {
-            let continued = parent.continuation()
+            let continued = parent.continuation(detached.start)
             continued.children.append(children)
             kept.push(Child::Sub(continued))
           }
@@ -321,7 +324,7 @@ fn Walker::resolve_late(self : Walker, block : Block) -> Unit {
     guard child is Sub(sub) else { continue }
     self.resolve_late(sub)
     if sub.kind is Detached(loc) && self.by_loc.get(loc) is Some(parent) {
-      let continued = parent.continuation()
+      let continued = parent.continuation(sub.start)
       continued.children.append(sub.children)
       block.children[i] = Sub(continued)
     }

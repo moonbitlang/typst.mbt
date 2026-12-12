@@ -84,8 +84,10 @@ fn TextBoxPlan::titles(self : TextBoxPlan) -> Bool {
 }
 
 ///|
+/// One paragraph, not turned and not in a table's cell: a heading in a
+/// cell heads the cell, not the slide.
 fn TextBoxPlan::one_paragraph(self : TextBoxPlan) -> Bool {
-  self.paragraphs.length() == 1 && self.rotation == 0.0
+  self.paragraphs.length() == 1 && self.rotation == 0.0 && self.cell is None
 }
 
 ///|

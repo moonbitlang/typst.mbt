@@ -27,6 +27,7 @@ fn shapes(markup : String, files? : Map[String, Bytes]) -> String raise {
         TextBox(text) => out.write_string("text \{quoted(text)}\n")
         Geom(geom) => dump_geom(geom, out)
         Picture(picture) => dump_picture(picture, out)
+        Table(table) => dump_table(table, out)
       }
     }
   }

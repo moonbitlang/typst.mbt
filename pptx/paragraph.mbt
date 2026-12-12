@@ -67,6 +67,9 @@ priv struct Paragraph {
   /// The shape it is drawn on, by its place in the drawing order (see
   /// `surface`).
   surface : Int32?
+  /// The table cell it is in, if the cell is PowerPoint's (an index into
+  /// the page's `CellSlot`s).
+  slot : Int32?
   column : Extent
   angle : Double
   /// The first baseline, and the last as PowerPoint puts it: every line
@@ -249,23 +252,43 @@ fn assign_columns(
   root : Block,
   size : @library.Size,
   fit : PageFit,
+  slots : Array[CellSlot],
 ) -> Unit {
   let frames = []
   let page_left = fit.dx
   let page_right = fit.dx + fit.scale * size.x.to_pt()
+  let of_cell = (cell : Block) => {
+    units.filter(u => u.cell is Some(c) && physical_equal(c, cell))
+  }
   let columns = units.map(unit => {
     match (text_frame(unit), unit.cell) {
+      // A cell of PowerPoint's table: the cell, inside its inset, which
+      // holds the lines Typst put there. (An inset in em is of the cell's
+      // text size, which the largest of its text may not be.)
+      (_, Some(cell)) if !unit.hug &&
+        unit.items[0].angle == 0.0 &&
+        unit.slot is Some(k) => {
+        let units = of_cell(cell)
+        let em = units.fold(init=0.0, (m, u) => {
+          u.items.fold(init=m, (m, i) => @cmp.maximum(m, i.size))
+        })
+        let column = units.fold(init=slots[k].column(em), (c, u) => {
+          u.lines.fold(init=c, (c, line) => {
+            let e = line.extent()
+            {
+              left: @cmp.minimum(c.left, e.left),
+              right: @cmp.maximum(c.right, e.right),
+            }
+          })
+        })
+        Frame(column)
+      }
       (None, _) => Lines
       (Some(_), _) if unit.hug => Lines
       (Some((_, angle)), Some(cell)) =>
         match cell_frame(frames, cell, root) {
           Some(frame) =>
-            Frame(
-              inset_column(
-                units.filter(u => u.cell is Some(c) && physical_equal(c, cell)),
-                column_of(frame, fit, angle),
-              ),
-            )
+            Frame(inset_column(of_cell(cell), column_of(frame, fit, angle)))
           None => Lines
         }
       (Some((frame, angle)), None) =>
@@ -705,6 +728,7 @@ fn analyse(unit : TextUnit) -> Paragraph {
     numbered: None,
     drawn: Drawn::of(unit.items),
     surface: None,
+    slot: None,
     column,
     angle: unit.items[0].angle,
     first: lines[0].y,
@@ -1104,6 +1128,7 @@ fn box_of(paragraphs : Array[Paragraph]) -> TextBoxPlan {
     drawn: paragraphs.fold(init=first.drawn, (d, p) => d.join(p.drawn)),
     surface: first.surface,
     link: None,
+    cell: first.slot,
     paragraphs: plans,
   }
 }

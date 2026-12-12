@@ -218,10 +218,11 @@ The tags don't cover everything, so the walker needs more than a stack:
 - **No styles in tags.** Tags carry the element's own fields only: no list
   depth, alignment, direction, spacing or resolved lengths. Read those from
   the frames (x offsets, line positions) instead.
-- **Tables.** `table.header`/`table.footer` emit no tags. Use the
-  synthesised `CellGrid` on the table tag for spans, fills, strokes and
-  header rows. Drop repeated header and footer cells (`is_repeated`). Place
-  rowspan cells by grid position, not frame order.
+- **Tables.** `table.header`/`table.footer` emit no tags. Each cell's tag
+  carries the resolved cell (column, row, spans, inset, alignment, kind);
+  place rowspan cells by grid position, not frame order. Repeated header
+  and footer cells (`is_repeated`) are the table's rows again on a later
+  page (§3.4).
 - **Out-of-order tags.** `Start A, Start B, End A, End B` happens with
   paragraph breaks inside styled spans and with regex show rules. Close tags
   by location, not by popping the stack.
@@ -338,9 +339,10 @@ XML.
     little. A cell's frame is the smallest region holding the cell's
     start tag and all it draws, if nothing of another cell (text, shapes,
     images or the start tag of an empty cell) is inside it. Otherwise the
-    column is the extent of the cell's lines without what hangs (until
-    tables are native, phase 7). In such a column the widest line reaches
-    the end anyway, so justified needs two full lines.
+    column is the extent of the cell's lines without what hangs. In such a
+    column the widest line reaches the end anyway, so justified needs two
+    full lines. A cell of PowerPoint's table (§3.4) has its column exactly:
+    the cell less its resolved inset.
   - A line that sticks out by more than 0.5em is text Typst could not
     break. The box widens to it, and every break in the paragraph becomes
     forced with no wrapping, so PowerPoint can't re-flow the other lines
@@ -576,12 +578,81 @@ XML.
     boxes: in one box PowerPoint would count on.
   - Known limit: a list in page-level `columns` shares the page's column
     (§3.2), so its boxes are as wide as the page's text.
-- **Tables:**
-  - `a:tbl` with column widths and row heights from layout;
-  - `gridSpan`/`rowSpan` merges from the `CellGrid`;
-  - cell fill, insets, alignment and per-side borders, applying the grid's
-    stroke precedence;
-  - the header row flag when the grid has a header.
+- **Tables** (`table.mbt`). A `table` becomes PowerPoint's table (a
+  graphic frame with `a:tbl`); a `grid` is layout, not a table to the
+  reader, and stays as laid out.
+  - The grid comes from layout: each cell's start tag sits at its top
+    left corner (`Block.start_at`), and the resolved cell knows its
+    column and row; its spans are the `CellGrid`'s, which hold those set
+    by set rules. A column starts where its cells do and ends where the
+    next starts; a span ends at the next track a cell starts in, so a
+    track no cell starts in joins the one before. Layout measures a
+    table's columns once, so where they start is gathered from all its
+    pages first (`table_columns`): on a page where a row span from an
+    earlier one leaves a column with no cell starting in it, the column
+    is where the other pages put it. Right to left, the columns are
+    numbered from the right, on every page if on one. The table's right and bottom
+    edges are its own frame's, when layout kept it as a group whose
+    origin is the first cell's; otherwise as far as it draws sides, or
+    its cells' content and insets reach (text to its baseline, Typst's
+    default bottom edge; an empty cell to its inset). The end tag is no
+    help: it follows the spacing below.
+  - The table's lines and fills are collected with the page's shapes,
+    with their links and backdrop, but never turned into rules (a thin
+    fill column is the cells' fill); what the table does not take is. On
+    a page it continues on, its tags span from the top of the page, so
+    its leaves may include the fill and strokes of the block around it,
+    drawn first: what reaches past its columns is not its, and the
+    table is drawn where its first own item is, over the rest. A line along cells' sides is the
+    border of the slots on both sides of the nearest grid line, where it
+    covers most of a slot's side (less the half width it runs past each
+    end). Of lines along one side the last drawn shows, and of fills
+    over one cell. A fill over exactly one cell is its fill; a fill over slots no
+    cell covers (a row span that ended on an earlier page) is an empty
+    cell's. Anything else stays a shape. With a gutter, layout draws
+    each cell's own sides and fills, so a side drawn inside a track's
+    gap after a cell ends it there: the gutter becomes a thin column or
+    row of its own, empty unless a cell spans it. Without visible sides
+    a gutter is invisible and folds into the track before it.
+  - A cell's text goes into the cell when its boxes are upright and on
+    no shape drawn in the table (a card under the table is under the
+    table), and no filled shape or picture drawn in the table before the
+    text is under it (an inline box's fill: the table would cover the
+    text). Boxes one above another in its column are stacked into one,
+    the gaps between them space before paragraphs, unless a numbered
+    list starts its count again in a later box. The column is the
+    cell's inside its inset, widened to hold Typst's lines (an inset in
+    em is of the cell's text size, not of its largest text). The margins are the
+    box's distances from the cell's sides, so its baselines stay where
+    Typst put them. PowerPoint's line is taller than Typst's room for it
+    with large text or a small inset: a single line gives up the excess
+    from its spacing, and no margin is negative. On the side the text is
+    not aligned to, the margin is no more than Typst's inset, so a cell
+    asks for no more height than it needs (LibreOffice gives the last
+    row of a row span the span's whole height). PowerPoint wraps text in
+    a cell whatever the body says, so text Typst did not wrap gets the
+    room on the side it is not aligned to, and a line wider than the
+    cell stays a text box over it. Pictures and shapes in cells are drawn
+    over the table; at a tie in drawing order the table is under them.
+  - A heading in a cell heads the cell, never the slide: cells' text is
+    not a title. The theme's fonts count the text in cells.
+  - Empty slots (gutters, covered parts of spans, cells with no text)
+    have a paragraph with no runs, a 1pt end mark and no margins, so
+    they keep no row from being as low as the table's. Covered slots are
+    written as PowerPoint writes a merge: those in a span's first row
+    carry its `rowSpan`, those in its first column its `gridSpan`.
+  - The first row is flagged a header when all its cells are header
+    cells; on later pages the repeated header is the table's first row
+    again. The table takes no table style (`No Style, No Grid`):
+    everything it shows is its own. Alignment `horizon`/`bottom` is the
+    cell's anchor.
+  - A table broken across pages is a table on each slide, of the rows
+    there. The rest of a broken cell is a cell on its slide: layout puts
+    its frame where the cell goes, as a group whose parent is the cell.
+  - Known limits, each with a warning: a turned, mirrored or skewed
+    table, a table in a cell of PowerPoint's table, and cells that make
+    no grid (two in one slot) stay text boxes and lines. A hidden table
+    draws nothing.
 - **Shapes** (`shape.mbt`, classified as in §3.1):
   - `rect` and `roundRect` (with adjust), `ellipse`, a line as a straight
     connector (`cxnSp`, flipped to run either way), and `custGeom` with
@@ -600,8 +671,8 @@ XML.
   - Shapes are in the slide's drawing order with the text boxes, each box
     at its last item: a shape drawn after text is on top of it, and an
     inline box's fill is under its line.
-  - Decorations are run properties (§3.2), and shapes in equations and
-    tables wait for phases 7 and 8.
+  - Decorations are run properties (§3.2); shapes in tables are drawn
+    over the table, and shapes in equations wait for phase 8.
 - **Text in shapes:**
   - A paragraph is drawn on the last shape drawn before it whose box holds
     the glyphs of each of its items; the page's background and watermark
@@ -696,7 +767,8 @@ XML.
     SVG through `hayro_svg`, the same way.
   - Media goes through `embed_image_mut`, which de-duplicates by content.
   - Known limits: alt text (office.mbt's `Picture` has no `descr` yet),
-    and images in tables and equations, which wait for phases 7 and 8.
+    and images in equations, which wait for phase 8. Images in table
+    cells are pictures over the table.
   - Verification note: LibreOffice's PDF export drops SVG gradients,
     also for an SVG file on its own; its screen rendering draws them.
 - **Equations:**

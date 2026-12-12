@@ -48,6 +48,8 @@ priv enum ShapePlan {
   Geom(GeomPlan)
   /// An image the author put on the page.
   Picture(PicturePlan)
+  /// A table, with its cells' text.
+  Table(TablePlan)
 }
 
 ///|
@@ -56,8 +58,22 @@ fn ShapePlan::text(self : ShapePlan) -> TextBoxPlan? {
   match self {
     TextBox(text) => Some(text)
     Geom(geom) => geom.text.map(seat => seat.text)
-    Picture(_) => None
+    Picture(_) | Table(_) => None
   }
+}
+
+///|
+/// All the text of a shape: a table's is in its cells.
+fn ShapePlan::texts(self : ShapePlan) -> Array[TextBoxPlan] {
+  match self {
+    Table(table) => table.cells.filter_map(cell => cell.text.map(s => s.text))
+    _ => self.text().map(text => [text]).unwrap_or([])
+  }
+}
+
+///|
+fn ShapePlan::is_table(self : ShapePlan) -> Bool {
+  self is Table(_)
 }
 
 ///|
@@ -67,6 +83,7 @@ fn ShapePlan::order(self : ShapePlan) -> Int32 {
     TextBox(text) => text.drawn.last
     Geom(geom) => geom.order
     Picture(picture) => picture.order
+    Table(table) => table.order
   }
 }
 
@@ -104,15 +121,21 @@ fn plan_deck(
     fills.iter().all(fill => fill == fills[0])
   let master_background = if shared { fills[0] } else { None }
   let media = Media::new()
+  let columns = table_columns(pages)
   let slides = pages.mapi((i, page) => {
     let fit = page_fit(page.size, width, height)
     let geoms = plan_shapes(page, fit, warnings)
+    let tables = plan_tables(page, fit, columns, geoms, warnings)
     let pictures = plan_pictures(page, fit, media, warnings)
-    let boxes = plan_text(page, fit, geoms, warnings)
+    let boxes = plan_text(page, fit, geoms, tables.slots, warnings)
+    let seated = seat_cells(boxes, tables, geoms, pictures)
     let layout = plan_title(page.root, boxes)
-    let hosted = hosts(geoms, boxes, pictures)
+    let hosted = hosts(geoms, boxes, pictures, tables.plans, seated)
     let shapes = []
     for i, box in boxes {
+      if seated[i] {
+        continue
+      }
       match hosted[i] {
         Some((k, seat)) => {
           let geom = geoms[k]
@@ -139,8 +162,17 @@ fn plan_deck(
     for picture in pictures {
       shapes.push(Picture(picture))
     }
-    // Later shapes on top; the order of a page's items is unique.
-    shapes.sort_by((a, b) => a.order().compare(b.order()))
+    for table in tables.plans {
+      shapes.push(Table(table))
+    }
+    // Later shapes on top. The order of a page's items is unique, but a
+    // table is under what its first item is: a shape in a cell.
+    shapes.sort_by((a, b) => {
+      match a.order().compare(b.order()) {
+        0 => b.is_table().compare(a.is_table())
+        c => c
+      }
+    })
     { background: if shared { None } else { fills[i] }, layout, shapes, }
   })
   {
@@ -175,13 +207,14 @@ fn theme_fonts(slides : Array[SlidePlan]) -> ThemeFonts? {
   let body : Map[String, Int32] = Map([])
   for slide in slides {
     for shape in slide.shapes {
-      guard shape.text() is Some(text) else { continue }
-      let counts = if text.role == Body { body } else { heading }
-      for par in text.paragraphs {
-        for piece in par.pieces {
-          if piece is Run(run, style) {
-            counts[style.font] = counts.get(style.font).unwrap_or(0) +
-              run.length()
+      for text in shape.texts() {
+        let counts = if text.role == Body { body } else { heading }
+        for par in text.paragraphs {
+          for piece in par.pieces {
+            if piece is Run(run, style) {
+              counts[style.font] = counts.get(style.font).unwrap_or(0) +
+                run.length()
+            }
           }
         }
       }
@@ -422,7 +455,6 @@ fn BlockKind::pending(self : BlockKind) -> String? {
   match self {
     List(Bibliography) => Some("bibliographies")
     Equation(_) => Some("equations")
-    Table | TableCell(_) => Some("tables")
     Root
     | List(Bullet | Numbered | Terms)
     | Detached(_)
@@ -440,6 +472,8 @@ fn BlockKind::pending(self : BlockKind) -> String? {
     | Figure
     | Caption
     | Image
+    | Table
+    | TableCell(_)
     | Grid
     | GridCell(_)
     | Quote(_)
