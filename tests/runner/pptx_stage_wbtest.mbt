@@ -130,27 +130,6 @@ test "tables, shapes and links pass" {
 }
 
 ///|
-test "marks in items of their own count once" {
-  // Shaping gives the circumflex and the Arabic vowel marks items of their
-  // own, which repeat the text of their clusters.
-  let body = "x\u{0302} and #text(font: \"DejaVu Sans Mono\", lang: \"ar\")[مَرْحَبًا]"
-  inspect(pptx_case(body), content="ok\n")
-  let world : SourceWorld = {
-    docs: @doc.DocWorld::in_memory(),
-    main: TestWorld::main_source("pptx/case.typ", body),
-  }
-  let warned : @library.Warned[
-    Result[@layout.PagedDocument, Array[@library.SourceDiagnostic]],
-  ] = @typst.compile(world)
-  let document = warned.output.unwrap()
-  let drawn = PptxText::new()
-  ignore(drawn.frame(document.pages()[0].frame))
-  let plain = PptxText::new()
-  plain.add("x\u{0302} and مَرْحَبًا")
-  inspect(drawn.compare(plain).unwrap_or("same"), content="same")
-}
-
-///|
 test "the oracle sees what a slide lacks" {
   let drawn = PptxText::new()
   drawn.add("Hello 42")
@@ -401,6 +380,189 @@ test "notes slides are linted too" {
     pptx_check_deck(document, deck).join("\n"),
     content="notes 1: shape id 2 is used twice",
   )
+}
+
+///|
+/// Each run's typeface and flags in the deck exported from `body` with the
+/// dev assets' `fonts`, then the export's warnings; `None` without the dev
+/// assets.
+fn pptx_faces(fonts : Array[String], body : String) -> String? {
+  let dir = cargo_checkout_files("typst-dev-assets-")
+  guard dir != "" else { return None }
+  let data = []
+  for font in fonts {
+    data.push(@fs.read_file_to_bytes(dir + "/fonts/" + font)) catch {
+      _ => return None
+    }
+  }
+  let world : SourceWorld = {
+    docs: @doc.DocWorld::in_memory(fonts=data),
+    main: TestWorld::main_source("pptx/fonts.typ", body),
+  }
+  let warned : @library.Warned[
+    Result[@layout.PagedDocument, Array[@library.SourceDiagnostic]],
+  ] = @typst.compile(world)
+  guard warned.output is Ok(document) else { return Some("compile error") }
+  let exported = @pptx.pptx(document, @pptx.PptxOptions::default())
+  guard exported.output is Ok(bytes) else { return Some("export failed") }
+  let deck = @opc.Package::open(bytes.to_fixedarray()) catch {
+    _ => return Some("the file does not open")
+  }
+  // A run in a theme font names the font the theme gives.
+  let theme = deck.require_part("/ppt/theme/theme1.xml").text() catch {
+      _ => ""
+    }
+  let theme_font = (collection : String) => {
+    match theme.split("<a:\{collection}>").drop(1).next() {
+      Some(rest) =>
+        pptx_elements(rest.to_owned(), "a:latin")
+        .get(0)
+        .bind(latin => pptx_attr(latin, "typeface"))
+        .unwrap_or("?")
+      None => "?"
+    }
+  }
+  let out = []
+  for part in (pptx_slide_parts(deck) catch { _ => [] }) {
+    let xml = deck.require_part(part).text() catch { _ => "" }
+    for run in xml.split("<a:r>").drop(1) {
+      let run = run.to_owned()
+      let props = pptx_elements(run, "a:rPr")
+      let latin = pptx_elements(run, "a:latin")
+      guard props is [props, ..] && latin is [latin, ..] else { continue }
+      let face = match pptx_attr(latin, "typeface") {
+        Some("+mn-lt") => theme_font("minorFont") + " (theme)"
+        Some("+mj-lt") => theme_font("majorFont") + " (theme)"
+        Some(face) => face
+        None => "?"
+      }
+      let bold = if pptx_attr(props, "b") is Some("1") { " +b" } else { "" }
+      let italic = if pptx_attr(props, "i") is Some("1") { " +i" } else { "" }
+      out.push("\{face}\{bold}\{italic}")
+    }
+  }
+  for warning in exported.warnings {
+    out.push("warning: \{warning.message}")
+  }
+  Some(out.join("\n"))
+}
+
+///|
+test "a variable font's named instances keep their legacy families" {
+  guard pptx_faces(
+      [
+        "Cantarell-VF.otf", "SourceSerif4Variable-Roman.otf", "SourceSerif4Variable-Italic.otf",
+        "MonaSansVF[wdth,wght,opsz,ital].ttf", "Fraunces[SOFT,WONK,opsz,wght].ttf",
+        "Fraunces-Italic[SOFT,WONK,opsz,wght].ttf", "RobotoFlex-VariableFont_GRAD,XOPQ,XTRA,YOPQ,YTAS,YTDE,YTFI,YTLC,YTUC,opsz,slnt,wdth,wght.ttf",
+      ],
+      (
+        #|#set text(font: "Cantarell")
+        #|#text(weight: 300)[Light] #text(weight: 700)[Bold] #text(weight: 800)[Extra]
+        #|#text(variations: (wght: 900))[Heavy]
+        #|
+        #|#text(weight: 500)[Medium]
+        #|
+        #|#set text(font: "Source Serif 4")
+        #|#text(weight: 600)[Semibold] #text(weight: 400)[Regular] #text(weight: 600, style: "italic")[Semibold Italic]
+        #|
+        #|#set text(font: "Mona Sans", size: 20pt)
+        #|#text(weight: 600)[Semibold] #text(style: "italic")[Italic] #text(weight: 700, stretch: 87.5%)[Bold]
+        #|
+        #|#text(stretch: 75%)[Condensed] #text(size: 72pt, stretch: 75%)[Display]
+        #|
+        #|#set text(font: "Fraunces", size: 11pt)
+        #|#text(weight: 600)[SemiBold] #text(weight: 600, style: "italic")[SemiBold Italic]
+        #|
+        #|#set text(font: "Roboto Flex")
+        #|#text(weight: 600)[SemiBold] #text(weight: 450, variations: (slnt: 5))[Upright] #text(weight: 650)[Bold]
+        #|
+        #|#text(variations: (wght: 1000))[ExtraBlack]
+        #|
+        #|#text(font: "Mona Sans", weight: 200, size: 20pt, variations: (opsz: 0))[Default]
+        #|#text(font: "Mona Sans", weight: 200, size: 72pt)[Heading]
+      ),
+    )
+    is Some(faces) else {
+    return
+  }
+  inspect(
+    faces,
+    content=(
+      #|Cantarell Light
+      #|Cantarell
+      #|Cantarell +b
+      #|Cantarell
+      #|Cantarell Extra Bold
+      #|Cantarell
+      #|Cantarell Extra Bold
+      #|Cantarell
+      #|Source Serif 4 Variable Semibold
+      #|Source Serif 4 Variable
+      #|Source Serif 4 Variable Semibold +i
+      #|Mona Sans VF Display SemiBold
+      #|Mona Sans VF Display
+      #|Mona Sans VF Display +i
+      #|Mona Sans VF Display
+      #|Mona Sans VF SemiCondensed +b
+      #|Mona Sans VF Condensed
+      #|Mona Sans VF Display
+      #|Mona Sans VF Condensed Display
+      #|Fraunces 9pt SemiBold
+      #|Fraunces 9pt
+      #|Fraunces 9pt SemiBold +i
+      #|Roboto Flex SemiBold
+      #|Roboto Flex (theme)
+      #|Roboto Flex (theme) +b
+      #|Roboto Flex (theme) +b
+      #|Mona Sans VF Display ExtraLight
+      #|Roboto Flex (theme)
+      #|Mona Sans VF Display ExtraLight
+      #|warning: PowerPoint shows a variable font only at its named instances
+    ),
+  )
+}
+
+///|
+test "a weight a variable font's names do not tell warns" {
+  // Roboto Flex has an instance at 1000, but its style table names no
+  // weight there: bold, with the warning.
+  guard pptx_faces(
+      [
+        "RobotoFlex-VariableFont_GRAD,XOPQ,XTRA,YOPQ,YTAS,YTDE,YTFI,YTLC,YTUC,opsz,slnt,wdth,wght.ttf",
+      ],
+      "#text(font: \"Roboto Flex\", variations: (wght: 1000))[ExtraBlack]",
+    )
+    is Some(faces) else {
+    return
+  }
+  inspect(
+    faces,
+    content=(
+      #|Roboto Flex (theme) +b
+      #|warning: PowerPoint shows a variable font only at its named instances
+    ),
+  )
+}
+
+///|
+test "marks in items of their own count once" {
+  // Shaping gives the circumflex and the Arabic vowel marks items of their
+  // own, which repeat the text of their clusters.
+  let body = "x\u{0302} and #text(font: \"DejaVu Sans Mono\", lang: \"ar\")[مَرْحَبًا]"
+  inspect(pptx_case(body), content="ok\n")
+  let world : SourceWorld = {
+    docs: @doc.DocWorld::in_memory(),
+    main: TestWorld::main_source("pptx/case.typ", body),
+  }
+  let warned : @library.Warned[
+    Result[@layout.PagedDocument, Array[@library.SourceDiagnostic]],
+  ] = @typst.compile(world)
+  let document = warned.output.unwrap()
+  let drawn = PptxText::new()
+  ignore(drawn.frame(document.pages()[0].frame))
+  let plain = PptxText::new()
+  plain.add("x\u{0302} and مَرْحَبًا")
+  inspect(drawn.compare(plain).unwrap_or("same"), content="same")
 }
 
 ///|

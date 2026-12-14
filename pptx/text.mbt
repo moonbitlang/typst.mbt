@@ -1949,8 +1949,8 @@ fn Collector::item(
   if face.odd_weight {
     self.warnings.once(
       span,
-      "PowerPoint shows a variable font at regular or bold weight only",
-      hint="the text uses the nearest of the two",
+      "PowerPoint shows a variable font only at its named instances",
+      hint="the text is regular below a weight of 600, else bold",
     )
   }
   let lang = match text.region {

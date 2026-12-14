@@ -818,8 +818,34 @@ XML.
 - **Run properties.**
   - The face is named by its legacy family (name ID 1) plus `b`/`i`. Static
     weights other than regular and bold have their own legacy family (e.g.
-    "Inter SemiBold"), so they keep their weight. A variable font's `wght`
-    of 600 or more counts as bold; other weights warn.
+    "Inter SemiBold"), so they keep their weight. A variable font at a
+    named instance (`fvar`) takes the legacy family Windows builds for it:
+    the typographic family (name ID 16, else 1) and the names the style
+    table (`STAT`) gives the instance's coordinates, in its axis order and
+    less the elidable ones, a weight of 400 or 700 and italic, which are
+    `b`/`i` ("Cantarell Light", "Bahnschrift SemiCondensed" bold, "Fraunces
+    9pt SemiBold"). A value of several axes (format 4) names them
+    together, the most specific first, unless it names a weight or italic
+    that is a flag; another axis takes its own value, else the range whose
+    nominal value it is, else a range that holds it, else no name; an axis
+    the font does not vary on is at the one value the table's values give
+    it (format 4 too). Ties keep the table's order. The default instance
+    is named without a record of its own, and comes first at the default
+    optical size. A font without a style table has only its default
+    instance, as Windows lists only it: the file's legacy family and
+    flags. A weight other than 400 and 700 needs a name (Roboto Flex
+    names no weight of 1000). Coordinates compare at the style table's
+    precision. Coordinates are
+    those shaping uses: on the font's axes, clamped to their ranges; the
+    optical size counts at its default where an instance has it, as
+    PowerPoint does not set it by size, else at Typst's. Names are in
+    English where the font has them. Other coordinates take regular or
+    bold (bold from a `wght` of 600; italic from `ital` or `slnt`): the
+    named instance there, else the default instance's family, and warn at
+    weights other than 400 and 700. Known limits: GDI names stop
+    at 31 characters ("Source Serif 4 Variable Semibold" is 32), and how
+    PowerPoint resolves an instance's legacy family, on Windows and on
+    macOS, is not yet checked.
   - A run that names its typeface (not a theme font) gives each slot's
     font the hints a viewer may pick a substitute by where it is not
     installed (best effort: Office documents that it ignores `panose`),
@@ -1952,8 +1978,15 @@ repository.
 2. ~~Subslide merging.~~ Decided in phase 9: opt-in, merging whole shapes
    and paragraphs (§3.5). A slide that cannot merge stays one slide per
    page without a warning: that is the export's normal output.
-3. Weights other than regular and bold: use the full face name (exact, but
-   depends on installed fonts) or round to regular/bold (portable)?
+3. ~~Weights other than regular and bold: use the full face name (exact,
+   but depends on installed fonts) or round to regular/bold (portable)?~~
+   Decided: name the exact face by its legacy family (a static face's, or
+   a variable font's named instance as Windows lists it), and let
+   PowerPoint fall back gracefully where it is not installed through
+   substitution hints (`panose`, `pitchFamily`, `charset`) on each run's
+   fonts (not yet written: office.mbt's runs take a typeface only). Embedding fonts is a later opt-in (`--embed-fonts`): office.mbt
+   does not support it yet, the font's licence (OS/2 `fsType`) must allow
+   it, and only PowerPoint reads embedded fonts.
 4. ~~Equations: keep `MathItem`s per equation during layout, or convert
    from `EquationElem.body`?~~ Decided in phase 8: from the body, checked
    against the layout (§3.4). Keeping items would make the export an output
