@@ -260,7 +260,7 @@ test "panic rasterize with a canvas past its wrapped allocation" {
 }
 
 ///|
-test "float helpers match the core functions on special values" {
+test "float helpers handle special values" {
   let values : Array[Float] = [
     0.0,
     -0.0,
@@ -289,8 +289,17 @@ test "float helpers match the core functions on special values" {
     assert_true(same(@libm.f32_ceil(a), a.ceil()))
     assert_eq(f32_to_i32(a), a.to_int())
     for b in values {
-      assert_true(same(f32_min(a, b), a.min(b)))
-      assert_true(same(f32_max(a, b), a.max(b)))
+      // Unlike Core's IEEE minimum/maximum, pixglyph skips a lone NaN
+      // and takes the right operand on ties, including opposite signed zeros.
+      let (lo, hi) = if a.is_nan() || a == b {
+        (b, b)
+      } else if b.is_nan() {
+        (a, a)
+      } else {
+        (a.min(b), a.max(b))
+      }
+      assert_true(same(f32_min(a, b), lo))
+      assert_true(same(f32_max(a, b), hi))
     }
   }
 }

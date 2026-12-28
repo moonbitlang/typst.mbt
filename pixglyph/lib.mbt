@@ -247,7 +247,7 @@ fn Canvas::accumulate(self : Canvas) -> Bytes {
   for i in 0..<n {
     acc = acc + self.a.unsafe_get(i)
     let v = acc.abs()
-    // `Float::min(v, 1.0)`: NaN yields the other operand.
+    // A NaN coverage maps to 1.0 rather than propagating through Float::min.
     let v : Float = if v < 1.0 { v } else { 1.0 }
     out.unsafe_set(i, f32_to_i32_unchecked((255.0 : Float) * v).to_byte())
   }
@@ -519,7 +519,7 @@ fn f32_to_i32(v : Float) -> Int32 {
 }
 
 ///|
-/// `Float::min`: NaN yields the other operand (inlined; performance).
+/// Minimum ignoring a lone NaN; ties select the right operand.
 #inline
 fn f32_min(a : Float, b : Float) -> Float {
   if a != a {
@@ -534,7 +534,7 @@ fn f32_min(a : Float, b : Float) -> Float {
 }
 
 ///|
-/// `Float::max`: NaN yields the other operand (inlined; performance).
+/// Maximum ignoring a lone NaN; ties select the right operand.
 #inline
 fn f32_max(a : Float, b : Float) -> Float {
   if a != a {
