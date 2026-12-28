@@ -19,6 +19,10 @@ Since 0.1.19 (commit 2767682).
 - Removed the `cmd` entry point. Replace `moonx moonbitlang/typst/cmd` with
   `moonx moonbitlang/typst/cli` and `moon run cmd` with `moon run cli`.
   Arguments are unchanged.
+- Six implementation types are now private and can no longer be named by
+  downstream packages: `codecs.Adler32`, `hayro/cmap.HuffmanTable`,
+  `hayro/interpret.State`, `usvg.BaseGradient`, `wasmi.Stack`, and
+  `wasmparser.Module`.
 
 ### Added
 
