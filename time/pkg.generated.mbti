@@ -97,9 +97,7 @@ pub(all) enum Component {
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)
-pub struct Date {
-  // private fields
-}
+type Date
 pub fn Date::add_duration(Self, Duration) -> Self
 pub fn Date::checked_add(Self, Duration) -> Self?
 pub fn Date::checked_sub(Self, Duration) -> Self?
@@ -138,9 +136,7 @@ pub fn Date::year(Self) -> Int32
 pub impl Show for Date
 
 #derive(Compare, Eq, Hash, @debug.Debug)
-pub struct Duration {
-  // private fields
-}
+type Duration
 pub fn Duration::abs(Self) -> Self
 pub fn Duration::as_seconds_f64(Self) -> Double
 pub fn Duration::checked_add(Self, Self) -> Self?
@@ -223,9 +219,7 @@ pub(all) enum Padding {
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)
-pub struct PrimitiveDateTime {
-  // private fields
-}
+type PrimitiveDateTime
 pub fn PrimitiveDateTime::add_duration(Self, Duration) -> Self
 pub fn PrimitiveDateTime::checked_add(Self, Duration) -> Self?
 pub fn PrimitiveDateTime::checked_sub(Self, Duration) -> Self?
@@ -272,9 +266,7 @@ pub(all) enum SubsecondDigits {
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)
-pub struct Time {
-  // private fields
-}
+type Time
 pub fn Time::add_duration(Self, Duration) -> Self
 pub fn Time::as_hms(Self) -> (Int32, Int32, Int32)
 pub fn Time::compare(Self, Self) -> Int32

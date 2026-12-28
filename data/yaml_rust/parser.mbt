@@ -64,14 +64,14 @@ fn Event::empty_scalar_with_anchor(anchor : Int32, tag : TokenType?) -> Event {
 }
 
 ///|
-pub struct Parser {
-  priv scanner : Scanner
-  priv states : Array[State]
-  priv mut state : State
-  priv mut token : Token?
-  priv mut current : (Event, Marker)?
-  priv anchors : Map[String, Int32]
-  priv mut anchor_id : Int32
+struct Parser {
+  scanner : Scanner
+  states : Array[State]
+  mut state : State
+  mut token : Token?
+  mut current : (Event, Marker)?
+  anchors : Map[String, Int32]
+  mut anchor_id : Int32
 }
 
 ///|

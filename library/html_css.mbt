@@ -160,9 +160,9 @@ fn css_compare_names(a : String, b : String) -> Int32 {
 ///
 /// Allows serializing Typst types into CSS while producing warnings for
 /// unsupported constructs.
-pub struct CssPropertiesBuilder {
-  priv sink : (HintedString) -> Unit
-  priv props : CssProperties
+struct CssPropertiesBuilder {
+  sink : (HintedString) -> Unit
+  props : CssProperties
 }
 
 ///|
@@ -227,10 +227,10 @@ pub fn CssProperty::new(name : String, value : String) -> CssProperty {
 
 ///|
 /// Low-level writer for CSS syntax.
-pub struct CssWriter {
-  priv sink : (HintedString) -> Unit
-  priv buf : StringBuilder
-  priv mut error : Bool
+struct CssWriter {
+  sink : (HintedString) -> Unit
+  buf : StringBuilder
+  mut error : Bool
 }
 
 ///|

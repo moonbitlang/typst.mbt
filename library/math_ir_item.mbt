@@ -1033,13 +1033,13 @@ pub fn ExternalItem::create(
 
 ///|
 /// Shared sizing information for split fence segments.
-pub struct SharedFenceSizing {
+struct SharedFenceSizing {
   /// The body items of all fence segments.
-  priv items : Array[MathItem]
+  items : Array[MathItem]
   /// Relative to height for stretch size calculation.
-  priv mut relative_to : Abs?
+  mut relative_to : Abs?
   /// The fence's styles.
-  priv styles : StyleChain
+  styles : StyleChain
 }
 
 ///|

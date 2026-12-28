@@ -169,8 +169,8 @@ let prose_leak_hint : String = "only `Prose(..)` and `Para(..)` take strings wit
 /// space between them and `#smartquote(double: ..)` for the quotes:
 /// `Prose("a \"b\" \{Emph("c")}")` is
 /// `[#"a" #smartquote(double: true)#"b"#smartquote(double: true) #emph[#"c"]]`.
-pub struct Prose {
-  priv content : Content
+struct Prose {
+  content : Content
 }
 
 ///|

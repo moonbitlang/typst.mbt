@@ -7,12 +7,12 @@
 /// All operations call Typst's public functions with the invocation's
 /// engine and context, so capability errors (`can only be used when context
 /// is known`), casts and tracked introspection are Typst's.
-pub struct Ctx {
-  priv lower : Lowering
+struct Ctx {
+  lower : Lowering
   /// The invocation token: cleared when the callback returns.
-  priv alive : @ref.Ref[Bool]
+  alive : @ref.Ref[Bool]
   /// The span of the callback.
-  priv span : @syntax.Span
+  span : @syntax.Span
 }
 
 ///|
@@ -130,8 +130,8 @@ pub fn Ctx::measure(
 
 ///|
 /// A counter (`counter(key)`).
-pub struct Counter {
-  priv key : Value
+struct Counter {
+  key : Value
 }
 
 ///|
@@ -164,9 +164,9 @@ pub impl ToValue for Counter with fn to_value(self) {
 
 ///|
 /// A counter read in a context.
-pub struct CounterHandle {
-  priv cx : Ctx
-  priv counter : Counter
+struct CounterHandle {
+  cx : Ctx
+  counter : Counter
 }
 
 ///|
@@ -268,8 +268,8 @@ pub fn CounterHandle::display(
 
 ///|
 /// Content that advances a counter (`counter.step(level: ..)`).
-pub struct CounterStep {
-  priv content : Content
+struct CounterStep {
+  content : Content
 }
 
 ///|
@@ -305,8 +305,8 @@ pub impl IntoContent for CounterStep with fn into_content(self) {
 ///|
 /// Content that sets a counter (`counter.update(..)`): one value per
 /// level.
-pub struct CounterUpdate {
-  priv content : Content
+struct CounterUpdate {
+  content : Content
 }
 
 ///|
@@ -345,8 +345,8 @@ pub impl IntoContent for CounterUpdate with fn into_content(self) {
 
 ///|
 /// Content that depends on its context (`context { .. }`).
-pub struct Context {
-  priv content : Content
+struct Context {
+  content : Content
 }
 
 ///|
@@ -396,8 +396,8 @@ pub struct LayoutSize {
 /// cannot be created inside another callback.
 ///
 /// Twin: `layout(size => ..)`.
-pub struct Layout {
-  priv content : Content
+struct Layout {
+  content : Content
 }
 
 ///|

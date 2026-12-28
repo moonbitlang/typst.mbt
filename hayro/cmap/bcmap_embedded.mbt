@@ -7,11 +7,11 @@
 
 ///|
 /// The (decompressed) bundle of embedded binary cmaps.
-pub struct Bundle {
-  priv data : Bytes
-  priv delta_table : HuffmanTable
-  priv count_table : HuffmanTable
-  priv entries : Array[(Int32, Int32)]
+struct Bundle {
+  data : Bytes
+  delta_table : HuffmanTable
+  count_table : HuffmanTable
+  entries : Array[(Int32, Int32)]
 }
 
 ///|

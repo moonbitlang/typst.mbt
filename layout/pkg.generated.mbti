@@ -130,9 +130,7 @@ pub(all) struct ColumnOptions {
   separator : @library.Content?
 }
 
-pub struct FamilyIter {
-  // private fields
-}
+type FamilyIter
 pub fn FamilyIter::clone(Self) -> Self
 pub fn FamilyIter::new(Array[@library.FontFamily]) -> Self
 pub fn FamilyIter::next(Self) -> @library.FontFamily?
@@ -145,9 +143,7 @@ pub(all) enum FlowMode {
 }
 pub fn FlowMode::from_kind(@library.FragmentKind) -> Self
 
-pub struct FrameModifiers {
-  // private fields
-}
+type FrameModifiers
 pub fn FrameModifiers::get_in(@library.StyleChain) -> Self
 
 pub(all) struct Page {
@@ -162,9 +158,7 @@ pub fn Page::fill_or_transparent(Self) -> @library.Paint?
 pub fn Page::fill_or_white(Self) -> @library.Paint?
 pub impl @library.Fingerprint for Page
 
-pub struct PagedDocument {
-  // private fields
-}
+type PagedDocument
 pub fn PagedDocument::info(Self) -> @library.DocumentInfo
 pub fn PagedDocument::info_mut(Self) -> @library.DocumentInfo
 pub fn PagedDocument::introspector(Self) -> @library.Introspector
@@ -174,9 +168,7 @@ pub fn PagedDocument::paged_introspector(Self) -> PagedIntrospector
 pub fn PagedDocument::pages(Self) -> ArrayView[Page]
 pub impl @library.Output for PagedDocument
 
-pub struct PagedIntrospector {
-  // private fields
-}
+type PagedIntrospector
 pub fn PagedIntrospector::elements(Self) -> @library.ElementIntrospector[@library.PagedPosition]
 pub fn PagedIntrospector::frame_link_targets(Self) -> @hashset.HashSet[@library.Location]
 pub fn PagedIntrospector::new(ArrayView[Page]) -> Self

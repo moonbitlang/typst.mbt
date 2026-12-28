@@ -86,9 +86,7 @@ pub fn CffOutlines::glyph_count(Self) -> Int32
 pub fn CffOutlines::new(@read_fonts.FontRef) -> Self?
 pub fn CffOutlines::subfont_index(Self, @font_types.GlyphId) -> Int32
 
-pub struct Charmap {
-  // private fields
-}
+type Charmap
 pub fn Charmap::has_map(Self) -> Bool
 pub fn Charmap::is_symbol(Self) -> Bool
 pub fn Charmap::map(Self, UInt32) -> @font_types.GlyphId?
@@ -101,9 +99,7 @@ pub(all) struct Decoration {
   thickness : Float
 }
 
-pub struct DrawSettings {
-  // private fields
-}
+type DrawSettings
 pub fn DrawSettings::hinted(HintingInstance, Bool) -> Self
 pub fn DrawSettings::unhinted(Size, LocationRef) -> Self
 
@@ -207,18 +203,14 @@ pub(all) struct Metrics {
 }
 pub fn Metrics::new(@read_fonts.FontRef, Size, LocationRef) -> Self
 
-pub struct OutlineGlyph {
-  // private fields
-}
+type OutlineGlyph
 pub fn OutlineGlyph::draw(Self, DrawSettings, &@read_fonts.OutlinePen) -> AdjustedMetrics raise DrawError
 pub fn OutlineGlyph::format(Self) -> OutlineGlyphFormat
 pub fn OutlineGlyph::glyph_id(Self) -> @font_types.GlyphId
 pub fn OutlineGlyph::has_hinting(Self) -> Bool?
 pub fn OutlineGlyph::has_overlaps(Self) -> Bool?
 
-pub struct OutlineGlyphCollection {
-  // private fields
-}
+type OutlineGlyphCollection
 pub fn OutlineGlyphCollection::format(Self) -> OutlineGlyphFormat?
 pub fn OutlineGlyphCollection::fractional_size_hinting(Self) -> Bool
 pub fn OutlineGlyphCollection::get(Self, @font_types.GlyphId) -> OutlineGlyph?

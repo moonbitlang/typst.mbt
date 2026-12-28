@@ -109,9 +109,7 @@ pub(all) enum ImageSource {
   Pixmap(Pixmap)
 }
 
-pub struct Mask {
-  // private fields
-}
+type Mask
 pub fn Mask::from_parts(FixedArray[Byte], Int32, Int32) -> Self
 pub fn Mask::height(Self) -> Int32
 pub fn Mask::new_alpha(Pixmap) -> Self
@@ -159,9 +157,7 @@ pub fn Pixmap::may_have_transparency(Self) -> Bool
 pub fn Pixmap::new(Int32, Int32) -> Self
 pub fn Pixmap::width(Self) -> Int32
 
-pub struct RenderContext {
-  // private fields
-}
+type RenderContext
 pub fn RenderContext::blend_mode(Self) -> BlendMode
 pub fn RenderContext::fill_path(Self, @kurbo.BezPath) -> Unit
 pub fn RenderContext::fill_rect(Self, @kurbo.Rect) -> Unit

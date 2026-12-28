@@ -411,9 +411,9 @@ pub impl CharstringContext for Type1Font with fn weight_vector(self) {
 
 ///|
 /// Associates character codes with glyph names and ids.
-pub struct Type1Encoding {
-  priv encoding : T1RawEncoding
-  priv charstrings : Charstrings
+struct Type1Encoding {
+  encoding : T1RawEncoding
+  charstrings : Charstrings
 }
 
 ///|

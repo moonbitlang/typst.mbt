@@ -74,14 +74,14 @@ impl Eq for PagesInput with fn equal(self, other) {
 /// The kept results of one memoized function of the page level, for
 /// [memoized_pages]: `T` is what the function returns (the pages of a run,
 /// a document).
-pub struct PageMemo[T] {
-  priv store : MemoStore[T, PagesInput]
+struct PageMemo[T] {
+  store : MemoStore[T, PagesInput]
   /// What the recording check calls a call (`memo_check.mbt`).
-  priv label : String
+  label : String
   /// The numbers of calls that were answered by an entry and that were
   /// computed, since the process started.
-  priv mut found : Int32
-  priv mut computed : Int32
+  mut found : Int32
+  mut computed : Int32
 }
 
 ///|

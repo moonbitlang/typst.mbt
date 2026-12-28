@@ -10,24 +10,24 @@
 /// * Makes regexes serializable and deserializable using just the pattern
 ///   string.
 /// * Lazily compiles regexes on first use to improve initialization time.
-pub struct Regex {
-  priv regex_str : String
-  priv mut regex : @fancy.Regex?
+struct Regex {
+  regex_str : String
+  mut regex : @fancy.Regex?
 }
 
 ///|
 /// A region contains text positions for capture groups in a match result.
 #derive(Eq)
-pub struct Region {
-  priv positions : Array[(Int32, Int32)?]
+struct Region {
+  positions : Array[(Int32, Int32)?]
 }
 
 ///|
 /// A line prepared for searching: the text with its UTF-8 offsets and the
 /// regex engine's decoded form, shared by all searches on the line.
-pub struct SearchText {
-  priv index : ByteIndex
-  priv text : @fancy.Text
+struct SearchText {
+  index : ByteIndex
+  text : @fancy.Text
 }
 
 ///|

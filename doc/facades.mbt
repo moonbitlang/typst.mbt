@@ -276,10 +276,10 @@ pub impl ToValue for Dash with fn to_value(self) {
 
 ///|
 /// A stroke (`stroke(paint: .., thickness: .., ..)`).
-pub struct Stroke {
-  priv value : Value
+struct Stroke {
+  value : Value
   /// The `paint` that it was made with: see [Stroke::paint].
-  priv paint : Paint?
+  paint : Paint?
 }
 
 ///|
@@ -482,11 +482,11 @@ pub fn Paint::conic(
 /// Values for the four sides of a box. `all` is the uniform value (as in
 /// `inset: 9pt`) and excludes the others; otherwise the given sides form
 /// Typst's dictionary (`(x: .., top: .., rest: ..)`).
-pub struct Sides[T] {
-  priv all : T?
-  priv sides : Array[(String, T)]
+struct Sides[T] {
+  all : T?
+  sides : Array[(String, T)]
   /// Explicit `auto` or `none` for the field as a whole.
-  priv state : Value?
+  state : Value?
 }
 
 ///|
@@ -564,9 +564,9 @@ pub impl[T : ToValue] ToValue for Sides[T] with fn to_value(self) {
 
 ///|
 /// Values for the four corners of a box, like [Sides].
-pub struct Corners[T] {
-  priv all : T?
-  priv corners : Array[(String, T)]
+struct Corners[T] {
+  all : T?
+  corners : Array[(String, T)]
 }
 
 ///|
@@ -670,8 +670,8 @@ pub impl ToValue for Alignment with fn to_value(self) {
 
 ///|
 /// A numbering: a pattern (`"1.1"`) or a callback.
-pub struct Numbering {
-  priv value : Value
+struct Numbering {
+  value : Value
 }
 
 ///|
@@ -709,8 +709,8 @@ pub impl ToValue for Numbering with fn to_value(self) {
 ///|
 /// A supplement (of references to headings, figures, equations): content
 /// or a callback from the referenced element.
-pub struct Supplement {
-  priv value : Value
+struct Supplement {
+  value : Value
 }
 
 ///|
@@ -755,8 +755,8 @@ pub impl ToValue for Supplement with fn to_value(self) {
 /// A per-cell value of a table or grid: one value for all cells, one per
 /// column, or a callback from the cell's column and row.
 #warnings("-unused_type_variable")
-pub struct Cells[T] {
-  priv value : Value
+struct Cells[T] {
+  value : Value
 }
 
 ///|

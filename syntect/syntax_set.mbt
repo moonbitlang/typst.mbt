@@ -9,11 +9,11 @@
 // `Clone` (syntect 5.3.0 parsing/syntax_set.rs:233, :313, :111), none of
 // which is ported; it is always empty here.
 #warnings("-unused_field")
-pub struct SyntaxSet {
-  priv syntaxes : Array[SyntaxReference]
+struct SyntaxSet {
+  syntaxes : Array[SyntaxReference]
   /// Stores the syntax index for every path that was loaded
-  priv path_syntaxes : Array[(String, Int32)]
-  priv mut first_line_cache : FirstLineCache?
+  path_syntaxes : Array[(String, Int32)]
+  mut first_line_cache : FirstLineCache?
 }
 
 ///|
@@ -45,9 +45,9 @@ pub(all) struct LazyContexts {
 ///
 /// Once all the syntaxes have been added, call [`build`] to turn the builder
 /// into a [`SyntaxSet`] that can be used for parsing or highlighting.
-pub struct SyntaxSetBuilder {
-  priv syntaxes : Array[SyntaxDefinition]
-  priv path_syntaxes : Array[(String, Int32)]
+struct SyntaxSetBuilder {
+  syntaxes : Array[SyntaxDefinition]
+  path_syntaxes : Array[(String, Int32)]
 }
 
 ///|

@@ -2,9 +2,9 @@
 
 ///|
 /// A stream of arbitrary data.
-pub struct Stream {
-  priv dict : Dict
-  priv data : BytesView
+struct Stream {
+  dict : Dict
+  data : BytesView
 }
 
 ///|

@@ -6,8 +6,8 @@
 /// An opaque, immutable description of an engine value. Typed facades
 /// (`Length`, `Paint`, `Stroke`, ...) convert to it; it is also the generic
 /// escape hatch for arguments the typed constructors do not cover.
-pub struct Value {
-  priv val : Val
+struct Value {
+  val : Val
 }
 
 ///|
@@ -295,8 +295,8 @@ pub impl IntoContent for Value with fn into_content(self) {
 ///|
 /// Explicit `none` for a content parameter (`header=NoneValue()`); as
 /// content it is empty.
-pub struct NoneValue {
-  priv content : Content
+struct NoneValue {
+  content : Content
 }
 
 ///|
@@ -311,8 +311,8 @@ pub impl IntoContent for NoneValue with fn into_content(self) {
 
 ///|
 /// Explicit `auto` for a content parameter (`title=AutoValue()`).
-pub struct AutoValue {
-  priv content : Content
+struct AutoValue {
+  content : Content
 }
 
 ///|

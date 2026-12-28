@@ -489,10 +489,10 @@ pub fn Binding::keywords(self : Binding) -> ArrayView[String] {
 
 ///|
 /// A map from binding names to values (insertion ordered).
-pub struct Scope {
-  priv map : Map[String, Binding]
-  priv deduplicate : Bool
-  priv mut category : Category?
+struct Scope {
+  map : Map[String, Binding]
+  deduplicate : Bool
+  mut category : Category?
 }
 
 ///|

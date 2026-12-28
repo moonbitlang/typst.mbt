@@ -31,9 +31,9 @@ pub fn Request::new(
 ///|
 /// A collector belongs to one export, not to the request or the document:
 /// only the source ranges used by that output should be disclosed.
-pub struct Collector {
-  priv resolver : Resolver
-  priv builder : @sourcemap.Builder
+struct Collector {
+  resolver : Resolver
+  builder : @sourcemap.Builder
 }
 
 ///|

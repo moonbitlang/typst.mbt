@@ -11,9 +11,7 @@ import {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct Name {
-  // private fields
-}
+type Name
 pub fn Name::as_str(Self) -> String?
 pub fn Name::data(Self) -> BytesView
 pub fn Name::decode(Self) -> Result[Bytes, PsError]
@@ -41,9 +39,7 @@ pub(all) enum Object {
 pub impl Show for Object
 
 #derive(Eq, @debug.Debug)
-pub struct PsArray {
-  // private fields
-}
+type PsArray
 pub fn PsArray::objects(Self) -> Scanner
 pub impl Show for PsArray
 
@@ -56,16 +52,12 @@ pub(all) enum PsError {
 pub impl Show for PsError
 
 #derive(Eq, @debug.Debug)
-pub struct PsString {
-  // private fields
-}
+type PsString
 pub fn PsString::decode(Self) -> Result[Bytes, PsError]
 pub fn PsString::decode_into(Self, Array[Byte]) -> Result[Unit, PsError]
 pub impl Show for PsString
 
-pub struct Scanner {
-  // private fields
-}
+type Scanner
 pub fn Scanner::at_end(Self) -> Bool
 pub fn Scanner::new(BytesView) -> Self
 pub fn Scanner::parse_array(Self) -> Result[PsArray, PsError]

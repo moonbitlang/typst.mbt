@@ -18,15 +18,11 @@ pub(all) enum BfString {
 }
 pub impl Show for BfString
 
-pub struct Bundle {
-  // private fields
-}
+type Bundle
 pub fn Bundle::load_embedded(Self, CMapName) -> Bytes?
 pub fn Bundle::new(Bytes) -> Self?
 
-pub struct CMap {
-  // private fields
-}
+type CMap
 pub fn CMap::identity_h() -> Self
 pub fn CMap::identity_v() -> Self
 pub fn CMap::lookup_bf_string(Self, UInt32) -> BfString?
@@ -127,8 +123,6 @@ pub fn CidFamily::from_registry_ordering(BytesView, BytesView) -> Self
 pub fn CidFamily::ucs2_cmap(Self) -> CMapName?
 pub fn CidFamily::unicode_cmap(Self) -> CMapName?
 pub impl Show for CidFamily
-
-type HuffmanTable
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Metadata {

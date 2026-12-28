@@ -2,11 +2,11 @@
 
 ///|
 /// This struct formats a set of citations according to a style.
-pub struct BibliographyDriver {
+struct BibliographyDriver {
   /// The citations we have seen so far.
-  priv citations : Array[CitationRequest]
+  citations : Array[CitationRequest]
   /// Offset to apply to the citation number (for numeric styles).
-  priv mut citation_number_offset : Int32
+  mut citation_number_offset : Int32
 }
 
 ///|

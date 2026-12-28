@@ -1347,9 +1347,9 @@ fn shape(
 ///|
 /// An iterator over font families that can be cloned and advanced by
 /// reference (upstream `impl Iterator<Item = &FontFamily> + Clone`).
-pub struct FamilyIter {
-  priv list : Array[@library.FontFamily]
-  priv mut pos : Int32
+struct FamilyIter {
+  list : Array[@library.FontFamily]
+  mut pos : Int32
 }
 
 ///|

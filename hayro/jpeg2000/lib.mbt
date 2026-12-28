@@ -60,20 +60,20 @@ pub impl Default for DecodeSettings with fn default() {
 
 ///|
 /// A JPEG2000 image or codestream.
-pub struct Image {
+struct Image {
   /// The codestream containing the data to decode.
-  priv codestream : BytesView
+  codestream : BytesView
   /// The header of the J2C codestream.
-  priv header : Header
+  header : Header
   /// The JP2 boxes of the image. In the case of a raw codestream, we
   /// will synthesize the necessary boxes.
-  priv boxes : ImageBoxes
+  boxes : ImageBoxes
   /// Settings that should be applied during decoding.
-  priv settings : DecodeSettings
+  settings : DecodeSettings
   /// Whether the image has an alpha channel.
-  priv has_alpha : Bool
+  has_alpha : Bool
   /// The color space of the image.
-  priv color_space : ColorSpace
+  color_space : ColorSpace
 }
 
 ///|

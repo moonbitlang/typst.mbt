@@ -94,8 +94,8 @@ fn MemoryTypeInner::absolute_max(self : MemoryTypeInner) -> @bigint.BigInt {
 ///|
 /// The memory type of a linear memory.
 #derive(Eq, Hash, Debug)
-pub struct MemoryType {
-  priv inner : MemoryTypeInner
+struct MemoryType {
+  inner : MemoryTypeInner
 }
 
 ///|
@@ -104,8 +104,8 @@ pub struct MemoryType {
 /// Constructed via [`MemoryType::builder`] or via [`MemoryTypeBuilder::default`].
 /// Allows to incrementally build-up a [`MemoryType`]. When done, finalize creation
 /// via a call to [`MemoryTypeBuilder::build`].
-pub struct MemoryTypeBuilder {
-  priv mut inner : MemoryTypeInner
+struct MemoryTypeBuilder {
+  mut inner : MemoryTypeInner
 }
 
 ///|

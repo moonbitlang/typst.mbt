@@ -79,13 +79,13 @@ fn char_is_escape(_c : Char) -> Bool {
 
 ///|
 /// A streaming text parsing interface.
-pub struct Stream {
-  priv text : String
+struct Stream {
+  text : String
   /// UTF-8 encoding of `text`.
-  priv bytes : Bytes
+  bytes : Bytes
   /// Whether `text` is pure ASCII (byte offsets == UTF-16 offsets).
-  priv ascii : Bool
-  priv mut pos : Int32
+  ascii : Bool
+  mut pos : Int32
 }
 
 ///|

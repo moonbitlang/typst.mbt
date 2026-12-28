@@ -10,8 +10,8 @@ priv enum CacheValue {
 
 ///|
 /// A cache for objects that are expensive to construct.
-pub struct Cache {
-  priv map : Map[U128, CacheValue]
+struct Cache {
+  map : Map[U128, CacheValue]
 }
 
 ///|

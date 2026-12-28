@@ -3,8 +3,8 @@
 
 ///|
 /// Mapping of characters to nominal glyph identifiers.
-pub struct Charmap {
-  priv codepoint_subtable : CodepointSubtable?
+struct Charmap {
+  codepoint_subtable : CodepointSubtable?
 }
 
 ///|

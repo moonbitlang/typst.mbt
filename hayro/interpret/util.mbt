@@ -16,14 +16,14 @@ pub extend U128 with Default::{default}
 ///|
 /// A SipHash-1-3 hasher with 128-bit output and zero keys (upstream
 /// `siphasher::sip128::SipHasher13::new()`).
-pub struct Hasher128 {
-  priv mut v0 : UInt64
-  priv mut v1 : UInt64
-  priv mut v2 : UInt64
-  priv mut v3 : UInt64
-  priv mut tail : UInt64
-  priv mut ntail : Int32
-  priv mut length : UInt64
+struct Hasher128 {
+  mut v0 : UInt64
+  mut v1 : UInt64
+  mut v2 : UInt64
+  mut v3 : UInt64
+  mut tail : UInt64
+  mut ntail : Int32
+  mut length : UInt64
 }
 
 ///|

@@ -72,10 +72,10 @@ priv struct ContentEntry[T] {
 ///|
 /// The results of a pure function, by the fingerprint of its arguments
 /// (comemo's cache of a memoized function without tracked arguments).
-pub struct ContentCache[T] {
-  priv entries : Map[U128, ContentEntry[T]]
+struct ContentCache[T] {
+  entries : Map[U128, ContentEntry[T]]
   /// Whether [evict] knows the cache (it does from the first entry on).
-  priv mut registered : Bool
+  mut registered : Bool
 }
 
 ///|

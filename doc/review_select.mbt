@@ -164,27 +164,27 @@ fn OriginTable::item_words(
 /// The text of a compiled document as the review loop sees it: its words
 /// in reading order (the order in which the engine placed the text), with
 /// their origins.
-pub struct ReviewText {
-  priv title : String
-  priv origins : Array[Origin]
-  priv words : Array[Word]
+struct ReviewText {
+  title : String
+  origins : Array[Origin]
+  words : Array[Word]
   /// What is known of the source of each origin, the source characters of
   /// each word, and the lines of the source files that were read
   /// (`review_locate.mbt`).
-  priv infos : Array[SourceInfo]
-  priv segs : Array[Array[Seg]]
-  priv lines : Array[Array[Array[Char]]]
+  infos : Array[SourceInfo]
+  segs : Array[Array[Seg]]
+  lines : Array[Array[Array[Char]]]
   /// The boxes of the words, shapes and images on their pages
   /// (`review_positions.mbt`).
-  priv boxes : Array[PageBox]
+  boxes : Array[PageBox]
 }
 
 ///|
 /// A selection of text: the words from one word to another, in reading
 /// order.
-pub struct Selection {
-  priv from : Int32
-  priv to : Int32
+struct Selection {
+  from : Int32
+  to : Int32
 }
 
 ///|

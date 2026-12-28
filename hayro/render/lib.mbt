@@ -6,9 +6,9 @@
 ///
 /// Ideally, such a cache should be constructed once per PDF and then reused
 /// across multiple render invocations on the same document.
-pub struct RenderCache {
-  priv interpreter_cache : @interpret.InterpreterCache
-  priv outline_cache : Map[@interpret.U128, @kurbo.BezPath]
+struct RenderCache {
+  interpreter_cache : @interpret.InterpreterCache
+  outline_cache : Map[@interpret.U128, @kurbo.BezPath]
 }
 
 ///|

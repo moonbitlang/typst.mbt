@@ -2,8 +2,8 @@
 
 ///|
 /// Represents a WebAssembly function body.
-pub struct FunctionBody {
-  priv reader : BinaryReader
+struct FunctionBody {
+  reader : BinaryReader
 }
 
 ///|
@@ -72,9 +72,9 @@ pub impl FromReader for FunctionBody with fn from_reader(reader) {
 
 ///|
 /// A reader for a function body's locals.
-pub struct LocalsReader {
-  priv reader : BinaryReader
-  priv count : UInt32
+struct LocalsReader {
+  reader : BinaryReader
+  count : UInt32
 }
 
 ///|

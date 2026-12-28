@@ -5,8 +5,8 @@
 
 ///|
 /// The current date and time.
-pub struct Time {
-  priv inner : TimeInner
+struct Time {
+  inner : TimeInner
 }
 
 ///|

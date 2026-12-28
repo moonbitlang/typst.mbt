@@ -1,11 +1,11 @@
 ///|
 /// Pattern cells use the same geometry but stop at the first visible slice.
 /// Only output pages resolve origins or append regions to the map.
-pub struct Canvas {
-  priv width : Double
-  priv height : Double
-  priv output : (Resolver, @sourcemap.PageBuilder)?
-  priv mut visible : Bool
+struct Canvas {
+  width : Double
+  height : Double
+  output : (Resolver, @sourcemap.PageBuilder)?
+  mut visible : Bool
 }
 
 ///|

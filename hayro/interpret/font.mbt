@@ -58,9 +58,9 @@ pub fn Glyph::as_unicode(self : Glyph) -> @cmap.BfString? {
 
 ///|
 /// An identifier that uniquely identifies a glyph, for caching purposes.
-pub struct GlyphIdentifier {
-  priv id : GlyphId
-  priv font : OutlineFont
+struct GlyphIdentifier {
+  id : GlyphId
+  font : OutlineFont
 }
 
 ///|
@@ -74,10 +74,10 @@ pub impl CacheKey for GlyphIdentifier with fn cache_key(self) {
 
 ///|
 /// A glyph defined by an outline.
-pub struct OutlineGlyph {
-  priv id : GlyphId
-  priv font : OutlineFont
-  priv char_code : UInt32
+struct OutlineGlyph {
+  id : GlyphId
+  font : OutlineFont
+  char_code : UInt32
 }
 
 ///|
@@ -122,16 +122,16 @@ pub fn OutlineGlyph::font_cache_key(self : OutlineGlyph) -> U128 {
 
 ///|
 /// A glyph defined by PDF drawing instructions.
-pub struct Type3Glyph {
-  priv font : Type3
-  priv glyph_id : GlyphId
-  priv state : State
-  priv parent_resources : @hayro_syntax.Resources
-  priv cache : InterpreterCache
-  priv xref : @hayro_syntax.XRef
-  priv settings : InterpreterSettings
-  priv nesting_depth : Int32
-  priv char_code : UInt32
+struct Type3Glyph {
+  font : Type3
+  glyph_id : GlyphId
+  state : State
+  parent_resources : @hayro_syntax.Resources
+  cache : InterpreterCache
+  xref : @hayro_syntax.XRef
+  settings : InterpreterSettings
+  nesting_depth : Int32
+  char_code : UInt32
 }
 
 ///|

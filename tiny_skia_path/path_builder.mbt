@@ -14,11 +14,11 @@ priv enum PathDirection {
 ///|
 /// A path builder.
 #derive(Debug)
-pub struct PathBuilder {
-  priv mut verbs : Array[PathVerb]
-  priv mut points : Array[Point]
-  priv mut last_move_to_index : Int32
-  priv mut move_to_required : Bool
+struct PathBuilder {
+  mut verbs : Array[PathVerb]
+  mut points : Array[Point]
+  mut last_move_to_index : Int32
+  mut move_to_required : Bool
 }
 
 ///|

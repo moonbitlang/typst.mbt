@@ -5,8 +5,8 @@
 ///
 /// Ideally, such a cache should be constructed once per PDF and then reused
 /// across multiple conversion invocations on the same document.
-pub struct RenderCache {
-  priv interpreter_cache : @interpret.InterpreterCache
+struct RenderCache {
+  interpreter_cache : @interpret.InterpreterCache
 }
 
 ///|

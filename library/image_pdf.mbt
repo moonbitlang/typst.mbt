@@ -13,12 +13,12 @@ pub(all) suberror LoadPdfError {
 
 ///|
 /// A PDF document.
-pub struct PdfDocument {
+struct PdfDocument {
   /// The parsed document (`None` only for synthetic test documents).
-  priv pdf : @hayro_syntax.Pdf?
-  priv data : Bytes
+  pdf : @hayro_syntax.Pdf?
+  data : Bytes
   /// The render dimensions of the pages.
-  priv pages : Array[(Float, Float)]
+  pages : Array[(Float, Float)]
 }
 
 ///|
@@ -94,11 +94,11 @@ pub fn PdfDocument::has_optional_content_groups(self : PdfDocument) -> Bool {
 
 ///|
 /// A specific page of a PDF acting as an image.
-pub struct PdfImage {
-  priv document : PdfDocument
-  priv page_index : Int32
-  priv width : Float
-  priv height : Float
+struct PdfImage {
+  document : PdfDocument
+  page_index : Int32
+  width : Float
+  height : Float
 }
 
 ///|

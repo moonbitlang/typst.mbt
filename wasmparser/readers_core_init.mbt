@@ -2,8 +2,8 @@
 
 ///|
 /// Represents an initialization expression.
-pub struct ConstExpr {
-  priv reader : BinaryReader
+struct ConstExpr {
+  reader : BinaryReader
 }
 
 ///|

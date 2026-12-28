@@ -1043,9 +1043,7 @@ pub fn UntypedError::to_string(Self) -> String
 pub impl Show for UntypedError
 
 // Types and methods
-pub struct ElementSegment {
-  // private fields
-}
+type ElementSegment
 pub fn ElementSegment::as_ref(Self) -> ElementSegmentRef
 pub fn ElementSegment::drop_items(Self) -> Unit
 pub fn ElementSegment::items(Self) -> ArrayView[UntypedVal]
@@ -1053,9 +1051,7 @@ pub fn ElementSegment::new(ValType, ArrayView[UntypedVal]) -> Self
 pub fn ElementSegment::size(Self) -> UInt32
 pub fn ElementSegment::ty(Self) -> ValType
 
-pub struct ElementSegmentRef {
-  // private fields
-}
+type ElementSegmentRef
 pub fn ElementSegmentRef::items(Self) -> ArrayView[UntypedVal]
 pub fn ElementSegmentRef::size(Self) -> UInt32
 pub fn ElementSegmentRef::ty(Self) -> ValType
@@ -1182,9 +1178,7 @@ pub fn IndexType::max_size(Self) -> @bigint.BigInt
 pub fn IndexType::min(Self, Self) -> Self
 pub fn IndexType::ty(Self) -> ValType
 
-pub struct Memory {
-  // private fields
-}
+type Memory
 pub fn Memory::data(Self) -> FixedArray[Byte]
 pub fn Memory::data_mut(Self) -> FixedArray[Byte]
 pub fn Memory::data_size(Self) -> Int32
@@ -1198,9 +1192,7 @@ pub fn Memory::ty(Self) -> MemoryType
 pub fn Memory::write(Self, UInt64, BytesView) -> Unit raise MemoryError
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct MemoryType {
-  // private fields
-}
+type MemoryType
 pub fn MemoryType::builder() -> MemoryTypeBuilder
 pub fn MemoryType::index_ty(Self) -> IndexType
 pub fn MemoryType::is_64(Self) -> Bool
@@ -1210,9 +1202,7 @@ pub fn MemoryType::minimum(Self) -> UInt64
 pub fn MemoryType::page_size(Self) -> UInt32
 pub fn MemoryType::page_size_log2(Self) -> Byte
 
-pub struct MemoryTypeBuilder {
-  // private fields
-}
+type MemoryTypeBuilder
 pub fn MemoryTypeBuilder::build(Self) -> MemoryType raise MemoryError
 pub fn MemoryTypeBuilder::default() -> Self
 pub fn MemoryTypeBuilder::max(Self, UInt64?) -> Self
@@ -1236,9 +1226,7 @@ pub fn ResourceLimiterRef::from_limiter(&ResourceLimiter) -> Self
 pub impl Default for ResourceLimiterRef
 pub impl Show for ResourceLimiterRef
 
-pub struct Table {
-  // private fields
-}
+type Table
 pub fn Table::copy(Self, UInt64, Self, UInt64, UInt64, Fuel?) -> Unit raise TableError
 pub fn Table::copy_within(Self, UInt64, UInt64, UInt64, Fuel?) -> Unit raise TableError
 pub fn Table::dynamic_ty(Self) -> TableType
@@ -1256,9 +1244,7 @@ pub fn Table::size(Self) -> UInt64
 pub fn Table::ty(Self) -> TableType
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct TableType {
-  // private fields
-}
+type TableType
 pub fn TableType::element(Self) -> ValType
 pub fn TableType::index_ty(Self) -> IndexType
 pub fn TableType::is_64(Self) -> Bool

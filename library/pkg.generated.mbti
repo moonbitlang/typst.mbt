@@ -3613,9 +3613,7 @@ pub impl FromValue for Alternates
 pub impl IntoValue for Alternates
 pub impl Reflect for Alternates
 
-pub struct AnchorGenerator {
-  // private fields
-}
+type AnchorGenerator
 pub fn AnchorGenerator::identify(Self, Label?) -> String
 pub fn AnchorGenerator::introspector(Self) -> &IntrospectorBackend
 pub fn AnchorGenerator::new(&IntrospectorBackend) -> Self
@@ -3977,9 +3975,7 @@ pub impl FromValue for BaselinePos
 pub impl IntoValue for BaselinePos
 pub impl Reflect for BaselinePos
 
-pub struct Bibliography {
-  // private fields
-}
+type Bibliography
 pub fn Bibliography::get(Self, Label) -> @hayagriva.Entry?
 pub fn Bibliography::has(Self, Label) -> Bool
 pub fn Bibliography::iter(Self) -> Iter[(Label, @hayagriva.Entry)]
@@ -4175,17 +4171,13 @@ pub fn BlockElem::with_stroke(Self, Sides[Stroke??]) -> Self
 pub fn BlockElem::with_width(Self, Smart[Rel[Length]]) -> Self
 pub impl NativeElement for BlockElem
 
-pub struct BlockMultiCallback {
-  // private fields
-}
+type BlockMultiCallback
 pub fn BlockMultiCallback::call(Self, Engine, Locator, StyleChain, Regions) -> Fragment raise SourceError
 pub fn BlockMultiCallback::captured(Self) -> Content
 pub fn[T : NativeElement] BlockMultiCallback::new(T, (T, Engine, Locator, StyleChain, Regions) -> Fragment raise SourceError) -> Self
 pub impl Eq for BlockMultiCallback
 
-pub struct BlockSingleCallback {
-  // private fields
-}
+type BlockSingleCallback
 pub fn BlockSingleCallback::call(Self, Engine, Locator, StyleChain, LayoutRegion) -> Frame raise SourceError
 pub fn BlockSingleCallback::captured(Self) -> Content
 pub fn[T : NativeElement] BlockSingleCallback::new(T, (T, Engine, Locator, StyleChain, LayoutRegion) -> Frame raise SourceError) -> Self
@@ -4859,9 +4851,7 @@ pub impl FromValue for Content
 pub impl IntoValue for Content
 pub impl Reflect for Content
 
-pub struct ContentCache[T] {
-  // private fields
-}
+type ContentCache[T]
 pub fn[T] ContentCache::clear(Self[T]) -> Unit
 pub fn[T] ContentCache::evict(Self[T], Int32) -> Unit
 pub fn[T] ContentCache::get(Self[T], U128) -> T?
@@ -4869,9 +4859,7 @@ pub fn[T] ContentCache::insert(Self[T], U128, T) -> Unit
 pub fn[T] ContentCache::length(Self[T]) -> Int32
 pub fn[T] ContentCache::new() -> Self[T]
 
-pub struct Context {
-  // private fields
-}
+type Context
 pub fn Context::get_styles(Self) -> StyleChain raise HintedError
 pub fn Context::introspect(Self) -> Unit raise HintedError
 pub fn Context::location(Self) -> Location raise HintedError
@@ -5081,9 +5069,7 @@ pub impl FromValue for CslSource
 pub impl IntoValue for CslSource
 pub impl Reflect for CslSource
 
-pub struct CslStyle {
-  // private fields
-}
+type CslStyle
 pub fn CslStyle::from_archived(@hayagriva.ArchivedStyle) -> Self
 pub fn CslStyle::from_data(Bytes) -> Self raise LoadErr
 pub fn CslStyle::get(Self) -> @citationberg.IndependentStyle
@@ -5143,9 +5129,7 @@ pub impl FromValue for CssProperties
 pub impl IntoValue for CssProperties
 pub impl Reflect for CssProperties
 
-pub struct CssPropertiesBuilder {
-  // private fields
-}
+type CssPropertiesBuilder
 pub fn CssPropertiesBuilder::finish(Self) -> CssProperties
 pub fn CssPropertiesBuilder::new((HintedString) -> Unit) -> Self
 pub fn[T : ToCss] CssPropertiesBuilder::push(Self, String, T) -> Unit
@@ -5158,9 +5142,7 @@ pub struct CssProperty {
 }
 pub fn CssProperty::new(String, String) -> Self
 
-pub struct CssWriter {
-  // private fields
-}
+type CssWriter
 pub fn CssWriter::fail(Self, String) -> Unit
 pub fn CssWriter::write(Self, String) -> Unit
 
@@ -5718,9 +5700,7 @@ pub struct DynamicImage {
   buf : Bytes
 }
 
-pub struct EarlyLinkResolver {
-  // private fields
-}
+type EarlyLinkResolver
 pub fn EarlyLinkResolver::new(Location, @moonbitlang/typst/syntax.Span) -> Self
 pub fn EarlyLinkResolver::resolve(Self, Engine, Location) -> ResolvedLink raise HintedError
 
@@ -5789,9 +5769,7 @@ pub struct ElementHooks {
   mut scope : () -> Scope
 }
 
-pub struct ElementIntrospector[P] {
-  // private fields
-}
+type ElementIntrospector[P]
 pub fn[P] ElementIntrospector::all(Self[P]) -> Array[Content]
 pub fn[P] ElementIntrospector::binary_search(Self[P], ArrayView[Content], Content) -> (Bool, Int32)
 pub fn[P] ElementIntrospector::elem_index(Self[P], Content) -> Int32
@@ -5811,9 +5789,7 @@ pub fn[P] ElementIntrospector::query_labelled(Self[P]) -> Array[Content]
 pub fn[P] ElementIntrospector::query_unique(Self[P], Selector) -> Content raise HintedError
 pub fn[P] ElementIntrospector::range_of(Self[P], Location) -> (Int32, Int32)?
 
-pub struct ElementIntrospectorBuilder[P] {
-  // private fields
-}
+type ElementIntrospectorBuilder[P]
 pub fn[P, Q] ElementIntrospectorBuilder::discover_elements(Self[P], ElementIntrospector[Q], (Q) -> P) -> Unit
 pub fn[P] ElementIntrospectorBuilder::discover_tag(Self[P], Tag, P) -> Unit
 pub fn[P] ElementIntrospectorBuilder::end_insertion(Self[P], Location) -> Unit
@@ -6318,9 +6294,7 @@ pub fn FlushElem::of(Content) -> Self?
 pub fn FlushElem::pack(Self) -> Content
 pub impl NativeElement for FlushElem
 
-pub struct Font {
-  // private fields
-}
+type Font
 pub fn Font::data(Self) -> Bytes
 pub fn Font::face(Self) -> &FontFace
 pub fn Font::family(Self) -> String
@@ -6347,9 +6321,7 @@ pub(all) struct FontAxis {
   default : AxisValue
 }
 
-pub struct FontBook {
-  // private fields
-}
+type FontBook
 pub fn FontBook::contains_family(Self, String) -> Bool
 pub fn FontBook::edition(Self) -> Int32
 pub fn FontBook::families(Self) -> Array[(String, Array[Int32])]
@@ -6416,9 +6388,7 @@ pub fn FontInfo::iter(Bytes) -> Array[Self]
 pub fn FontInfo::new(Bytes, UInt32) -> Self?
 pub impl Show for FontInfo
 
-pub struct FontInstance {
-  // private fields
-}
+type FontInstance
 pub fn FontInstance::edges(Self, TopEdge, BottomEdge, Abs, TextEdgeBounds) -> TextEdges
 pub fn FontInstance::face(Self) -> &FontInstanceFace
 pub fn FontInstance::font(Self) -> Font
@@ -6739,9 +6709,7 @@ pub(all) enum FragmentKind {
   Block
 }
 
-pub struct Frame {
-  // private fields
-}
+type Frame
 pub fn Frame::ascent(Self) -> Abs
 pub fn Frame::baseline(Self) -> Abs
 pub fn Frame::clear(Self) -> Unit
@@ -7353,9 +7321,7 @@ pub fn HintedString::new(String) -> Self
 pub fn HintedString::with_hint(Self, String) -> Self
 pub impl Fingerprint for HintedString
 
-pub struct History[T] {
-  // private fields
-}
+type History[T]
 pub fn[T : Fingerprint] History::converged(Self[T]) -> Bool
 pub fn[T] History::final_introspector(Self[T]) -> Introspector
 pub fn[T] History::from_entries(Array[(Introspector, T)]) -> Self[T]
@@ -7540,9 +7506,7 @@ pub impl IntoValue for I8
 pub impl Reflect for I8
 
 #derive(Eq, Hash)
-pub struct Image {
-  // private fields
-}
+type Image
 pub fn Image::alt(Self) -> String?
 pub fn Image::dpi(Self) -> Double?
 pub fn Image::format(Self) -> ImageFormat
@@ -7657,9 +7621,7 @@ pub(all) enum Inherit {
   No
 }
 
-pub struct InlineCallback {
-  // private fields
-}
+type InlineCallback
 pub fn InlineCallback::call(Self, Engine, Locator, StyleChain, Axes[Abs]) -> Array[InlineItem] raise SourceError
 pub fn InlineCallback::captured(Self) -> Content
 pub fn InlineCallback::castable(Value) -> Bool
@@ -7699,23 +7661,17 @@ pub struct Introspect[T] {
 }
 pub fn[T] Introspect::new((Engine, Introspector) -> T, (History[T]) -> SourceDiagnostic) -> Self[T]
 
-pub struct Introspection {
-  // private fields
-}
+type Introspection
 pub fn[T : Fingerprint] Introspection::new(Introspect[T]) -> Self
 
-pub struct IntrospectionRecorder {
-  // private fields
-}
+type IntrospectionRecorder
 pub fn IntrospectionRecorder::len(Self) -> Int32
 pub fn IntrospectionRecorder::merge_into(Self, Self) -> Unit
 pub fn IntrospectionRecorder::methods(Self) -> Array[String]
 pub fn IntrospectionRecorder::new() -> Self
 pub fn IntrospectionRecorder::validate(Self, Introspector) -> Bool
 
-pub struct Introspector {
-  // private fields
-}
+type Introspector
 pub fn Introspector::anchor(Self, Location) -> String?
 pub fn Introspector::backend(Self) -> &IntrospectorBackend
 pub fn Introspector::document(Self, Location) -> Location?
@@ -7789,9 +7745,7 @@ pub impl FromValue for Lang
 pub impl IntoValue for Lang
 pub impl Reflect for Lang
 
-pub struct LateLinkResolver {
-  // private fields
-}
+type LateLinkResolver
 pub fn LateLinkResolver::new(@moonbitlang/typst/syntax.VirtualPath?, Introspector) -> Self
 pub fn LateLinkResolver::resolve(Self, Location) -> ResolvedLink?
 
@@ -7810,9 +7764,7 @@ pub(all) struct LayoutRegion {
 }
 pub fn LayoutRegion::new(Axes[Abs], Axes[Bool]) -> Self
 
-pub struct LazyFingerprint {
-  // private fields
-}
+type LazyFingerprint
 pub fn LazyFingerprint::flags(Self, (SipHasher128) -> Unit) -> Int32
 pub fn LazyFingerprint::new() -> Self
 pub fn LazyFingerprint::reset(Self) -> Unit
@@ -8244,9 +8196,7 @@ pub impl Reflect for Location
 pub(all) struct LocationKey(U128)
 pub fn LocationKey::new(Location) -> Self
 
-pub struct Locator {
-  // private fields
-}
+type Locator
 pub fn Locator::link(LocatorLink) -> Self
 pub fn Locator::memo_hash(Self) -> U128
 pub fn Locator::relayout(Self) -> Self
@@ -8255,9 +8205,7 @@ pub fn Locator::split(Self) -> SplitLocator
 pub fn Locator::synthesize(Location) -> Self
 pub impl Show for Locator
 
-pub struct LocatorLink {
-  // private fields
-}
+type LocatorLink
 pub fn LocatorLink::measure(Location, @moonbitlang/typst/syntax.Span) -> Self
 pub fn LocatorLink::new(Locator) -> Self
 
@@ -8288,9 +8236,7 @@ pub fn Luma::from_rgb(Rgb) -> Self
 pub fn Luma::lighten(Self, Float) -> Self
 pub impl Eq for Luma
 
-pub struct ManualPageCounter {
-  // private fields
-}
+type ManualPageCounter
 pub fn ManualPageCounter::logical(Self) -> Int64
 pub fn ManualPageCounter::new() -> Self
 pub fn ManualPageCounter::physical(Self) -> Int32
@@ -8675,9 +8621,7 @@ pub struct MathmlItem {
 }
 pub fn MathmlItem::create(Content, MathItem?, StyleChain) -> MathItem
 
-pub struct MemoKey {
-  // private fields
-}
+type MemoKey
 
 pub struct MetadataElem(Content)
 pub fn MetadataElem::new(Value) -> Self
@@ -8707,9 +8651,7 @@ pub fn ModifierSet::is_empty(Self) -> Bool
 pub fn ModifierSet::is_subset(Self, Self) -> Bool
 pub fn ModifierSet::iter(Self) -> Array[String]
 
-pub struct Module {
-  // private fields
-}
+type Module
 pub fn Module::anonymous(Scope) -> Self
 pub fn Module::content(Self) -> Content
 pub fn Module::field(Self, String, BindingGuard) -> Value raise HintedError
@@ -8804,9 +8746,7 @@ pub struct NativeFuncData {
 pub fn NativeFuncData::new(name~ : String, title~ : String, since? : Since, docs? : String, keywords? : Array[String], contextual? : Bool, scope? : () -> Scope, params? : Array[ParamInfo], returns? : () -> CastInfo, (Engine, Context, Args) -> Value raise SourceError) -> Self
 pub fn NativeFuncData::scope(Self) -> Scope
 
-pub struct NativeRuleMap {
-  // private fields
-}
+type NativeRuleMap
 pub fn NativeRuleMap::get(Self, Target, Content) -> NativeShowRule?
 pub fn NativeRuleMap::len(Self) -> Int32
 pub fn NativeRuleMap::new() -> Self
@@ -8814,9 +8754,7 @@ pub fn[T : NativeElement] NativeRuleMap::register(Self, Target, (T, Engine, Styl
 pub fn[T : NativeElement] NativeRuleMap::replace(Self, Target, (T, Engine, StyleChain) -> Content raise SourceError) -> Unit
 pub impl Fingerprint for NativeRuleMap
 
-pub struct NativeShowRule {
-  // private fields
-}
+type NativeShowRule
 pub fn NativeShowRule::apply(Self, Content, Engine, StyleChain) -> Content raise SourceError
 pub fn NativeShowRule::elem(Self) -> Element
 pub fn[T : NativeElement] NativeShowRule::new((T, Engine, StyleChain) -> Content raise SourceError) -> Self
@@ -9231,9 +9169,7 @@ pub fn OvershellElem::with_annotation(Self, Content?) -> Self
 pub fn OvershellElem::with_body(Self, Content) -> Self
 pub impl NativeElement for OvershellElem
 
-pub struct OwnTraced {
-  // private fields
-}
+type OwnTraced
 
 pub struct PadElem(Content)
 pub fn PadElem::body(Self) -> Content
@@ -9316,9 +9252,7 @@ pub fn PageElem::supplement_in(StyleChain) -> Smart[Content?]
 pub fn PageElem::width_in(StyleChain) -> Smart[Length]
 pub impl NativeElement for PageElem
 
-pub struct PageMemo[T] {
-  // private fields
-}
+type PageMemo[T]
 pub fn[T] PageMemo::entries(Self[T]) -> Int32
 pub fn[T] PageMemo::new(String) -> Self[T]
 pub fn[T] PageMemo::stats(Self[T]) -> (Int32, Int32)
@@ -9599,9 +9533,7 @@ pub(all) struct PdfConfiguration {
   version : PdfVersion
 }
 
-pub struct PdfDocument {
-  // private fields
-}
+type PdfDocument
 pub fn PdfDocument::data(Self) -> Bytes
 pub fn PdfDocument::has_optional_content_groups(Self) -> Bool
 pub fn PdfDocument::new(Bytes) -> Self raise LoadPdfError
@@ -9611,9 +9543,7 @@ pub fn PdfDocument::synthetic(Bytes, Array[(Float, Float)]) -> Self
 pub impl Eq for PdfDocument
 pub impl Hash for PdfDocument
 
-pub struct PdfImage {
-  // private fields
-}
+type PdfImage
 pub fn PdfImage::document(Self) -> PdfDocument
 pub fn PdfImage::height(Self) -> Float
 pub fn PdfImage::new(PdfDocument, Int32) -> Self?
@@ -9819,9 +9749,7 @@ pub impl FromValue for PlacementScope
 pub impl IntoValue for PlacementScope
 pub impl Reflect for PlacementScope
 
-pub struct PluginFunc {
-  // private fields
-}
+type PluginFunc
 pub fn PluginFunc::call(Self, Array[Bytes]) -> Bytes raise HintedError
 pub fn PluginFunc::name(Self) -> String
 pub fn PluginFunc::transition(Self, Array[Bytes]) -> Module raise HintedError
@@ -10071,9 +9999,7 @@ pub impl FromValue for RasterFormat
 pub impl IntoValue for RasterFormat
 pub impl Reflect for RasterFormat
 
-pub struct RasterImage {
-  // private fields
-}
+type RasterImage
 pub fn RasterImage::color(Self) -> @codecs.ColorType
 pub fn RasterImage::data(Self) -> Bytes
 pub fn RasterImage::dpi(Self) -> Double?
@@ -10215,13 +10141,9 @@ pub(all) enum RawMathItem {
 pub fn RawMathItem::into_item(Self) -> MathItem?
 pub fn RawMathItem::is_ignorant(Self) -> Bool
 
-pub struct RawSyntax {
-  // private fields
-}
+type RawSyntax
 
-pub struct RawTheme {
-  // private fields
-}
+type RawTheme
 pub fn RawTheme::get(Self) -> @syntect.Theme
 
 #derive(Eq, Hash)
@@ -10618,9 +10540,7 @@ pub fn RotateElem::with_origin(Self, Alignment) -> Self
 pub fn RotateElem::with_reflow(Self, Bool) -> Self
 pub impl NativeElement for RotateElem
 
-pub struct Route {
-  // private fields
-}
+type Route
 pub fn Route::check_call_depth(Self) -> Unit raise HintedError
 pub fn Route::check_html_depth(Self) -> Unit raise HintedError
 pub fn Route::check_layout_depth(Self) -> Unit raise HintedError
@@ -10636,9 +10556,7 @@ pub fn Route::unnested(Self) -> Self
 pub fn Route::with_id(Self, @moonbitlang/typst/syntax.FileId) -> Self
 pub fn Route::within(Self, Int32) -> Bool
 
-pub struct RouteShifts {
-  // private fields
-}
+type RouteShifts
 pub fn RouteShifts::allows(Self, Int32) -> Bool
 pub fn RouteShifts::note_reused(Self, Int32) -> Unit
 
@@ -10732,9 +10650,7 @@ pub fn ScaleElem::y_in(StyleChain) -> Smart[ScaleAmount]
 pub fn ScaleElem::y_local(Self) -> Smart[ScaleAmount]?
 pub impl NativeElement for ScaleElem
 
-pub struct Scope {
-  // private fields
-}
+type Scope
 pub fn Scope::bind(Self, String, Binding) -> Binding
 pub fn Scope::copy(Self) -> Self
 pub fn Scope::deduplicating() -> Self
@@ -10849,9 +10765,7 @@ pub(all) struct Shape {
 }
 pub impl Fingerprint for Shape
 
-pub struct SharedFenceSizing {
-  // private fields
-}
+type SharedFenceSizing
 pub fn SharedFenceSizing::new(Array[MathItem], StyleChain) -> Self
 pub fn SharedFenceSizing::try_get_or_update(Self, (ArrayView[MathItem], StyleChain) -> Abs raise SourceError) -> Abs raise SourceError
 
@@ -10960,9 +10874,7 @@ pub fn Sink::values(Self) -> Array[(Value, Styles?)]
 pub fn Sink::warn(Self, SourceDiagnostic) -> Unit
 pub fn Sink::warnings(Self) -> Array[SourceDiagnostic]
 
-pub struct SipHasher128 {
-  // private fields
-}
+type SipHasher128
 pub fn SipHasher128::finish128(Self) -> U128
 pub fn SipHasher128::new() -> Self
 pub fn[T : Fingerprint] SipHasher128::write(Self, T) -> Unit
@@ -11149,9 +11061,7 @@ pub impl FromValue for SmartQuoteSet
 pub impl IntoValue for SmartQuoteSet
 pub impl Reflect for SmartQuoteSet
 
-pub struct SmartQuoter {
-  // private fields
-}
+type SmartQuoter
 pub fn SmartQuoter::new() -> Self
 pub fn SmartQuoter::quote(Self, Char?, SmartQuotes, Bool) -> String
 pub fn SmartQuoter::reset(Self) -> Unit
@@ -11246,9 +11156,7 @@ pub impl[H : AlignmentComponent, V : AlignmentComponent] FromValue for SpecificA
 pub impl[H : AlignmentComponent, V : AlignmentComponent] IntoValue for SpecificAlignment[H, V]
 pub impl[H : AlignmentComponent, V : AlignmentComponent] Reflect for SpecificAlignment[H, V]
 
-pub struct SplitLocator {
-  // private fields
-}
+type SplitLocator
 pub fn[K : Fingerprint] SplitLocator::next(Self, K) -> Locator
 pub fn SplitLocator::next_inner(Self, U128) -> Locator
 pub fn SplitLocator::next_location(Self, Engine, U128, @moonbitlang/typst/syntax.Span) -> Location
@@ -11604,9 +11512,7 @@ pub fn StyledElem::child(Content) -> Content
 pub fn StyledElem::new(Content, Styles) -> Content
 pub fn StyledElem::styles(Content) -> Styles
 
-pub struct StyledMemo[T, I] {
-  // private fields
-}
+type StyledMemo[T, I]
 pub fn[T, I] StyledMemo::entries(Self[T, I]) -> Int32
 pub fn[T, I] StyledMemo::new(String) -> Self[T, I]
 
@@ -11717,9 +11623,7 @@ pub fn SvgFormat::set_pretty(Bool) -> Style
 pub fn SvgFormat::with_pretty(Self, Bool) -> Self
 pub impl NativeElement for SvgFormat
 
-pub struct SvgImage {
-  // private fields
-}
+type SvgImage
 pub fn SvgImage::data(Self) -> Bytes
 pub fn SvgImage::height(Self) -> Double
 pub fn SvgImage::links(Self) -> ArrayView[U128]
@@ -11733,9 +11637,7 @@ pub impl Eq for SvgImage
 pub impl Hash for SvgImage
 
 #derive(Eq, Hash)
-pub struct Symbol {
-  // private fields
-}
+type Symbol
 pub fn Symbol::func(Self) -> Func raise HintedError
 pub fn Symbol::get(Self) -> String
 pub fn Symbol::list(Array[(ModifierSet, String, String?)]) -> Self
@@ -12465,9 +12367,7 @@ pub impl FromValue for TrackSizings
 pub impl IntoValue for TrackSizings
 pub impl Reflect for TrackSizings
 
-pub struct TrackedWorld {
-  // private fields
-}
+type TrackedWorld
 pub fn TrackedWorld::book(Self) -> FontBook
 pub fn TrackedWorld::file(Self, @moonbitlang/typst/syntax.FileId) -> Bytes raise FileError
 pub fn TrackedWorld::font(Self, Int32) -> Font?
@@ -12980,23 +12880,17 @@ pub impl FromValue for WeightedColor
 pub impl IntoValue for WeightedColor
 pub impl Reflect for WeightedColor
 
-pub struct Works {
-  // private fields
-}
+type Works
 pub fn Works::bibliography(Self, Location, @moonbitlang/typst/syntax.Span) -> RenderedBibliography raise SourceError
 pub fn Works::citation(Self, Location, @moonbitlang/typst/syntax.Span) -> Content raise SourceError
 pub fn Works::generate(Engine, @moonbitlang/typst/syntax.Span) -> Self raise SourceError
 
-pub struct WorldReads {
-  // private fields
-}
+type WorldReads
 pub fn WorldReads::describe(Self) -> Array[String]
 pub fn WorldReads::is_volatile(Self) -> Bool
 pub fn WorldReads::length(Self) -> Int32
 
-pub struct WorldReadsMark {
-  // private fields
-}
+type WorldReadsMark
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct WritingScript(String)

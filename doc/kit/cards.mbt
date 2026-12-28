@@ -78,8 +78,8 @@
 /// Twin: the function `cards` of `doc/twins/kit.mbt`, a `grid` of
 /// `grid.cell`s, or a `layout` that measures each row and returns a `grid`
 /// of `block`s.
-pub struct Cards {
-  priv composite : @doc.Composite
+struct Cards {
+  composite : @doc.Composite
 }
 
 ///|

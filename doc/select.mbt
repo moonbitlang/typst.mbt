@@ -2,9 +2,9 @@
 
 ///|
 /// A selector whose matches are seen through the view type `W`.
-pub struct Selector[W] {
-  priv value : Value
-  priv wrap : (@library.Content) -> W
+struct Selector[W] {
+  value : Value
+  wrap : (@library.Content) -> W
 }
 
 ///|
@@ -28,8 +28,8 @@ pub struct Select {}
 ///|
 /// A view of engine content: the exact content the engine handed to a
 /// callback. As content it re-emits that content unchanged.
-pub struct ContentView {
-  priv content : @library.Content
+struct ContentView {
+  content : @library.Content
 }
 
 ///|

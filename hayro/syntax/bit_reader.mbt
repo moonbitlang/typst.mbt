@@ -131,11 +131,11 @@ pub fn bit_mask(bit_size : Int32) -> UInt32 {
 
 ///|
 /// A bit writer over a buffer, starting at byte `base`.
-pub struct BitWriter {
-  priv data : FixedArray[Byte]
-  priv base : Int32
-  priv mut cur_pos : Int32
-  priv bit_size : Int32
+struct BitWriter {
+  data : FixedArray[Byte]
+  base : Int32
+  mut cur_pos : Int32
+  bit_size : Int32
 }
 
 ///|

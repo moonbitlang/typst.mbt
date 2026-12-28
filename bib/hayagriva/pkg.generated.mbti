@@ -139,9 +139,7 @@ pub(all) enum BibLaTeXError {
 }
 pub impl Show for BibLaTeXError
 
-pub struct BibliographyDriver {
-  // private fields
-}
+type BibliographyDriver
 pub fn BibliographyDriver::citation(Self, CitationRequest) -> Unit
 pub fn BibliographyDriver::finish(Self, BibliographyRequest) -> Rendered
 pub fn BibliographyDriver::new() -> Self
@@ -190,9 +188,7 @@ pub fn Case::from_text_case(@citationberg.TextCase) -> Self
 pub fn Case::transform(Self, String) -> String
 pub impl Default for Case
 
-pub struct CaseFolder {
-  // private fields
-}
+type CaseFolder
 pub fn CaseFolder::buf_string(Self) -> String
 pub fn CaseFolder::case(Self) -> Case
 pub fn CaseFolder::ends_with(Self, Char) -> Bool
@@ -561,9 +557,7 @@ pub(all) struct LanguageIdentifier {
 pub fn LanguageIdentifier::parse(String) -> Self?
 pub impl Show for LanguageIdentifier
 
-pub struct Library {
-  // private fields
-}
+type Library
 pub fn Library::entries(Self) -> Array[Entry]
 pub fn Library::from_entries(Array[Entry]) -> Self
 pub fn Library::get(Self, String) -> Entry?
@@ -827,9 +821,7 @@ pub impl Hash for SerialNumber
 #derive(Eq)
 pub(all) struct SpecificLocator(@citationberg.Locator, LocatorPayload)
 
-pub struct StrBuf {
-  // private fields
-}
+type StrBuf
 pub fn StrBuf::new() -> Self
 pub fn StrBuf::to_string(Self) -> String
 pub fn StrBuf::write_char(Self, Char) -> Unit

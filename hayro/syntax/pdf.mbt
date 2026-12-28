@@ -3,11 +3,11 @@
 
 ///|
 /// A PDF file.
-pub struct Pdf {
-  priv xref : XRef
-  priv header_version : PdfVersion
-  priv pages : Pages
-  priv data : Bytes
+struct Pdf {
+  xref : XRef
+  header_version : PdfVersion
+  pages : Pages
+  data : Bytes
 }
 
 ///|

@@ -119,14 +119,14 @@ pub(all) enum Rotation {
 
 ///|
 /// A PDF page.
-pub struct Page {
-  priv inner : Dict
-  priv media_box : Rect
-  priv crop_box : Rect
-  priv rotation : Rotation
-  priv mut page_streams : BytesView?? // None = not yet computed
-  priv resources : Resources
-  priv ctx : ReaderContext
+struct Page {
+  inner : Dict
+  media_box : Rect
+  crop_box : Rect
+  rotation : Rotation
+  mut page_streams : BytesView?? // None = not yet computed
+  resources : Resources
+  ctx : ReaderContext
 }
 
 ///|
@@ -448,9 +448,9 @@ pub fn Resources::get_shading(self : Resources, name : Name) -> Object? {
 
 ///|
 /// A structure holding the pages of a PDF document.
-pub struct Pages {
-  priv pages : Array[Page]
-  priv xref : XRef
+struct Pages {
+  pages : Array[Page]
+  xref : XRef
 }
 
 ///|

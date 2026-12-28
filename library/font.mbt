@@ -103,16 +103,16 @@ pub(all) struct GlyphRect {
 /// An OpenType font.
 ///
 /// Values of this type are cheap to clone and immutable.
-pub struct Font {
+struct Font {
   /// The raw font data, possibly shared with other fonts from the same
   /// collection.
-  priv data : Bytes
+  data : Bytes
   /// The font's index in the buffer.
-  priv index : UInt32
+  index : UInt32
   /// The parsed face.
-  priv face : &FontFace
+  face : &FontFace
   /// The number of the object ([Font::serial]).
-  priv serial : Int32
+  serial : Int32
 }
 
 ///|
@@ -255,13 +255,13 @@ pub impl Show for Font with fn output(self, logger) {
 /// An OpenType font with fixed variation coordinates.
 ///
 /// Values of this type are cheap to clone and immutable.
-pub struct FontInstance {
+struct FontInstance {
   /// The underlying font.
-  priv font : Font
+  font : Font
   /// The instance's variation coordinates.
-  priv variations : FontVariations
+  variations : FontVariations
   /// The instantiated face.
-  priv face : &FontInstanceFace
+  face : &FontInstanceFace
 }
 
 ///|

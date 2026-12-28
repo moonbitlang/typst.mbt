@@ -676,19 +676,19 @@ fn parse_loc(repr : String) -> (String, String, Int32, Int32, Int32, Int32) {
 ///|
 /// An immutable snapshot of a session's origins: the origin listing, its
 /// entries and the markup snippets. It resolves spans without a world.
-pub struct Origins {
-  priv entries : Array[Entry]
-  priv listing : String
-  priv snippets : Array[Snippet]
+struct Origins {
+  entries : Array[Entry]
+  listing : String
+  snippets : Array[Snippet]
   /// The file of the origin listing.
-  priv file : @syntax.FileId
+  file : @syntax.FileId
   /// The containers of a fixed size (`Container`). Per entry: the
   /// containers that every occurrence of its call site was lowered under,
   /// outermost first, and the container that is at its call site (`-1`:
   /// none).
-  priv containers : Array[Container]
-  priv under : Array[Array[Int32]]
-  priv own : Array[Int32]
+  containers : Array[Container]
+  under : Array[Array[Int32]]
+  own : Array[Int32]
 }
 
 ///|

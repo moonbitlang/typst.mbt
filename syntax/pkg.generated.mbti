@@ -169,9 +169,7 @@ pub fn FileId::unique(RootedPath) -> Self
 pub fn FileId::vpath(Self) -> VirtualPath
 pub impl @debug.Debug for FileId
 
-pub struct Lines {
-  // private fields
-}
+type Lines
 pub fn Lines::byte_to_column(Self, Int32) -> Int32?
 pub fn Lines::byte_to_line(Self, Int32) -> Int32?
 pub fn Lines::byte_to_line_column(Self, Int32) -> (Int32, Int32)?
@@ -290,9 +288,7 @@ pub impl Show for PackageVersion
 pub impl @debug.Debug for PackageVersion
 
 #derive(Eq, Hash)
-pub struct RootedPath {
-  // private fields
-}
+type RootedPath
 pub fn RootedPath::intern(Self) -> FileId
 pub fn RootedPath::map(Self, (VirtualPath) -> VirtualPath) -> Self
 pub fn RootedPath::new(VirtualRoot, VirtualPath) -> Self
@@ -309,9 +305,7 @@ pub(all) enum Side {
   After
 }
 
-pub struct Source {
-  // private fields
-}
+type Source
 pub fn Source::detached(String) -> Self
 pub fn Source::edit(Self, Int32, Int32, String) -> (Self, (Int32, Int32))
 pub fn Source::find(Self, Span) -> LinkedNode?
@@ -534,9 +528,7 @@ pub(all) enum SyntaxMode {
   Code
 }
 
-pub struct SyntaxNode {
-  // private fields
-}
+type SyntaxNode
 pub fn SyntaxNode::children(Self) -> ArrayView[Self]
 pub fn SyntaxNode::debug_tree(Self) -> String
 pub fn SyntaxNode::deep_clone(Self) -> Self
@@ -618,9 +610,7 @@ pub impl Show for VersionlessPackageSpec
 pub impl @debug.Debug for VersionlessPackageSpec
 
 #derive(Eq, Hash)
-pub struct VirtualPath {
-  // private fields
-}
+type VirtualPath
 pub fn VirtualPath::extension(Self) -> String?
 pub fn VirtualPath::file_name(Self) -> String?
 pub fn VirtualPath::file_stem(Self) -> String?

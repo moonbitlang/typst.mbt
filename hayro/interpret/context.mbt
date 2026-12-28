@@ -9,9 +9,9 @@ let max_nested_interpretation_depth : Int32 = 50
 ///
 /// Ideally, such a cache should be constructed once per PDF and then reused
 /// across multiple interpreter invocations on the same document.
-pub struct InterpreterCache {
-  priv font_cache : Map[U128, Font?]
-  priv object_cache : Cache
+struct InterpreterCache {
+  font_cache : Map[U128, Font?]
+  object_cache : Cache
 }
 
 ///|
@@ -28,19 +28,19 @@ pub impl Default for InterpreterCache with fn default() {
 ///|
 /// A per-page interpretation context that borrows shared data from an
 /// [InterpreterCache].
-pub struct Context {
-  priv states : Array[State]
-  priv path : @kurbo.BezPath
-  priv mut sub_path_start : @kurbo.Point
-  priv mut last_point : @kurbo.Point
-  priv mut clip : FillRule?
-  priv root_transforms : Array[@kurbo.Affine]
-  priv bbox : Array[@kurbo.Rect]
-  priv settings : InterpreterSettings
-  priv interpreter_cache : InterpreterCache
-  priv xref : @hayro_syntax.XRef
-  priv ocg_state : OcgState
-  priv mut nesting_depth : Int32
+struct Context {
+  states : Array[State]
+  path : @kurbo.BezPath
+  mut sub_path_start : @kurbo.Point
+  mut last_point : @kurbo.Point
+  mut clip : FillRule?
+  root_transforms : Array[@kurbo.Affine]
+  bbox : Array[@kurbo.Rect]
+  settings : InterpreterSettings
+  interpreter_cache : InterpreterCache
+  xref : @hayro_syntax.XRef
+  ocg_state : OcgState
+  mut nesting_depth : Int32
 }
 
 ///|

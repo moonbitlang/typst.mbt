@@ -8,11 +8,11 @@ pub type ShowFn[T] = (T, Engine, StyleChain) -> Content raise SourceError
 
 ///|
 /// The show rule for a native element.
-pub struct NativeShowRule {
+struct NativeShowRule {
   /// The element to which this rule applies.
-  priv elem : Element
+  elem : Element
   /// Must only be called with content of the appropriate type.
-  priv f : (Content, Engine, StyleChain) -> Content raise SourceError
+  f : (Content, Engine, StyleChain) -> Content raise SourceError
 }
 
 ///|
@@ -50,8 +50,8 @@ pub fn NativeShowRule::apply(
 
 ///|
 /// Holds native show rules.
-pub struct NativeRuleMap {
-  priv rules : Map[(Element, Target), NativeShowRule]
+struct NativeRuleMap {
+  rules : Map[(Element, Target), NativeShowRule]
 }
 
 ///|

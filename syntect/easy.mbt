@@ -5,10 +5,10 @@
 ///
 /// Depending on how you load the syntaxes (see the [`SyntaxSet`] docs), this
 /// can either take strings with trailing `\n`s or without.
-pub struct HighlightLines {
-  priv highlighter : Highlighter
-  priv parse_state : ParseState
-  priv highlight_state : HighlightState
+struct HighlightLines {
+  highlighter : Highlighter
+  parse_state : ParseState
+  highlight_state : HighlightState
 }
 
 ///|

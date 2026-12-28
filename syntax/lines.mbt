@@ -15,14 +15,14 @@
 
 ///|
 /// A text buffer and metadata about lines.
-pub struct Lines {
+struct Lines {
   /// The text.
-  priv text : String
+  text : String
   /// The UTF-8 byte length of the text.
-  priv len : Int32
+  len : Int32
   /// The start of every line. Never written to after [Lines::new] or
   /// [Lines::edit] returned.
-  priv lines : Array[Line]
+  lines : Array[Line]
 }
 
 ///|

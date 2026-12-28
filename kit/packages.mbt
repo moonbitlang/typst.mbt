@@ -17,9 +17,9 @@
 /// Upstream additionally downloads packages of the `preview` namespace from
 /// Typst Universe into the cache directory; this port reports them as not
 /// found instead.
-pub struct SystemPackages {
-  priv data : FsPackages?
-  priv cache : FsPackages?
+struct SystemPackages {
+  data : FsPackages?
+  cache : FsPackages?
 }
 
 ///|

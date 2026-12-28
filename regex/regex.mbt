@@ -17,10 +17,10 @@
 
 ///|
 /// A compiled regular expression.
-pub struct Regex {
-  priv pattern : String
-  priv nfa : Nfa
-  priv names : Array[String?]
+struct Regex {
+  pattern : String
+  nfa : Nfa
+  names : Array[String?]
 }
 
 ///|
@@ -144,8 +144,8 @@ pub(all) struct Match {
 
 ///|
 /// The capture groups of a match. Group 0 is the overall match.
-pub struct Captures {
-  priv groups : Array[Match?]
+struct Captures {
+  groups : Array[Match?]
 }
 
 ///|

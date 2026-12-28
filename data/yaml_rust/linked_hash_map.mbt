@@ -6,8 +6,8 @@
 /// replaces its value and moves the entry to the end, like upstream.
 /// Equality, hashing and ordering are order-sensitive (they compare the entry
 /// sequences), like upstream.
-pub struct LinkedHashMap[K, V] {
-  priv map : Map[K, V]
+struct LinkedHashMap[K, V] {
+  map : Map[K, V]
 }
 
 ///|

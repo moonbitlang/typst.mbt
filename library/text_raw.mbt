@@ -599,11 +599,11 @@ pub fn raw_syntaxes() -> @syntect.SyntaxSet {
 
 ///|
 /// A loaded syntax.
-pub struct RawSyntax {
-  priv set : @syntect.SyntaxSet
+struct RawSyntax {
+  set : @syntect.SyntaxSet
   /// `hash128` of the bytes it was decoded from: what a syntax hashes and
   /// compares as (upstream `ManuallyHash<SyntaxSet>`).
-  priv hash : U128
+  hash : U128
 }
 
 ///|
@@ -810,11 +810,11 @@ fn syntax_error_pos(error : @syntect.ParseSyntaxError) -> ReportTextPos {
 
 ///|
 /// A loaded theme.
-pub struct RawTheme {
-  priv theme : @syntect.Theme
+struct RawTheme {
+  theme : @syntect.Theme
   /// `hash128` of the bytes it was decoded from: what a theme hashes and
   /// compares as (upstream `ManuallyHash<synt::Theme>`).
-  priv hash : U128
+  hash : U128
 }
 
 ///|

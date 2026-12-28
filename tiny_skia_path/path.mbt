@@ -30,10 +30,10 @@ pub(all) enum PathVerb {
 /// - No duplicated Close.
 /// - Zero-length contours are allowed.
 #derive(Eq, Debug)
-pub struct Path {
-  priv verbs : Array[PathVerb]
-  priv points : Array[Point]
-  priv bounds : Rect
+struct Path {
+  verbs : Array[PathVerb]
+  points : Array[Point]
+  bounds : Rect
 }
 
 ///|
@@ -212,13 +212,13 @@ pub(all) enum PathSegment {
 
 ///|
 /// A path segments iterator.
-pub struct PathSegmentsIter {
-  priv path : Path
-  priv mut verb_index : Int32
-  priv mut points_index : Int32
-  priv mut is_auto_close : Bool
-  priv mut last_move_to : Point
-  priv mut last_point : Point
+struct PathSegmentsIter {
+  path : Path
+  mut verb_index : Int32
+  mut points_index : Int32
+  mut is_auto_close : Bool
+  mut last_move_to : Point
+  mut last_point : Point
 }
 
 ///|

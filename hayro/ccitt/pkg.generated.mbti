@@ -29,9 +29,7 @@ pub(all) struct DecodeSettings {
   invert_black : Bool
 }
 
-pub struct DecoderContext {
-  // private fields
-}
+type DecoderContext
 pub fn DecoderContext::new(DecodeSettings) -> Self
 
 #derive(Eq, @debug.Debug)

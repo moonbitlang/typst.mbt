@@ -246,8 +246,8 @@ pub extend UnpackedIndex with Show::{to_string, output}
 ///|
 /// Represents a recursive type group in a WebAssembly module.
 #derive(Debug)
-pub struct RecGroup {
-  priv inner : RecGroupInner
+struct RecGroup {
+  inner : RecGroupInner
 }
 
 ///|
@@ -516,11 +516,11 @@ pub fn CompositeType::unwrap_cont(self : CompositeType) -> ContType {
 ///|
 /// Represents a type of a function in a WebAssembly module.
 #derive(Eq, Hash, Debug)
-pub struct FuncType {
+struct FuncType {
   /// The combined parameters and result types.
-  priv params_results : Array[ValType]
+  params_results : Array[ValType]
   /// The number of parameter types.
-  priv len_params : Int32
+  len_params : Int32
 }
 
 ///|

@@ -24,14 +24,14 @@ pub(all) struct Stroke {
 ///|
 /// Options for path stroking.
 #derive(Eq, Debug)
-pub struct StrokeOpts {
-  priv opt_level : StrokeOptLevel
+struct StrokeOpts {
+  opt_level : StrokeOptLevel
   /// When `true`, dashes are emitted in the order they appear along the
   /// path. The default `false` delays a subpath's first dash so it can be
   /// merged with a dash that wraps through `ClosePath`; this option disables
   /// both the reorder and the wraparound merge, so a dash spanning the seam
   /// is truncated there.
-  priv stable_dash_order : Bool
+  stable_dash_order : Bool
 }
 
 ///|
@@ -159,22 +159,22 @@ pub fn StrokeOpts::stable_dash_order(
 ///
 /// See also [`stroke_with`].
 #derive(Debug)
-pub struct StrokeCtx {
+struct StrokeCtx {
   // As a possible future optimization, we might not need separate storage
   // for forward and backward paths, we can add forward to the output
   // in-place. However, this structure is clearer and the cost fairly modest.
-  priv output : BezPath
-  priv forward_path : BezPath
-  priv backward_path : BezPath
-  priv result_path : BezPath
-  priv mut start_pt : Point
-  priv mut start_norm : Vec2
-  priv mut start_tan : Vec2
-  priv mut last_pt : Point
-  priv mut last_tan : Vec2
+  output : BezPath
+  forward_path : BezPath
+  backward_path : BezPath
+  result_path : BezPath
+  mut start_pt : Point
+  mut start_norm : Vec2
+  mut start_tan : Vec2
+  mut last_pt : Point
+  mut last_tan : Vec2
   // Precomputation of the join threshold, to optimize per-join logic.
   // If hypot < (hypot + dot) * join_thresh, omit join altogether.
-  priv mut join_thresh : Double
+  mut join_thresh : Double
 }
 
 ///|

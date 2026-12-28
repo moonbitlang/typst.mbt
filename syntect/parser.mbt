@@ -41,12 +41,12 @@ pub impl Show for ParsingError with fn output(self, logger) {
 ///
 /// If you are parsing an entire file you create one of these at the start
 /// and use it all the way to the end.
-pub struct ParseState {
-  priv stack : Array[StateLevel]
-  priv mut first_line : Bool
+struct ParseState {
+  stack : Array[StateLevel]
+  mut first_line : Bool
   // See issue #101. Contains indices of frames pushed by `with_prototype`s.
   // Doesn't look at `with_prototype`s below top of stack.
-  priv proto_starts : Array[Int32]
+  proto_starts : Array[Int32]
 }
 
 ///|

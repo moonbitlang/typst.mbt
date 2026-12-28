@@ -68,9 +68,7 @@ pub fn BitReader::peak(Self, Int32) -> UInt32?
 pub fn BitReader::read(Self, Int32) -> UInt32?
 pub fn BitReader::tail(Self) -> BytesView
 
-pub struct BitWriter {
-  // private fields
-}
+type BitWriter
 pub fn BitWriter::align(Self) -> Unit
 pub fn BitWriter::cur_pos(Self) -> Int32
 pub fn BitWriter::fill_bytes(Self, Byte, Int32) -> Unit?
@@ -99,9 +97,7 @@ pub(all) enum DecryptionTarget {
   Stream
 }
 
-pub struct Dict {
-  // private fields
-}
+type Dict
 pub fn Dict::contains_key(Self, String) -> Bool
 pub fn Dict::ctx(Self) -> ReaderContext
 pub fn Dict::data(Self) -> BytesView
@@ -145,9 +141,7 @@ pub(all) struct FilterResult {
 }
 pub fn FilterResult::from_data(Bytes) -> Self
 
-pub struct FlexArrayIter {
-  // private fields
-}
+type FlexArrayIter
 pub fn[T : ObjectLike] FlexArrayIter::next(Self) -> T?
 
 #derive(Eq, @debug.Debug)
@@ -176,9 +170,7 @@ pub(all) struct ImageDecodeParams {
 }
 pub fn ImageDecodeParams::default() -> Self
 
-pub struct IndirectObject[T] {
-  // private fields
-}
+type IndirectObject[T]
 pub fn[T] IndirectObject::get(Self[T]) -> T
 pub fn[T] IndirectObject::id(Self[T]) -> ObjectIdentifier
 pub impl[T : Readable] Readable for IndirectObject[T]
@@ -287,9 +279,7 @@ pub fn ObjectIdentifier::to_ref(Self) -> ObjRef
 pub impl Readable for ObjectIdentifier
 pub impl Skippable for ObjectIdentifier
 
-pub struct Page {
-  // private fields
-}
+type Page
 pub fn Page::base_dimensions(Self) -> (Float, Float)
 pub fn Page::crop_box(Self) -> Rect
 pub fn Page::initial_transform(Self, Bool) -> Transform
@@ -304,9 +294,7 @@ pub fn Page::rotation(Self) -> Rotation
 pub fn Page::typed_operations(Self) -> TypedIter
 pub fn Page::xref(Self) -> XRef
 
-pub struct Pages {
-  // private fields
-}
+type Pages
 #alias("_[_]")
 pub fn Pages::at(Self, Int32) -> Page
 pub fn Pages::get(Self, Int32) -> Page?
@@ -314,9 +302,7 @@ pub fn Pages::iter(Self) -> Iter[Page]
 pub fn Pages::length(Self) -> Int32
 pub fn Pages::xref(Self) -> XRef
 
-pub struct Pdf {
-  // private fields
-}
+type Pdf
 pub fn Pdf::data(Self) -> Bytes
 pub fn Pdf::len(Self) -> Int32
 pub fn Pdf::new(Bytes) -> Result[Self, LoadPdfError]
@@ -326,9 +312,7 @@ pub fn Pdf::pages(Self) -> Pages
 pub fn Pdf::version(Self) -> PdfVersion
 pub fn Pdf::xref(Self) -> XRef
 
-pub struct PdfArray {
-  // private fields
-}
+type PdfArray
 pub fn PdfArray::data(Self) -> BytesView
 pub fn PdfArray::empty() -> Self
 pub fn PdfArray::flex_iter(Self) -> FlexArrayIter
@@ -405,9 +389,7 @@ pub fn Reader::skip_white_spaces(Self) -> Unit
 pub fn Reader::skip_white_spaces_and_comments(Self) -> Unit
 pub fn Reader::tail(Self) -> BytesView?
 
-pub struct ReaderContext {
-  // private fields
-}
+type ReaderContext
 pub fn ReaderContext::dummy() -> Self
 pub fn ReaderContext::dummy_ref() -> Self
 pub fn ReaderContext::in_content_stream(Self) -> Bool
@@ -463,9 +445,7 @@ pub(all) enum Rotation {
   FlippedHorizontal
 }
 
-pub struct Stream {
-  // private fields
-}
+type Stream
 pub fn Stream::decoded(Self) -> Result[BytesView, DecodeFailure]
 pub fn Stream::decoded_image(Self, ImageDecodeParams) -> Result[FilterResult, DecodeFailure]
 pub fn Stream::dict(Self) -> Dict
@@ -568,17 +548,13 @@ pub(all) enum TypedInstruction {
 pub fn TypedInstruction::dispatch(Instruction) -> Self?
 pub fn TypedInstruction::name(Self) -> String
 
-pub struct TypedIter {
-  // private fields
-}
+type TypedIter
 pub fn TypedIter::clone(Self) -> Self
 pub fn TypedIter::from_untyped(UntypedIter) -> Self
 pub fn TypedIter::new(BytesView) -> Self
 pub fn TypedIter::next(Self) -> TypedInstruction?
 
-pub struct UntypedIter {
-  // private fields
-}
+type UntypedIter
 pub fn UntypedIter::clone(Self) -> Self
 pub fn UntypedIter::empty() -> Self
 pub fn UntypedIter::new(BytesView) -> Self
@@ -588,9 +564,7 @@ pub(all) struct Vector[T](Array[T])
 pub impl[T : ObjectLike] ObjectLike for Vector[T]
 pub impl[T : ObjectLike] Readable for Vector[T]
 
-pub struct XRef {
-  // private fields
-}
+type XRef
 pub fn XRef::decrypt(Self, ObjectIdentifier, BytesView, DecryptionTarget) -> Bytes?
 pub fn XRef::dummy() -> Self
 pub fn[T : ObjectLike] XRef::get(Self, ObjectIdentifier) -> T?

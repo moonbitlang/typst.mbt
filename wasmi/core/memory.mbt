@@ -4,11 +4,11 @@
 
 ///|
 /// A Wasm linear memory.
-pub struct Memory {
+struct Memory {
   /// The underlying buffer that stores the bytes of the memory.
-  priv bytes : ByteBuffer
+  bytes : ByteBuffer
   /// The underlying type of the memory.
-  priv memory_type : MemoryType
+  memory_type : MemoryType
 }
 
 ///|

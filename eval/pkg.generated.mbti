@@ -33,9 +33,7 @@ pub fn module_memo_stats() -> (Int32, Int32)
 // Errors
 
 // Types and methods
-pub struct CapturesVisitor {
-  // private fields
-}
+type CapturesVisitor
 pub fn CapturesVisitor::finish(Self) -> @library.Scope
 pub fn CapturesVisitor::new(@library.Scopes?, @library.Capturer) -> Self
 pub fn CapturesVisitor::visit(Self, @syntax.SyntaxNode) -> Unit

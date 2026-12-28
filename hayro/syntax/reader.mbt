@@ -63,13 +63,13 @@ pub fn Reader::skip(
 ///
 /// Upstream's context is either shared data or a dummy; setters on a dummy
 /// context are no-ops (except `set_in_content_stream`).
-pub struct ReaderContext {
-  priv xref : XRef
-  priv dummy : Bool
-  priv in_content_stream : Bool
-  priv in_object_stream : Bool
-  priv obj_number : ObjectIdentifier?
-  priv parent_chain : Array[ObjectIdentifier]
+struct ReaderContext {
+  xref : XRef
+  dummy : Bool
+  in_content_stream : Bool
+  in_object_stream : Bool
+  obj_number : ObjectIdentifier?
+  parent_chain : Array[ObjectIdentifier]
 }
 
 ///|

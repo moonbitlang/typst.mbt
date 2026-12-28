@@ -105,9 +105,7 @@ pub(all) enum LineBreakWordOption {
   KeepAll
 }
 
-pub struct LineSegmenter {
-  // private fields
-}
+type LineSegmenter
 pub fn LineSegmenter::new_cj(LineBreakOptions) -> Self
 pub fn LineSegmenter::new_for_non_complex_scripts(LineBreakOptions) -> Self
 pub fn LineSegmenter::new_lstm(LineBreakOptions) -> Self

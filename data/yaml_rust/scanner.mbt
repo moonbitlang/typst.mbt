@@ -21,10 +21,10 @@ pub(all) enum TScalarStyle {
 /// A position in the input. `index` counts chars (code points), `line` starts
 /// from 1 and `col` from 0.
 #derive(Eq, Debug)
-pub struct Marker {
-  priv index : Int32
-  priv line : Int32
-  priv col : Int32
+struct Marker {
+  index : Int32
+  line : Int32
+  col : Int32
 }
 
 ///|
@@ -128,24 +128,24 @@ fn SimpleKey::new(mark : Marker) -> SimpleKey {
 ///|
 /// The YAML tokenizer. The input is consumed char by char (code points),
 /// like upstream's `Iterator<Item = char>`.
-pub struct Scanner {
-  priv rdr : Array[Char]
+struct Scanner {
+  rdr : Array[Char]
   /// Position in `rdr` of `buffer[0]`; chars past the end read as `'\0'`.
-  priv mut pos : Int32
-  priv mut mark : Marker
-  priv tokens : Array[Token]
-  priv mut tokens_head : Int32
-  priv mut error : ScanError?
-  priv mut stream_start_produced : Bool
-  priv mut stream_end_produced : Bool
-  priv mut adjacent_value_allowed_at : Int32
-  priv mut simple_key_allowed : Bool
-  priv simple_keys : Array[SimpleKey]
-  priv mut indent : Int32
-  priv indents : Array[Int32]
-  priv mut flow_level : Int32
-  priv mut tokens_parsed : Int32
-  priv mut token_available : Bool
+  mut pos : Int32
+  mut mark : Marker
+  tokens : Array[Token]
+  mut tokens_head : Int32
+  mut error : ScanError?
+  mut stream_start_produced : Bool
+  mut stream_end_produced : Bool
+  mut adjacent_value_allowed_at : Int32
+  mut simple_key_allowed : Bool
+  simple_keys : Array[SimpleKey]
+  mut indent : Int32
+  indents : Array[Int32]
+  mut flow_level : Int32
+  mut tokens_parsed : Int32
+  mut token_available : Bool
 }
 
 ///|

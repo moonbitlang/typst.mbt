@@ -213,8 +213,8 @@ impl Sample for Float with fn from_q0_15(v) {
 ///
 /// `src` and `dst` are interleaved samples; the number of pixels in both must
 /// match.
-pub struct Transform8BitExecutor {
-  priv run : (ArrayView[Byte], FixedArray[Byte]) -> Unit raise CmsError
+struct Transform8BitExecutor {
+  run : (ArrayView[Byte], FixedArray[Byte]) -> Unit raise CmsError
 }
 
 ///|
@@ -229,8 +229,8 @@ pub fn Transform8BitExecutor::transform(
 
 ///|
 /// Transformation executor for `f32` data (normalized to `[0, 1]`).
-pub struct TransformF32Executor {
-  priv run : (ArrayView[Float], FixedArray[Float]) -> Unit raise CmsError
+struct TransformF32Executor {
+  run : (ArrayView[Float], FixedArray[Float]) -> Unit raise CmsError
 }
 
 ///|

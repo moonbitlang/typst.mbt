@@ -56,9 +56,9 @@ fn utf8_char_len(c : Int32) -> Int32 {
 ///|
 /// Maps UTF-8 byte offsets of a string to UTF-16 indices. Offsets that are
 /// not on a char boundary map to -1.
-pub struct ByteIndex {
-  priv text : String
-  priv map : FixedArray[Int32]
+struct ByteIndex {
+  text : String
+  map : FixedArray[Int32]
 }
 
 ///|

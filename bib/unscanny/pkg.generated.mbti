@@ -73,9 +73,7 @@ pub fn trim_start(StringView) -> String
 // Errors
 
 // Types and methods
-pub struct Scanner {
-  // private fields
-}
+type Scanner
 pub fn Scanner::after(Self) -> String
 pub fn Scanner::at_char(Self, Char) -> Bool
 pub fn Scanner::at_fn(Self, (Char) -> Bool) -> Bool

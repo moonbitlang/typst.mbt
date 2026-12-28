@@ -2,10 +2,10 @@
 
 ///|
 /// A document: a sequence of content and rules.
-pub struct Document {
-  priv content : Content
+struct Document {
+  content : Content
   /// The directory of the document, relative to the project root.
-  priv dir : String
+  dir : String
 }
 
 ///|

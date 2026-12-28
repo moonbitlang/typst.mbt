@@ -8,9 +8,9 @@ priv struct ParsedCodestream {
 
 ///|
 /// Decoded data for one JPEG2000 component.
-pub struct ComponentData {
-  priv container : SimdBuffer
-  priv bit_depth : Int32
+struct ComponentData {
+  container : SimdBuffer
+  bit_depth : Int32
 }
 
 ///|

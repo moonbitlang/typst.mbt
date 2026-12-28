@@ -11,8 +11,8 @@ priv enum StringInner {
 ///|
 /// A PostScript string object (upstream `String`).
 #derive(Eq, Debug)
-pub struct PsString {
-  priv inner : StringInner
+struct PsString {
+  inner : StringInner
 }
 
 ///|

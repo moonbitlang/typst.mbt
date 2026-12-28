@@ -16,11 +16,11 @@
 /// Currently existing frame modifiers are:
 /// - `HideElem::hidden`
 /// - `LinkElem::dests`
-pub struct FrameModifiers {
+struct FrameModifiers {
   /// A destination to link to.
-  priv dest : @library.Destination?
+  dest : @library.Destination?
   /// Whether the contents of the frame should be hidden.
-  priv hidden : Bool
+  hidden : Bool
 }
 
 ///|

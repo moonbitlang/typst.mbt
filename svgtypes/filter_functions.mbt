@@ -80,8 +80,8 @@ pub impl Show for FilterValueListParserError with fn output(self, logger) {
 /// Meaning that an empty string and `none` will produce the same results.
 ///
 /// [`<filter-value-list>`]: https://www.w3.org/TR/filter-effects-1/#typedef-filter-value-list
-pub struct FilterValueListParser {
-  priv stream : Stream
+struct FilterValueListParser {
+  stream : Stream
 }
 
 ///|

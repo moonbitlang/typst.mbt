@@ -18,12 +18,12 @@
 /// - The sum of all dash array values is positive and finite.
 /// - Dash offset is finite.
 #derive(Eq, Debug)
-pub struct StrokeDash {
-  priv array : Array[Float]
-  priv offset : Float
-  priv interval_len : NonZeroPositiveF32
-  priv first_len : Float // TODO: PositiveF32
-  priv first_index : Int32
+struct StrokeDash {
+  array : Array[Float]
+  offset : Float
+  interval_len : NonZeroPositiveF32
+  first_len : Float // TODO: PositiveF32
+  first_index : Int32
 }
 
 ///|

@@ -13,7 +13,7 @@ pub fn PdfString::as_bytes(self : PdfString) -> Bytes {
 
 ///|
 pub impl Show for PdfString with fn output(self, logger) {
-  logger.write_string(self.0.to_string())
+  Show::output(self.0, logger)
 }
 
 ///|

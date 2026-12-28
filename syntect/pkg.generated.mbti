@@ -125,9 +125,7 @@ pub(all) enum BasicScopeStackOp {
   Pop
 }
 
-pub struct ByteIndex {
-  // private fields
-}
+type ByteIndex
 pub fn ByteIndex::len(Self) -> Int32
 pub fn ByteIndex::new(String) -> Self
 pub fn ByteIndex::slice(Self, Int32, Int32) -> String
@@ -194,9 +192,7 @@ pub fn FontStyle::union(Self, Self) -> Self
 pub impl BitOr for FontStyle
 pub impl Show for FontStyle
 
-pub struct HighlightLines {
-  // private fields
-}
+type HighlightLines
 pub fn HighlightLines::highlight_line(Self, String, SyntaxSet) -> Array[(Style, String)] raise SyntectError
 pub fn HighlightLines::new(SyntaxReference, Theme) -> Self
 
@@ -206,9 +202,7 @@ pub struct HighlightState {
 }
 pub fn HighlightState::new(Highlighter, ScopeStack) -> Self
 
-pub struct Highlighter {
-  // private fields
-}
+type Highlighter
 pub fn Highlighter::get_default(Self) -> Style
 pub fn Highlighter::new(Theme) -> Self
 pub fn Highlighter::style_for_stack(Self, ArrayView[Scope]) -> Style
@@ -219,9 +213,7 @@ pub(all) struct LazyContexts {
   contexts : Array[Context]
 }
 
-pub struct MatchIter {
-  // private fields
-}
+type MatchIter
 pub fn MatchIter::next(Self) -> (Context, Int32)?
 
 pub(all) enum MatchOperation {
@@ -248,9 +240,7 @@ pub fn MatchPattern::regex_with_refs(Self, Region, ByteIndex) -> Regex
 pub(all) struct MatchPower(Double)
 pub fn MatchPower::compare(Self, Self) -> Int32
 
-pub struct ParseState {
-  // private fields
-}
+type ParseState
 pub fn ParseState::new(SyntaxReference) -> Self
 pub fn ParseState::parse_line(Self, String, SyntaxSet) -> Array[(Int32, ScopeStackOp)] raise ParsingError
 pub fn ParseState::parse_line_indexed(Self, ByteIndex, SyntaxSet) -> Array[(Int32, ScopeStackOp)] raise ParsingError
@@ -260,9 +250,7 @@ pub(all) enum Pattern {
   Include(ContextReference)
 }
 
-pub struct Regex {
-  // private fields
-}
+type Regex
 pub fn Regex::is_match(Self, String) -> Bool
 pub fn Regex::new(String) -> Self
 pub fn Regex::regex_str(Self) -> String
@@ -271,9 +259,7 @@ pub fn Regex::search_text(Self, SearchText, Int32, Int32, Region?) -> Bool
 pub fn Regex::try_compile(String) -> String?
 
 #derive(Eq)
-pub struct Region {
-  // private fields
-}
+type Region
 pub fn Region::clone(Self) -> Self
 pub fn Region::new() -> Self
 pub fn Region::pos(Self, Int32) -> (Int32, Int32)?
@@ -292,9 +278,7 @@ pub fn Scope::len(Self) -> Int32
 pub fn Scope::new(StringView) -> Self raise ParseScopeError
 pub impl Show for Scope
 
-pub struct ScopeRepository {
-  // private fields
-}
+type ScopeRepository
 pub fn ScopeRepository::atom_str(Self, Int32) -> String
 pub fn ScopeRepository::build(Self, StringView) -> Scope raise ParseScopeError
 pub fn ScopeRepository::to_string(Self, Scope) -> String
@@ -351,9 +335,7 @@ pub(all) struct ScoredStyle {
   font_style : (MatchPower, FontStyle)
 }
 
-pub struct SearchText {
-  // private fields
-}
+type SearchText
 pub fn SearchText::len(Self) -> Int32
 pub fn SearchText::new(ByteIndex) -> Self
 pub fn SearchText::next_char_offset(Self, Int32) -> Int32?
@@ -413,9 +395,7 @@ pub struct SyntaxReference {
 pub fn SyntaxReference::context_ids(Self) -> Map[String, ContextId]
 pub fn SyntaxReference::new_lazy(name~ : String, file_extensions~ : Array[String], scope~ : Scope, first_line_match~ : String?, hidden~ : Bool, variables~ : Map[String, String], loader~ : () -> LazyContexts) -> Self
 
-pub struct SyntaxSet {
-  // private fields
-}
+type SyntaxSet
 pub fn SyntaxSet::find_syntax_by_extension(Self, String) -> SyntaxReference?
 pub fn SyntaxSet::find_syntax_by_first_line(Self, String) -> SyntaxReference?
 pub fn SyntaxSet::find_syntax_by_name(Self, String) -> SyntaxReference?
@@ -428,9 +408,7 @@ pub fn SyntaxSet::get_context(Self, ContextId) -> Context raise ParsingError
 pub fn SyntaxSet::new() -> Self
 pub fn SyntaxSet::syntaxes(Self) -> Array[SyntaxReference]
 
-pub struct SyntaxSetBuilder {
-  // private fields
-}
+type SyntaxSetBuilder
 pub fn SyntaxSetBuilder::add(Self, SyntaxDefinition) -> Unit
 pub fn SyntaxSetBuilder::build(Self) -> SyntaxSet
 pub fn SyntaxSetBuilder::new() -> Self

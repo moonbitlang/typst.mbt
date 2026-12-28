@@ -56,8 +56,8 @@ pub fn PathEl::transform(self : PathEl, t : Affine) -> PathEl {
 ///|
 /// A Bézier path.
 #derive(Eq, Debug)
-pub struct BezPath {
-  priv elements : Array[PathEl]
+struct BezPath {
+  elements : Array[PathEl]
 }
 
 ///|

@@ -311,8 +311,8 @@ fn consume_declarations(s : Stream) -> Array[Declaration] {
 ///   assert_eq(t.next(), Some({ name: "color", value: "red", important: true, }))
 /// }
 /// ```
-pub struct DeclarationTokenizer {
-  priv stream : Stream
+struct DeclarationTokenizer {
+  stream : Stream
 }
 
 ///|

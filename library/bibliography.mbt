@@ -168,9 +168,9 @@ pub fn BibliographyElem::realize_title(
 
 ///|
 /// A loaded bibliography.
-pub struct Bibliography {
-  priv entries : Array[(Label, @hayagriva.Entry)]
-  priv index : Map[Label, Int32]
+struct Bibliography {
+  entries : Array[(Label, @hayagriva.Entry)]
+  index : Map[Label, Int32]
 }
 
 ///|
@@ -390,8 +390,8 @@ fn format_biblatex_error(errors : Array[@hayagriva.BibLaTeXError]) -> LoadError 
 
 ///|
 /// A loaded CSL style.
-pub struct CslStyle {
-  priv style : @citationberg.IndependentStyle
+struct CslStyle {
+  style : @citationberg.IndependentStyle
 }
 
 ///|
@@ -593,15 +593,15 @@ fn csl_replacement(style : String) -> String? {
 ///
 /// This setup is necessary because citation formatting is inherently
 /// stateful and we need access to all citations to do it.
-pub struct Works {
+struct Works {
   /// The document's rendered [`BibliographyElem`]s, keyed by their
   /// locations.
-  priv bibliographies : Map[
+  bibliographies : Map[
     Location,
     Result[RenderedBibliography, Array[SourceDiagnostic]],
   ]
   /// The document's rendered [`CiteGroup`]s, keyed by their locations.
-  priv groups : Map[Location, Result[Content, Array[SourceDiagnostic]]]
+  groups : Map[Location, Result[Content, Array[SourceDiagnostic]]]
 }
 
 ///|

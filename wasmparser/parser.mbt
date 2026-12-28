@@ -45,12 +45,12 @@ pub(all) enum Encoding {
 /// This primary function for a parser is the [`Parser::parse`] function which
 /// will incrementally consume input. You can also use the [`Parser::parse_all`]
 /// function to parse a module or component that is entirely resident in memory.
-pub struct Parser {
-  priv mut state : ParserState
-  priv mut offset : Int64
-  priv mut max_size : UInt64
-  priv mut encoding : Encoding
-  priv mut features : WasmFeatures
+struct Parser {
+  mut state : ParserState
+  mut offset : Int64
+  mut max_size : UInt64
+  mut encoding : Encoding
+  mut features : WasmFeatures
 }
 
 ///|

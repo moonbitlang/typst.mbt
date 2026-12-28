@@ -7,8 +7,8 @@
 
 ///|
 /// An SVG element that is being written.
-pub struct SvgElem {
-  priv xml : @xmlwriter.XmlWriter
+struct SvgElem {
+  xml : @xmlwriter.XmlWriter
 }
 
 ///|
@@ -63,10 +63,10 @@ pub fn SvgElem::end(self : SvgElem) -> Unit {
 
 ///|
 /// Allows deferring the creation of a children element.
-pub struct LazySvgElem {
-  priv inner : SvgElem
-  priv mut initialized : Bool
-  priv name : String
+struct LazySvgElem {
+  inner : SvgElem
+  mut initialized : Bool
+  name : String
 }
 
 ///|
@@ -106,8 +106,8 @@ pub fn LazySvgElem::finish(self : LazySvgElem) -> Unit {
 /// When writing, the XML metacharacters `&` and `<` are escaped (the writer
 /// itself only escapes the quotation mark). Otherwise a value such as a link
 /// URL containing `&` or `<` yields malformed SVG.
-pub struct SvgFormatter {
-  priv buf : StringBuilder
+struct SvgFormatter {
+  buf : StringBuilder
 }
 
 ///|

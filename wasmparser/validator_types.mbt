@@ -139,29 +139,29 @@ fn EntityType::info(self : EntityType, types : TypeList) -> TypeInfo {
 
 ///|
 /// A list of types ("snapshot" of the validator's type arena).
-pub struct TypeList {
+struct TypeList {
   // Core Wasm types.
   //
   // A primary map from `CoreTypeId` to `SubType`.
-  priv core_types : Array[SubType]
+  core_types : Array[SubType]
   // The id of each core Wasm type's rec group.
   //
   // A secondary map from `CoreTypeId` to `RecGroupId`.
-  priv core_type_to_rec_group : Array[RecGroupId]
+  core_type_to_rec_group : Array[RecGroupId]
   // The supertype of each core type.
   //
   // A secondary map from `CoreTypeId` to `Option<CoreTypeId>`.
-  priv core_type_to_supertype : Array[CoreTypeId?]
+  core_type_to_supertype : Array[CoreTypeId?]
   // The subtyping depth of each core type. We use `u8::MAX` as a sentinel for
   // an uninitialized entry.
   //
   // A secondary map from `CoreTypeId` to `u8`.
-  priv core_type_to_depth : Map[CoreTypeId, Int32]
+  core_type_to_depth : Map[CoreTypeId, Int32]
   // A primary map from `RecGroupId` to the range of the rec group's elements
   // within `core_types`.
-  priv rec_group_elements : Array[(CoreTypeId, CoreTypeId)]
+  rec_group_elements : Array[(CoreTypeId, CoreTypeId)]
   // A hash map from rec group elements to their canonical `RecGroupId`.
-  priv canonical_rec_groups : Map[RecGroup, RecGroupId]
+  canonical_rec_groups : Map[RecGroup, RecGroupId]
 }
 
 ///|
@@ -584,10 +584,10 @@ pub fn TypeList::top_type(self : TypeList, heap_type : HeapType) -> HeapType {
 ///|
 /// The type information returned by `Validator::end`/`validate_all` (upstream
 /// `Types`, `TypesRef`).
-pub struct Types {
-  priv id : ValidatorId
-  priv list : TypeList
-  priv module_ : Module
+struct Types {
+  id : ValidatorId
+  list : TypeList
+  module_ : Module
 }
 
 ///|

@@ -444,9 +444,7 @@ pub fn TransformSink::from_matrix_scale(&CommandSink, @font_types.FontMatrix, @f
 pub fn TransformSink::new(&CommandSink, Transform) -> Self
 pub impl CommandSink for TransformSink
 
-pub struct Type1Encoding {
-  // private fields
-}
+type Type1Encoding
 pub fn Type1Encoding::glyph_name(Self, Byte) -> String?
 pub fn Type1Encoding::map(Self, Byte) -> @font_types.GlyphId?
 pub fn Type1Encoding::predefined(Self) -> PredefinedEncoding?

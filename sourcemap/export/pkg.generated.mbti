@@ -14,9 +14,7 @@ pub fn path_transform(@library.Transform) -> @tiny_skia_path.Transform
 // Errors
 
 // Types and methods
-pub struct Canvas {
-  // private fields
-}
+type Canvas
 pub fn Canvas::add_box(Self, @syntax.Span, (Double, Double, Double, Double)) -> Unit
 pub fn Canvas::add_path(Self, @syntax.Span, @tiny_skia_path.Path, rule? : @library.FillRule, transform? : @tiny_skia_path.Transform, stroke? : @tiny_skia_path.Stroke, clips? : Clips) -> Unit
 pub fn Canvas::add_rect(Self, @syntax.Span, @library.Rect, @library.Transform, Clips) -> Unit
@@ -24,15 +22,11 @@ pub fn Canvas::add_text(Self, @library.TextItem, @library.Transform, clips? : Cl
 pub fn Canvas::cell(Double, Double) -> Self
 pub fn Canvas::cell_painted(Self) -> Bool
 
-pub struct Clips {
-  // private fields
-}
+type Clips
 pub fn Clips::intersect(Self, @tiny_skia_path.Path) -> Self
 pub fn Clips::new() -> Self
 
-pub struct Collector {
-  // private fields
-}
+type Collector
 pub fn Collector::begin_page(Self, Double, Double) -> Canvas
 pub fn Collector::embedded(Self) -> Bytes?
 pub fn Collector::finish(Self, Bytes) -> @sourcemap.Output

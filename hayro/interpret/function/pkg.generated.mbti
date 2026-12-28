@@ -11,9 +11,7 @@ pub fn interpolate(Float, Float, Float, Float, Float) -> Float
 // Errors
 
 // Types and methods
-pub struct Function {
-  // private fields
-}
+type Function
 pub fn Function::eval(Self, Array[Float]) -> Array[Float]?
 pub fn Function::new(@syntax.Object) -> Self?
 pub fn Function::stitching_bounds(Self) -> Array[Float]

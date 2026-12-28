@@ -445,15 +445,15 @@ pub fn Sink::value(self : Sink, value : Value, styles : Styles?) -> Unit {
 ///|
 /// The route the engine took during compilation. This is used to detect
 /// cyclic imports and excessive nesting.
-pub struct Route {
+struct Route {
   /// The parent route segment, if present.
-  priv outer : Route?
+  outer : Route?
   /// This is set if this route segment was inserted through the start of a
   /// module evaluation.
-  priv id : @syntax.FileId?
+  id : @syntax.FileId?
   /// This is set whenever we enter a function, nested layout, or are applying
   /// a show rule.
-  priv mut len : Int32
+  mut len : Int32
 }
 
 ///|
@@ -667,15 +667,15 @@ pub fn Route::check_call_depth(self : Route) -> Unit raise HintedError {
 /// asked of it. Here the context notes what was asked of it (`reads`, not
 /// upstream; see `memoized_closure` in `memo.mbt`), so the fields are only
 /// read through the methods.
-pub struct Context {
+struct Context {
   /// The location in the document.
-  priv location : Location?
+  location : Location?
   /// The active styles.
-  priv styles : StyleChain?
+  styles : StyleChain?
   /// What was asked of the context since a memoized closure call last
   /// cleared it: [context_read_location], [context_read_styles],
   /// [context_read_introspect].
-  priv mut reads : Int32
+  mut reads : Int32
 }
 
 ///|

@@ -5,11 +5,11 @@
 
 ///|
 /// A fully parsed bibliography.
-pub struct Bibliography {
+struct Bibliography {
   /// The bibliography entries.
-  priv entries : Array[Entry]
+  entries : Array[Entry]
   /// Maps from citation keys to indices in `items`.
-  priv keys : Map[String, Int32]
+  keys : Map[String, Int32]
 }
 
 ///|

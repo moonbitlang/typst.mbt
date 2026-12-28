@@ -11,9 +11,9 @@ let max_table_len : UInt64 = 0x7FFF_FFFF
 
 ///|
 /// A Wasm table entity.
-pub struct Table {
-  priv ty : TableType
-  priv elements : Array[UntypedVal]
+struct Table {
+  ty : TableType
+  elements : Array[UntypedVal]
 }
 
 ///|

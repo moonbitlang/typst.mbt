@@ -159,11 +159,11 @@ pub impl IntrospectorBackend for EmptyIntrospector with fn path(_, _) {
 /// Provides access to information about the document: a target-specific
 /// [IntrospectorBackend], optionally with an [IntrospectionRecorder] that
 /// records all reads (upstream `Tracked<dyn Introspector>`).
-pub struct Introspector {
-  priv backend : &IntrospectorBackend
-  priv recorder : IntrospectionRecorder?
+struct Introspector {
+  backend : &IntrospectorBackend
+  recorder : IntrospectionRecorder?
   /// Which introspector this is ([Introspector::serial]).
-  priv serial : Int64
+  serial : Int64
 }
 
 ///|
@@ -521,13 +521,13 @@ priv struct RecordedRead {
 /// Records all reads of an [Introspector] during a compiler iteration
 /// (upstream `comemo::Constraint`): the name, its arguments and the
 /// fingerprint of the result, including error results.
-pub struct IntrospectionRecorder {
-  priv calls : Map[U128, RecordedRead]
+struct IntrospectionRecorder {
+  calls : Map[U128, RecordedRead]
   /// Whether the fingerprint of a recorded result was lossy or contained
   /// values compared by identity, so that [IntrospectionRecorder::validate]
   /// cannot prove interchangeable results (not upstream; only used for
   /// memoization, see `memo.mbt`).
-  priv mut lossy : Bool
+  mut lossy : Bool
 }
 
 ///|
@@ -866,21 +866,21 @@ let usize_max : Int32 = 2147483647
 /// An underlying target-agnostic introspector used for most queries.
 ///
 /// The parameter `P` represents a position type for the relevant target.
-pub struct ElementIntrospector[P] {
+struct ElementIntrospector[P] {
   /// All introspectable elements.
-  priv elems : Array[(Content, P)]
+  elems : Array[(Content, P)]
   /// Lists all elements with a specific hash key. This is used for
   /// introspector-assisted location assignment during measurement.
-  priv keys : MultiMap[U128, Location]
+  keys : MultiMap[U128, Location]
   /// Accelerates lookup of elements by location.
   ///
   /// Holds a range pointing into `elems` that covers the element and all its
   /// conceptual descendants. The first element in the range (i.e.
   /// `elems[range.start]` is the element with the location itself while the
   /// last element is its right-most descendants).
-  priv locations : Map[Location, IndexRange]
+  locations : Map[Location, IndexRange]
   /// Accelerates lookup of elements by label.
-  priv labels : MultiMap[Label, Int32]
+  labels : MultiMap[Label, Int32]
   /// Caches queries done on the introspector. This is important because even
   /// if all top-level queries are distinct, they often have shared
   /// subqueries. Example: Individual counter queries with `before` that all
@@ -888,7 +888,7 @@ pub struct ElementIntrospector[P] {
   ///
   /// What is kept here is handed out as views ([ElementIntrospector::query])
   /// and never written to again.
-  priv queries : Map[U128, ArrayView[Content]]
+  queries : Map[U128, ArrayView[Content]]
 }
 
 ///|
@@ -1317,14 +1317,14 @@ pub fn[P] ElementIntrospector::range_of(
 
 ///|
 /// Constructs the [ElementIntrospector].
-pub struct ElementIntrospectorBuilder[P] {
-  priv stack : Array[Array[BuilderItem[P]]]
-  priv mut sink : Array[BuilderItem[P]]
-  priv seen : @hashset.HashSet[Location]
-  priv insertions : MultiMap[Location, Array[BuilderItem[P]]]
-  priv keys : MultiMap[U128, Location]
-  priv locations : Map[Location, IndexRange]
-  priv labels : MultiMap[Label, Int32]
+struct ElementIntrospectorBuilder[P] {
+  stack : Array[Array[BuilderItem[P]]]
+  mut sink : Array[BuilderItem[P]]
+  seen : @hashset.HashSet[Location]
+  insertions : MultiMap[Location, Array[BuilderItem[P]]]
+  keys : MultiMap[U128, Location]
+  locations : Map[Location, IndexRange]
+  labels : MultiMap[Label, Int32]
 }
 
 ///|

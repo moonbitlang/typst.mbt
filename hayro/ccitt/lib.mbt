@@ -294,27 +294,27 @@ fn[D : Decoder] decode_2d_line(
 
 ///|
 /// A reusable context for decoding CCITT images.
-pub struct DecoderContext {
+struct DecoderContext {
   /// Color changes in the reference line (previous line).
-  priv mut ref_changes : Array[ColorChange]
+  mut ref_changes : Array[ColorChange]
   /// The minimum index we need to start from when searching for b1.
-  priv mut ref_pos : UInt32
+  mut ref_pos : UInt32
   /// The current index of b1.
-  priv mut b1_idx : UInt32
+  mut b1_idx : UInt32
   /// Color changes in the coding line (current line being decoded).
-  priv mut coding_changes : Array[ColorChange]
+  mut coding_changes : Array[ColorChange]
   /// Current position in the coding line (number of pixels decoded).
-  priv mut pixels_decoded : UInt32
+  mut pixels_decoded : UInt32
   /// The width of a line in pixels (i.e. number of columns).
-  priv mut line_width : UInt32
+  mut line_width : UInt32
   /// The color of the next run to be decoded.
-  priv mut color : Color
+  mut color : Color
   /// How many rows have been decoded so far.
-  priv mut decoded_rows : UInt32
+  mut decoded_rows : UInt32
   /// The settings to apply during decoding.
-  priv settings : DecodeSettings
+  settings : DecodeSettings
   /// Whether to invert black and white.
-  priv mut invert_black : Bool
+  mut invert_black : Bool
 }
 
 ///|

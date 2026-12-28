@@ -13,13 +13,13 @@
 
 ///|
 /// A loaded glyph that is ready for rendering.
-pub struct Glyph {
+struct Glyph {
   /// The number of font design units per em unit.
-  priv units_per_em : UInt16
+  units_per_em : UInt16
   /// The glyph bounding box.
-  priv bbox : @otf.Rect
+  bbox : @otf.Rect
   /// The path segments.
-  priv segments : Array[Segment]
+  segments : Array[Segment]
 }
 
 ///|

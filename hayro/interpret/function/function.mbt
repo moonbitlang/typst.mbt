@@ -16,8 +16,8 @@ priv enum FunctionType {
 
 ///|
 /// A PDF function.
-pub struct Function {
-  priv inner : FunctionType
+struct Function {
+  inner : FunctionType
 }
 
 ///|

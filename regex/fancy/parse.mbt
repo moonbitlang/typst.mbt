@@ -13,8 +13,8 @@ pub const USIZE_MAX : Int32 = 0x7FFFFFFF
 ///|
 /// A set of group numbers (upstream `bit_set::BitSet`), kept sorted.
 #derive(Eq, Debug)
-pub struct BitSet {
-  priv items : Array[Int32]
+struct BitSet {
+  items : Array[Int32]
 }
 
 ///|

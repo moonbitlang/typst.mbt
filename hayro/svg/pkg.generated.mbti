@@ -12,9 +12,7 @@ pub fn convert(@syntax.Page, RenderCache, @interpret.InterpreterSettings, SvgRen
 // Errors
 
 // Types and methods
-pub struct RenderCache {
-  // private fields
-}
+type RenderCache
 pub fn RenderCache::new() -> Self
 
 pub(all) struct SvgRenderSettings {

@@ -99,17 +99,17 @@ fn ValidatorId::default() -> ValidatorId {
 /// the types of functions and learn how many globals there are, for example.
 ///
 /// [core]: https://webassembly.github.io/spec/core/valid/index.html
-pub struct Validator {
-  priv id : ValidatorId
+struct Validator {
+  id : ValidatorId
   /// The current state of the validator.
-  priv mut state : ValidatorState
+  mut state : ValidatorState
   /// The global type space used by the validator and any sub-validators.
-  priv types : TypeList
+  types : TypeList
   /// The module state when parsing a WebAssembly module.
-  priv mut module_ : ModuleState?
+  mut module_ : ModuleState?
   /// Enabled WebAssembly feature flags, dictating what's valid and what
   /// isn't.
-  priv features : WasmFeatures
+  features : WasmFeatures
 }
 
 ///|

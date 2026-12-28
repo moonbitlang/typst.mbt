@@ -65,9 +65,9 @@ pub fn SourceTable::source(
 }
 
 ///|
-pub struct Builder {
-  priv table : SourceTable
-  priv pages : Array[PageBuilder]
+struct Builder {
+  table : SourceTable
+  pages : Array[PageBuilder]
 }
 
 ///|
@@ -96,11 +96,11 @@ pub fn Builder::source(
 }
 
 ///|
-pub struct PageBuilder {
-  priv width : Double
-  priv height : Double
-  priv regions : Array[Region]
-  priv sources : Array[Source]
+struct PageBuilder {
+  width : Double
+  height : Double
+  regions : Array[Region]
+  sources : Array[Source]
 }
 
 ///|

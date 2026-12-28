@@ -2,25 +2,25 @@
 
 ///|
 /// A decoded SVG.
-pub struct SvgImage {
-  priv data : Bytes
-  priv width : Double
-  priv height : Double
+struct SvgImage {
+  data : Bytes
+  width : Double
+  height : Double
   /// The fonts used by the SVG (upstream hashes them into `font_hash`).
-  priv fonts : Array[Font]
+  fonts : Array[Font]
   /// Whether the SVG was decoded with a font resolver (upstream's
   /// `font_hash` is zero without one and the hash of the used fonts, also
   /// of none, with one).
-  priv resolved : Bool
+  resolved : Bool
   /// What the font resolver answered, in the order in which it was asked
   /// (`select_font`, `select_fallback`): the place in `fonts` of the font
   /// it chose, or -1 for none (not upstream, see [SvgImage::links]).
-  priv selections : Array[Int32]
+  selections : Array[Int32]
   /// The hashes of the data of the images that the SVG links (`<image
   /// href="photo.png"/>`), in the order in which they were loaded (not
   /// upstream, see [SvgImage::links]).
-  priv links : Array[U128]
-  priv tree : @usvg.Tree
+  links : Array[U128]
+  tree : @usvg.Tree
 }
 
 ///|

@@ -12,8 +12,8 @@ priv struct MapEdge {
 
 ///|
 /// Clip paths are in output coordinates. Layer zero is reserved for the page.
-pub struct Clips {
-  priv layers : Array[Array[MapEdge]]
+struct Clips {
+  layers : Array[Array[MapEdge]]
 }
 
 ///|

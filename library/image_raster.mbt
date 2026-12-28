@@ -18,20 +18,20 @@ pub struct DynamicImage {
 
 ///|
 /// A decoded raster image.
-pub struct RasterImage {
-  priv data : Bytes
-  priv format : RasterFormat
+struct RasterImage {
+  data : Bytes
+  format : RasterFormat
   /// The pixel width after applying the EXIF rotation.
-  priv width : UInt32
+  width : UInt32
   /// The pixel height after applying the EXIF rotation.
-  priv height : UInt32
-  priv color : @codecs.ColorType
-  priv dynamic : DynamicImage
-  priv exif_rotation : UInt32?
-  priv icc : Bytes?
-  priv dpi : Double?
+  height : UInt32
+  color : @codecs.ColorType
+  dynamic : DynamicImage
+  exif_rotation : UInt32?
+  icc : Bytes?
+  dpi : Double?
   /// [RasterImage::hash128], once it was asked for.
-  priv mut hash : U128?
+  mut hash : U128?
 }
 
 ///|

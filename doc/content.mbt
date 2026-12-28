@@ -14,8 +14,8 @@ pub(open) trait IntoContent {
 
 ///|
 /// An opaque, immutable description of content.
-pub struct Content {
-  priv node : Node
+struct Content {
+  node : Node
 }
 
 ///|
@@ -194,8 +194,8 @@ fn snapshot(children : Array[&IntoContent]) -> Array[Content] {
 /// A sequence of content. Rules among the children (`SetText(..)`,
 /// `Show(..)`) style the children after them. Nesting is preserved: the
 /// functional Typst twin is the content block `[#a#b#c]`.
-pub struct Seq {
-  priv content : Content
+struct Seq {
+  content : Content
 }
 
 ///|
@@ -235,8 +235,8 @@ pub impl IntoContent for Seq with fn into_content(self) {
 ///|
 /// Literal text with a source location of its own (a plain `String` inside
 /// an array shares the location of the array argument).
-pub struct Lit {
-  priv content : Content
+struct Lit {
+  content : Content
 }
 
 ///|
@@ -252,8 +252,8 @@ pub impl IntoContent for Lit with fn into_content(self) {
 
 ///|
 /// Content with a label: the twin of `[#body<label>]`.
-pub struct Labelled {
-  priv content : Content
+struct Labelled {
+  content : Content
 }
 
 ///|
@@ -281,8 +281,8 @@ pub impl IntoContent for Labelled with fn into_content(self) {
 /// `body` (data-driven content built at one call site). It does not change
 /// the content. A key must not start with the noncharacter U+FDD2, which
 /// marks the occurrences that lowering registers itself.
-pub struct Keyed {
-  priv content : Content
+struct Keyed {
+  content : Content
 }
 
 ///|
@@ -297,8 +297,8 @@ pub impl IntoContent for Keyed with fn into_content(self) {
 
 ///|
 /// Markup's space element (Typst's collapsing space, not the text `" "`).
-pub struct Space {
-  priv content : Content
+struct Space {
+  content : Content
 }
 
 ///|

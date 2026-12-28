@@ -86,10 +86,10 @@ fn Pixmap::sample_idx(self : Pixmap, idx : UInt32) -> UInt32 {
 
 ///|
 /// A mask (alpha or luminance) with one byte per pixel.
-pub struct Mask {
-  priv data : FixedArray[Byte]
-  priv width : Int32
-  priv height : Int32
+struct Mask {
+  data : FixedArray[Byte]
+  width : Int32
+  height : Int32
 }
 
 ///|

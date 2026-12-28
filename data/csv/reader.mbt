@@ -81,30 +81,30 @@ priv enum NfaInputAction {
 ///|
 /// A CSV reader over a byte slice (upstream `csv::Reader` with a `csv_core`
 /// reader inside).
-pub struct Reader {
-  priv data : Bytes
-  priv delimiter : Byte
-  priv has_headers : Bool
+struct Reader {
+  data : Bytes
+  delimiter : Byte
+  has_headers : Bool
   /// The current input index.
-  priv mut index : Int32
+  mut index : Int32
   /// The current NFA state.
-  priv mut nfa_state : NfaState
+  mut nfa_state : NfaState
   /// Whether the BOM check was done (upstream `has_read`).
-  priv mut has_read : Bool
+  mut has_read : Bool
   /// The current line (as counted by the occurrences of `\n`).
-  priv mut line : Int32
+  mut line : Int32
   /// The current position.
-  priv mut cur_pos : Position
+  mut cur_pos : Position
   /// Whether EOF was reached.
-  priv mut eof : Bool
+  mut eof : Bool
   /// The headers (raw fields), once read.
-  priv mut headers : Array[Bytes]?
+  mut headers : Array[Bytes]?
   /// The position of the header record.
-  priv mut headers_pos : Position?
+  mut headers_pos : Position?
   /// Whether the first record was yielded.
-  priv mut first : Bool
+  mut first : Bool
   /// The number of fields of the first record.
-  priv mut first_field_count : Int32?
+  mut first_field_count : Int32?
 }
 
 ///|

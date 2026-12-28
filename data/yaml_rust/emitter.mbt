@@ -5,11 +5,11 @@
 // emitter here does not raise.
 
 ///|
-pub struct YamlEmitter {
-  priv writer : StringBuilder
-  priv best_indent : Int32
-  priv mut compact : Bool
-  priv mut level : Int32
+struct YamlEmitter {
+  writer : StringBuilder
+  best_indent : Int32
+  mut compact : Bool
+  mut level : Int32
 }
 
 ///|

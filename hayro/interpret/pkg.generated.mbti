@@ -105,9 +105,7 @@ pub(all) enum BlendMode {
 }
 pub impl Default for BlendMode
 
-pub struct Cache {
-  // private fields
-}
+type Cache
 pub fn Cache::new() -> Self
 
 pub(all) struct ClipPath {
@@ -116,20 +114,14 @@ pub(all) struct ClipPath {
 }
 pub impl CacheKey for ClipPath
 
-pub struct Color {
-  // private fields
-}
+type Color
 pub fn Color::from_rgba(AlphaColor) -> Self
 pub fn Color::to_rgba(Self) -> AlphaColor
 
-pub struct ColorSpace {
-  // private fields
-}
+type ColorSpace
 pub fn ColorSpace::to_rgba(Self, ArrayView[Float], Float, Bool) -> AlphaColor
 
-pub struct Context {
-  // private fields
-}
+type Context
 pub fn Context::new(@kurbo.Affine, @kurbo.Rect, InterpreterCache, @syntax.XRef, InterpreterSettings) -> Self
 
 pub struct CoonsPatch {
@@ -162,18 +154,12 @@ pub impl Device for DummyDevice
 pub struct EncodedDummyShading {
 }
 
-pub struct EncodedFunctionBasedShading {
-  // private fields
-}
+type EncodedFunctionBasedShading
 
-pub struct EncodedRadialAxialShading {
-  // private fields
-}
+type EncodedRadialAxialShading
 pub fn EncodedRadialAxialShading::as_svg_gradient(Self, EncodedShadingPattern, @kurbo.Rect, Float) -> SvgGradient?
 
-pub struct EncodedSampledShading {
-  // private fields
-}
+type EncodedSampledShading
 
 pub struct EncodedShadingPattern {
   base_transform : @kurbo.Affine
@@ -234,14 +220,10 @@ pub enum Glyph {
 }
 pub fn Glyph::as_unicode(Self) -> @cmap.BfString?
 
-pub struct GlyphIdentifier {
-  // private fields
-}
+type GlyphIdentifier
 pub impl CacheKey for GlyphIdentifier
 
-pub struct Hasher128 {
-  // private fields
-}
+type Hasher128
 pub fn Hasher128::finish128(Self) -> U128
 pub fn Hasher128::new() -> Self
 pub fn Hasher128::write_bytes(Self, BytesView) -> Unit
@@ -275,9 +257,7 @@ pub(all) struct ImageDrawProps {
   blend_mode : BlendMode
 }
 
-pub struct InterpreterCache {
-  // private fields
-}
+type InterpreterCache
 pub fn InterpreterCache::new() -> Self
 pub impl Default for InterpreterCache
 
@@ -318,9 +298,7 @@ pub(all) struct OutlineFontData {
   is_monospace : Bool
 }
 
-pub struct OutlineGlyph {
-  // private fields
-}
+type OutlineGlyph
 pub fn OutlineGlyph::advance_width(Self) -> Float?
 pub fn OutlineGlyph::as_unicode(Self) -> @cmap.BfString?
 pub fn OutlineGlyph::font_cache_key(Self) -> U128
@@ -341,9 +319,7 @@ pub(all) enum Pattern {
 }
 pub impl CacheKey for Pattern
 
-pub struct RasterImage {
-  // private fields
-}
+type RasterImage
 pub fn RasterImage::stream(Self) -> @syntax.Stream
 pub fn RasterImage::with_rgba(Self, (ImageData, LumaData?) -> Unit, (Int32, Int32)?) -> Unit
 pub impl CacheKey for RasterImage
@@ -389,9 +365,7 @@ pub(all) enum ShadingType {
   Dummy
 }
 
-pub struct SoftMask {
-  // private fields
-}
+type SoftMask
 pub fn SoftMask::background_color(Self) -> Color
 pub fn SoftMask::id(Self) -> @syntax.ObjectIdentifier
 pub fn SoftMask::interpret(Self, &Device) -> Unit
@@ -420,11 +394,7 @@ pub(all) enum StandardFont {
 pub fn StandardFont::as_str(Self) -> String
 pub fn StandardFont::postscript_name(Self) -> String
 
-type State
-
-pub struct StencilImage {
-  // private fields
-}
+type StencilImage
 pub fn StencilImage::with_stencil(Self, (LumaData, Paint) -> Unit, (Int32, Int32)?) -> Unit
 pub impl CacheKey for StencilImage
 
@@ -493,9 +463,7 @@ pub struct TriangleVertex {
   // private fields
 }
 
-pub struct Type3Glyph {
-  // private fields
-}
+type Type3Glyph
 pub fn Type3Glyph::as_unicode(Self) -> @cmap.BfString?
 pub fn Type3Glyph::interpret(Self, &Device, @kurbo.Affine, @kurbo.Affine, Paint) -> Unit
 pub impl CacheKey for Type3Glyph

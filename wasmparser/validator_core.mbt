@@ -413,7 +413,7 @@ fn VisitConstOperator::not_const(
 }
 
 ///|
-struct Module {
+priv struct Module {
   // This is set once the code section starts.
   // `WasmModuleResources` implementations use the snapshot to
   // enable parallel validation of functions.
@@ -1002,9 +1002,9 @@ fn Module::types_len(self : Module) -> UInt32 {
 /// The resources of a module for validating its constant expressions and
 /// function bodies (upstream `OperatorValidatorResources` and
 /// `ValidatorResources`, both `WasmModuleResources` implementations).
-pub struct ValidatorResources {
-  priv module_ : Module
-  priv types : TypeList
+struct ValidatorResources {
+  module_ : Module
+  types : TypeList
 }
 
 ///|

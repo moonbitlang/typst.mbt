@@ -41,9 +41,7 @@ pub(all) enum ColorSpace {
 }
 pub fn ColorSpace::num_channels(Self) -> Int32
 
-pub struct ComponentData {
-  // private fields
-}
+type ComponentData
 pub fn ComponentData::bit_depth(Self) -> Int32
 pub fn ComponentData::samples(Self) -> ArrayView[Float]
 
@@ -55,16 +53,12 @@ pub(all) struct DecodeSettings {
 }
 pub impl Default for DecodeSettings
 
-pub struct DecodedImage {
-  // private fields
-}
+type DecodedImage
 pub fn DecodedImage::components(Self) -> ArrayView[ComponentData]
 pub fn DecodedImage::data_u8(Self) -> Bytes
 pub fn DecodedImage::store_u8_into(Self, FixedArray[Byte]) -> Unit
 
-pub struct DecoderContext {
-  // private fields
-}
+type DecoderContext
 pub fn DecoderContext::default() -> Self
 pub fn DecoderContext::new() -> Self
 pub impl Default for DecoderContext
@@ -95,9 +89,7 @@ pub fn FormatError::output(Self, &Logger) -> Unit
 pub fn FormatError::to_string(Self) -> String
 pub impl Show for FormatError
 
-pub struct Image {
-  // private fields
-}
+type Image
 pub fn Image::color_space(Self) -> ColorSpace
 pub fn Image::decode(Self, DecoderContext) -> DecodedImage raise DecodeError
 pub fn Image::has_alpha(Self) -> Bool

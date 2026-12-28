@@ -212,8 +212,8 @@ fn described(body : &IntoContent) -> Content {
 ///|
 /// The call site of a composite, for its `build` and the callbacks that
 /// the `build` creates: see [Composite].
-pub struct CompositeSite {
-  priv site : Site
+struct CompositeSite {
+  site : Site
 }
 
 ///|
@@ -351,8 +351,8 @@ pub fn CompositeSite::invalid(
 ///
 /// Twin: the content that `build` returns; an element has a Typst function
 /// with the same expansion as its twin.
-pub struct Composite {
-  priv content : Content
+struct Composite {
+  content : Content
 }
 
 ///|

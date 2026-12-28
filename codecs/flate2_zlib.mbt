@@ -15,9 +15,9 @@ const ZIO_BUF_CAPACITY : Int32 = 32768
 ///|
 /// A zlib encoder writing into an in-memory buffer (upstream
 /// `flate2::write::ZlibEncoder<Vec<u8>>`).
-pub struct ZlibEncoder {
-  priv data : DeflateStream
-  priv obj : OutBuf
+struct ZlibEncoder {
+  data : DeflateStream
+  obj : OutBuf
 }
 
 ///|

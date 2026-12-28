@@ -2,9 +2,9 @@
 
 ///|
 /// An array of PDF objects.
-pub struct PdfArray {
-  priv data : BytesView
-  priv ctx : ReaderContext
+struct PdfArray {
+  data : BytesView
+  ctx : ReaderContext
 }
 
 ///|
@@ -119,9 +119,9 @@ pub impl ObjectLike for PdfArray with fn from_object(o) {
 ///|
 /// An iterator over the array that allows reading a different object each
 /// time.
-pub struct FlexArrayIter {
-  priv reader : Reader
-  priv ctx : ReaderContext
+struct FlexArrayIter {
+  reader : Reader
+  ctx : ReaderContext
 }
 
 ///|

@@ -4,13 +4,13 @@
 
 ///|
 /// A world built from callbacks: project files, fonts and the date.
-pub struct DocWorld {
-  priv library : @library.Library
-  priv load : (@syntax.FileId) -> Bytes raise @library.FileError
-  priv sources : Map[@syntax.FileId, @syntax.Source]
-  priv book : @library.FontBook
-  priv font : (Int32) -> @library.Font?
-  priv today : (@library.Duration?) -> @library.Datetime?
+struct DocWorld {
+  library : @library.Library
+  load : (@syntax.FileId) -> Bytes raise @library.FileError
+  sources : Map[@syntax.FileId, @syntax.Source]
+  book : @library.FontBook
+  font : (Int32) -> @library.Font?
+  today : (@library.Duration?) -> @library.Datetime?
 }
 
 ///|

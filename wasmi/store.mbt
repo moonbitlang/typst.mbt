@@ -12,29 +12,29 @@ let store_counter : Ref[Int32] = { val: 0, }
 
 ///|
 /// The inner store that owns all data not associated to the host state.
-pub struct StoreInner {
+struct StoreInner {
   /// The unique store index.
-  priv store_idx : Int32
+  store_idx : Int32
   /// Stored Wasm or host functions.
-  priv funcs : Array[FuncEntity]
+  funcs : Array[FuncEntity]
   /// Stored linear memories.
-  priv memories : Array[@wasmi_core.Memory]
+  memories : Array[@wasmi_core.Memory]
   /// Stored tables.
-  priv tables : Array[@wasmi_core.Table]
+  tables : Array[@wasmi_core.Table]
   /// Stored global variables.
-  priv globals : Array[@wasmi_core.Global]
+  globals : Array[@wasmi_core.Global]
   /// Stored module instances.
-  priv instances : Array[InstanceEntity]
+  instances : Array[InstanceEntity]
   /// Stored data segments.
-  priv datas : Array[DataSegmentEntity]
+  datas : Array[DataSegmentEntity]
   /// Stored data segments.
-  priv elems : Array[@wasmi_core.ElementSegment]
+  elems : Array[@wasmi_core.ElementSegment]
   /// Stored external objects for [`ExternRef`] types.
-  priv extern_objects : Array[ExternRefEntity]
+  extern_objects : Array[ExternRefEntity]
   /// The [`Engine`] in use by the [`StoreInner`].
-  priv engine : Engine
+  engine : Engine
   /// The fuel of the [`Store`].
-  priv fuel : @wasmi_core.Fuel
+  fuel : @wasmi_core.Fuel
 }
 
 ///|

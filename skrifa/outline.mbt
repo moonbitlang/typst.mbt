@@ -45,8 +45,8 @@ priv enum DrawInstance {
 
 ///|
 /// Options that define how a glyph is drawn to a pen.
-pub struct DrawSettings {
-  priv instance : DrawInstance
+struct DrawSettings {
+  instance : DrawInstance
 }
 
 ///|
@@ -81,8 +81,8 @@ priv enum OutlineKind {
 
 ///|
 /// A scalable glyph outline.
-pub struct OutlineGlyph {
-  priv kind : OutlineKind
+struct OutlineGlyph {
+  kind : OutlineKind
 }
 
 ///|
@@ -205,8 +205,8 @@ priv enum OutlineCollectionKind {
 
 ///|
 /// Collection of scalable glyph outlines.
-pub struct OutlineGlyphCollection {
-  priv kind : OutlineCollectionKind
+struct OutlineGlyphCollection {
+  kind : OutlineCollectionKind
 }
 
 ///|

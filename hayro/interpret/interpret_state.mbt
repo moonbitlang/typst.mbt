@@ -41,7 +41,7 @@ priv enum ClipType {
 }
 
 ///|
-struct State {
+priv struct State {
   // Note that the text state and ctm are theoretically part of the graphics state,
   // but we keep them separate for simplicity.
   mut graphics_state : GraphicsState

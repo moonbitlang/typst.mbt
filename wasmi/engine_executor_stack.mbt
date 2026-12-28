@@ -26,7 +26,7 @@ fn err_stack_overflow() -> @wasmi_core.TrapCode {
 
 ///|
 /// Data structure that combines both value stack and call stack.
-struct Stack {
+priv struct Stack {
   /// The call stack.
   calls : CallStack
   /// The value stack.

@@ -4,12 +4,12 @@
 
 ///|
 /// A smart quote substitutor with zero lookahead.
-pub struct SmartQuoter {
+struct SmartQuoter {
   /// The amount of quotes that have been opened.
-  priv mut depth : Int32
+  mut depth : Int32
   /// Each bit indicates whether the quote at this nesting depth is a double.
   /// Maximum supported depth is thus 32.
-  priv mut kinds : UInt32
+  mut kinds : UInt32
 }
 
 ///|

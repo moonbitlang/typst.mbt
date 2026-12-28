@@ -82,18 +82,18 @@ fn[T] Definition::as_func(self : Definition[T], store : Store[T]) -> Func? {
 
 ///|
 /// A linker used to define module imports and instantiate module instances.
-pub struct Linker[T] {
+struct Linker[T] {
   /// The underlying [`Engine`] for the [`Linker`].
   ///
   /// # Note
   ///
   /// Primarily required to define [`Linker`] owned host functions
   //  using [`Linker::func_wrap`] and [`Linker::func_new`]. TODO: implement methods
-  priv engine : Engine
+  engine : Engine
   /// Definitions keyed by `(module, name)`.
-  priv definitions : Map[(String, String), Definition[T]]
+  definitions : Map[(String, String), Definition[T]]
   /// `true` if shadowing of previous definitions is allowed.
-  priv mut allow_shadowing : Bool
+  mut allow_shadowing : Bool
 }
 
 ///|

@@ -15,9 +15,7 @@ pub fn decode_html(Bytes, document? : Bytes) -> HtmlMap?
 // Errors
 
 // Types and methods
-pub struct Builder {
-  // private fields
-}
+type Builder
 pub fn Builder::encode(Self, document? : Bytes) -> Bytes
 pub fn Builder::file(Self, String, Bytes) -> Int32?
 pub fn Builder::new() -> Self
@@ -73,9 +71,7 @@ pub struct Page {
   regions : ArrayView[Region]
 }
 
-pub struct PageBuilder {
-  // private fields
-}
+type PageBuilder
 pub fn PageBuilder::add(Self, Int32, Double, Double, Double, Double) -> Unit
 pub fn PageBuilder::add_path(Self, Int32, ArrayView[Trapezoid]) -> Unit
 

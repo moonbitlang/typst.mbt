@@ -154,8 +154,8 @@
 /// `frame_fill` at `frame_fill`.
 ///
 /// Twin: the function `data-table` of `doc/twins/kit.mbt`.
-pub struct DataTable {
-  priv composite : @doc.Composite
+struct DataTable {
+  composite : @doc.Composite
 }
 
 ///|

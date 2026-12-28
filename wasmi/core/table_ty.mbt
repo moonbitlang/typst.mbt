@@ -3,17 +3,17 @@
 ///|
 /// A Wasm table descriptor.
 #derive(Eq, Hash, Debug)
-pub struct TableType {
+struct TableType {
   /// The type of values stored in the [`Table`].
-  priv element : ValType
+  element : ValType
   /// The minimum number of elements the [`Table`] must have.
-  priv min : UInt64
+  min : UInt64
   /// The optional maximum number of elements the [`Table`] can have.
   ///
   /// If this is `None` then the [`Table`] is not limited in size.
-  priv max : UInt64?
+  max : UInt64?
   /// The index type used by the [`Table`].
-  priv index_ty : IndexType
+  index_ty : IndexType
 }
 
 ///|

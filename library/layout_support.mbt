@@ -295,9 +295,9 @@ pub fn Counter::update(
 /// A specialized handler of the page counter that tracks both the physical
 /// and the logical page counter (upstream `ManualPageCounter`,
 /// `introspection/counter.rs`).
-pub struct ManualPageCounter {
-  priv mut physical : Int32
-  priv mut logical : Int64
+struct ManualPageCounter {
+  mut physical : Int32
+  mut logical : Int64
 }
 
 ///|

@@ -60,9 +60,9 @@ pub impl Show for ParseScopeError with fn output(self, logger) {
 ///|
 /// The structure used to keep track of the mapping between scope atom
 /// numbers and their string names.
-pub struct ScopeRepository {
-  priv atoms : Array[String]
-  priv atom_index_map : Map[String, Int32]
+struct ScopeRepository {
+  atoms : Array[String]
+  atom_index_map : Map[String, Int32]
 }
 
 ///|

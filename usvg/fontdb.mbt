@@ -45,15 +45,15 @@ pub(all) struct FaceInfo {
 
 ///|
 /// A font database.
-pub struct FontDatabase {
-  priv faces : Array[FaceInfo]
+struct FontDatabase {
+  faces : Array[FaceInfo]
   // Parsed faces (upstream parses the data in every `with_face_data` call).
-  priv parsed : Map[FontId, @otf.Face?]
-  priv mut family_serif : String
-  priv mut family_sans_serif : String
-  priv mut family_cursive : String
-  priv mut family_fantasy : String
-  priv mut family_monospace : String
+  parsed : Map[FontId, @otf.Face?]
+  mut family_serif : String
+  mut family_sans_serif : String
+  mut family_cursive : String
+  mut family_fantasy : String
+  mut family_monospace : String
 }
 
 ///|

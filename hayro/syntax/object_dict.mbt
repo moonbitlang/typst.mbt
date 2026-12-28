@@ -6,10 +6,10 @@
 ///
 /// Entries are parsed lazily: the dictionary stores its raw data and the
 /// offsets of the values.
-pub struct Dict {
-  priv data : BytesView
-  priv offsets : Map[String, Int32]?
-  priv ctx : ReaderContext
+struct Dict {
+  data : BytesView
+  offsets : Map[String, Int32]?
+  ctx : ReaderContext
 }
 
 ///|

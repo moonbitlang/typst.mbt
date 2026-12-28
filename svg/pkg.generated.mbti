@@ -39,9 +39,7 @@ pub(all) struct DedupId {
 }
 pub impl SvgDisplay for DedupId
 
-pub struct LazySvgElem {
-  // private fields
-}
+type LazySvgElem
 pub fn LazySvgElem::finish(Self) -> Unit
 pub fn LazySvgElem::init(Self) -> SvgElem
 pub fn LazySvgElem::lazy_(Self) -> SvgElem
@@ -53,9 +51,7 @@ pub(all) struct PartialSvgFormatOptions {
 }
 pub fn PartialSvgFormatOptions::resolve(Self, SvgFormatOptions) -> SvgFormatOptions
 
-pub struct SvgElem {
-  // private fields
-}
+type SvgElem
 pub fn[T : SvgDisplay] SvgElem::attr(Self, String, T) -> Self
 pub fn SvgElem::attr_with(Self, String, (SvgFormatter) -> Unit) -> Self
 pub fn SvgElem::elem(Self, String) -> Self
@@ -69,9 +65,7 @@ pub(all) struct SvgFormatOptions {
 }
 pub fn SvgFormatOptions::get(@library.DocumentFormatOptions) -> Self
 
-pub struct SvgFormatter {
-  // private fields
-}
+type SvgFormatter
 pub fn SvgFormatter::new() -> Self
 pub fn[T : SvgDisplay] SvgFormatter::push(Self, T) -> Unit
 pub fn SvgFormatter::push_char(Self, Char) -> Unit

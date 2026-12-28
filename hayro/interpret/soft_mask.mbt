@@ -45,8 +45,8 @@ priv struct SoftMaskRepr {
 
 ///|
 /// A soft mask.
-pub struct SoftMask {
-  priv repr : SoftMaskRepr
+struct SoftMask {
+  repr : SoftMaskRepr
 }
 
 ///|

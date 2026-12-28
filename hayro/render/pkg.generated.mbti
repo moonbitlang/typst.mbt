@@ -13,9 +13,7 @@ pub fn render(@syntax.Page, RenderCache, @interpret.InterpreterSettings, RenderS
 // Errors
 
 // Types and methods
-pub struct RenderCache {
-  // private fields
-}
+type RenderCache
 pub fn RenderCache::new() -> Self
 
 pub(all) struct RenderSettings {
