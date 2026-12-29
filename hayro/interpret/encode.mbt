@@ -29,27 +29,27 @@ pub enum EncodedShadingType {
 
 ///|
 /// Encoded function-based shading.
-pub struct EncodedFunctionBasedShading {
-  priv domain : @kurbo.Rect
-  priv function : ShadingFunction
+struct EncodedFunctionBasedShading {
+  domain : @kurbo.Rect
+  function : ShadingFunction
 }
 
 ///|
 /// Encoded axial or radial shading.
-pub struct EncodedRadialAxialShading {
-  priv function : ShadingFunction
-  priv params : RadialAxialParams
-  priv domain : FixedArray[Float]
-  priv extend_ : FixedArray[Bool]
+struct EncodedRadialAxialShading {
+  function : ShadingFunction
+  params : RadialAxialParams
+  domain : FixedArray[Float]
+  extend_ : FixedArray[Bool]
 }
 
 ///|
 /// Encoded sampled mesh shading.
 ///
 /// The samples are keyed by `(x << 16) | y` (upstream `(u16, u16)`).
-pub struct EncodedSampledShading {
-  priv samples : Map[Int32, ColorComponents]
-  priv function : ShadingFunction?
+struct EncodedSampledShading {
+  samples : Map[Int32, ColorComponents]
+  function : ShadingFunction?
 }
 
 ///|

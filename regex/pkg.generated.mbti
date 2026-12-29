@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/regex"
 
 import {
@@ -16,16 +16,12 @@ pub fn RegexError::message(Self) -> String
 pub impl Show for RegexError
 
 // Types and methods
-pub struct Captures {
-  // private fields
-}
+type Captures
 pub fn Captures::get(Self, Int32) -> Match?
 pub fn Captures::iter(Self) -> Iter[Match?]
 pub fn Captures::len(Self) -> Int32
 
-pub struct Haystack {
-  // private fields
-}
+type Haystack
 pub fn Haystack::byte_len(Self) -> Int32
 pub fn Haystack::byte_offset(Self, Int32) -> Int32
 pub fn Haystack::char_at(Self, Int32) -> Int32
@@ -44,9 +40,7 @@ pub(all) struct Match {
   text : String
 }
 
-pub struct Regex {
-  // private fields
-}
+type Regex
 pub fn Regex::as_str(Self) -> String
 pub fn Regex::capture_names(Self) -> Array[String?]
 pub fn Regex::captures(Self, String) -> Captures?

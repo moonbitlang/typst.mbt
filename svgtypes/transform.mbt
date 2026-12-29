@@ -69,10 +69,10 @@ pub(all) enum TransformListToken {
 ///   Just like the spec is stated.
 ///
 /// [`<transform-list>`]: https://www.w3.org/TR/SVG11/shapes.html#PointsBNF
-pub struct TransformListParser {
-  priv stream : Stream
-  priv mut rotate_ts : (Double, Double)?
-  priv mut last_angle : Double?
+struct TransformListParser {
+  stream : Stream
+  mut rotate_ts : (Double, Double)?
+  mut last_angle : Double?
 }
 
 ///|

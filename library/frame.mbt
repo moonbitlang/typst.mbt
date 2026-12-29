@@ -18,21 +18,21 @@
 
 ///|
 /// A finished layout with items at fixed positions.
-pub struct Frame {
+struct Frame {
   /// The size of the frame.
-  priv mut size : Axes[Abs]
+  mut size : Axes[Abs]
   /// The baseline of the frame measured from the top. If this is `None`, the
   /// frame's implicit baseline is at the bottom.
-  priv mut baseline : Abs?
+  mut baseline : Abs?
   /// The items composing this layout.
-  priv mut items : Array[(Point, FrameItem)]
+  mut items : Array[(Point, FrameItem)]
   /// Whether `items` may be shared with another frame and must be copied
   /// before mutation (upstream: the `Arc`'s strong count is above one).
-  priv mut shared : Bool
+  mut shared : Bool
   /// The hardness of this frame.
   ///
   /// Determines whether it is a boundary for gradient drawing.
-  priv mut kind : FrameKind
+  mut kind : FrameKind
 }
 
 // Constructor, accessors and setters.

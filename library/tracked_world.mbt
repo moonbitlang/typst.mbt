@@ -102,19 +102,19 @@ fn file_id_name(id : @syntax.FileId) -> String {
 /// The world reads of a memoized call with the fingerprints of their
 /// answers: what an entry keeps ([TrackedWorld::reads_end]) and what must
 /// hold for it to be taken ([TrackedWorld::validate]).
-pub struct WorldReads {
+struct WorldReads {
   /// The reads, without repetitions, in the order in which the call first
   /// made them.
-  priv reads : Array[WorldRead]
+  reads : Array[WorldRead]
   /// The fingerprints of their answers.
-  priv prints : Array[U128]
+  prints : Array[U128]
   /// The token of the scope in which the reads were last found to give
   /// these answers (at first the scope of the call), and where its answers
   /// for them are.
-  priv mut stamp : Int32
-  priv mut slots : Array[Int32]
+  mut stamp : Int32
+  mut slots : Array[Int32]
   /// Whether the call read a volatile file: it must not be stored.
-  priv unstorable : Bool
+  unstorable : Bool
 }
 
 ///|
@@ -316,13 +316,13 @@ let world_font_table_max : Int32 = 65536
 /// The environment in which typesetting occurs, as the engine sees it
 /// (upstream `Tracked<'a, dyn World + 'a>`): the reads of a world, which
 /// are recorded for the memoized calls that make them. See the file header.
-pub struct TrackedWorld {
+struct TrackedWorld {
   /// The world. Only this file may read it.
-  priv raw : &World
+  raw : &World
   /// The files that change during a scope.
-  priv volatile_files : ((@syntax.FileId) -> Bool)?
+  volatile_files : ((@syntax.FileId) -> Bool)?
   /// The scope, while the world is in one.
-  priv mut scope : WorldScope?
+  mut scope : WorldScope?
 }
 
 ///|
@@ -764,11 +764,11 @@ fn today_answer_print(today : Datetime?) -> U128 {
 ///|
 /// Where a memoized call started in the log ([TrackedWorld::reads_begin]).
 #valtype
-pub struct WorldReadsMark {
+struct WorldReadsMark {
   /// Where the part of the call around this one starts (-1: no scope).
-  priv outer : Int32
+  outer : Int32
   /// The number of volatile reads so far.
-  priv volatile_reads : Int32
+  volatile_reads : Int32
 }
 
 ///|

@@ -86,15 +86,16 @@ jobs:
   pptx:
     name: PPTX schema validation
     runs-on: ubuntu-latest
+    # Give NuGet's named mutexes a private /tmp/.dotnet on Linux VM runners.
+    container: mcr.microsoft.com/dotnet/sdk:8.0
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup-moon
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/cache@v4
         with:
-          dotnet-version: 8.0.x
-          cache: true
-          cache-dependency-path: tests/pptx/validator/packages.lock.json
+          path: ~/.nuget/packages
+          key: pptx-nuget-${{ hashFiles('tests/pptx/validator/packages.lock.json') }}
       - name: Validate
         run: scripts/ci/pptx_validate.sh
       - name: Upload the decks

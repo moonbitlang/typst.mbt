@@ -2,12 +2,12 @@
 
 ///|
 /// A finished document with metadata and page frames.
-pub struct PagedDocument {
-  priv pages : Array[Page]
-  priv info : @library.DocumentInfo
-  priv options : @library.DocumentFormatOptions
-  priv introspector : @library.Introspector
-  priv paged_introspector : PagedIntrospector
+struct PagedDocument {
+  pages : Array[Page]
+  info : @library.DocumentInfo
+  options : @library.DocumentFormatOptions
+  introspector : @library.Introspector
+  paged_introspector : PagedIntrospector
 }
 
 ///|

@@ -14,8 +14,8 @@
 
 ///|
 /// A PostScript scanner that parses [`Object`]s from a byte stream.
-pub struct Scanner {
-  priv reader : Reader
+struct Scanner {
+  reader : Reader
 }
 
 ///|

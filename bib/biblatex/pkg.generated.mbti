@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/bib/biblatex"
 
 import {
@@ -98,9 +98,7 @@ pub fn string_to_chunks(String) -> Array[Spanned[Chunk]]
 // Errors
 
 // Types and methods
-pub struct Bibliography {
-  // private fields
-}
+type Bibliography
 pub fn Bibliography::entries(Self) -> Array[Entry]
 pub fn Bibliography::from_raw(RawBibliography) -> Result[Self, ParseError]
 pub fn Bibliography::get(Self, String) -> Entry?

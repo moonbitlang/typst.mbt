@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/hayro/svg"
 
 import {
@@ -12,9 +12,7 @@ pub fn convert(@syntax.Page, RenderCache, @interpret.InterpreterSettings, SvgRen
 // Errors
 
 // Types and methods
-pub struct RenderCache {
-  // private fields
-}
+type RenderCache
 pub fn RenderCache::new() -> Self
 
 pub(all) struct SvgRenderSettings {

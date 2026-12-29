@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/data/xml"
 
 import {
@@ -49,9 +49,7 @@ pub fn XmlError::to_string(Self) -> String
 pub impl Show for XmlError
 
 // Types and methods
-pub struct Attribute {
-  // private fields
-}
+type Attribute
 pub fn Attribute::name(Self) -> String
 pub fn Attribute::namespace_(Self) -> String?
 pub fn Attribute::range(Self) -> (Int32, Int32)
@@ -59,9 +57,7 @@ pub fn Attribute::range_qname(Self) -> (Int32, Int32)
 pub fn Attribute::range_value(Self) -> (Int32, Int32)
 pub fn Attribute::value(Self) -> String
 
-pub struct Document {
-  // private fields
-}
+type Document
 pub fn Document::descendants(Self) -> Array[Node]
 pub fn Document::get_node(Self, Int32) -> Node?
 pub fn Document::input_text(Self) -> String
@@ -82,15 +78,11 @@ pub fn ExpandedName::namespace_(Self) -> String?
 pub impl Show for ExpandedName
 
 #derive(Eq, @debug.Debug)
-pub struct Namespace {
-  // private fields
-}
+type Namespace
 pub fn Namespace::name(Self) -> String?
 pub fn Namespace::uri(Self) -> String
 
-pub struct Node {
-  // private fields
-}
+type Node
 pub fn Node::attribute(Self, String, ns? : String) -> String?
 pub fn Node::attribute_node(Self, String, ns? : String) -> Attribute?
 pub fn Node::attributes(Self) -> Array[Attribute]

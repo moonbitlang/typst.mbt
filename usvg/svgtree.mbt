@@ -6,10 +6,10 @@
 ///
 /// Contains only element and text nodes.
 /// Text nodes are present only inside the `text` element.
-pub struct Document {
-  priv nodes : Array[NodeData]
-  priv attrs : Array[Attribute]
-  priv mut links : Map[String, Int32]
+struct Document {
+  nodes : Array[NodeData]
+  attrs : Array[Attribute]
+  mut links : Map[String, Int32]
 }
 
 ///|
@@ -71,9 +71,9 @@ pub struct Attribute {
 
 ///|
 /// An SVG node.
-pub struct SvgNode {
-  priv id : Int32
-  priv doc : Document
+struct SvgNode {
+  id : Int32
+  doc : Document
 }
 
 ///|

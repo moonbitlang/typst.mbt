@@ -11,7 +11,7 @@ priv enum HuffmanNode {
 
 ///|
 /// A Huffman table built from canonical codes.
-struct HuffmanTable {
+priv struct HuffmanTable {
   nodes : Array[HuffmanNode]
 }
 

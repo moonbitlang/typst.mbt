@@ -120,9 +120,9 @@ fn html_document_common(
 
 ///|
 /// The introspectible output of HTML compilation.
-pub struct HtmlOutput {
-  priv nodes : Array[HtmlNode]
-  priv root_index : Int32
+struct HtmlOutput {
+  nodes : Array[HtmlNode]
+  root_index : Int32
 }
 
 ///|
@@ -294,14 +294,14 @@ fn footnotes_unsupported_with_custom_dom(
 /// HTML introspector is neither hashable nor guaranteed to be 100% derived
 /// from the output (due to the presence of `root_mut` which is used for
 /// cross-linking).
-pub struct HtmlDocument {
-  priv output : HtmlOutput
-  priv info : @library.DocumentInfo
-  priv options : @library.DocumentFormatOptions
-  priv introspector : HtmlIntrospector
+struct HtmlDocument {
+  output : HtmlOutput
+  info : @library.DocumentInfo
+  options : @library.DocumentFormatOptions
+  introspector : HtmlIntrospector
   /// The introspector as the engine asks it: one for the document
   /// (`@library.Introspector::serial`).
-  priv tracked : @library.Introspector
+  tracked : @library.Introspector
 }
 
 ///|

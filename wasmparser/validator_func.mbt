@@ -84,13 +84,13 @@ pub fn FuncToValidate::ty(self : FuncToValidate) -> UInt32 {
 ///
 /// This is a finalized validator which is ready to process a [`FunctionBody`].
 /// This is created from the [`FuncToValidate::into_validator`] method.
-pub struct FuncValidator {
-  priv validator : OperatorValidator
-  priv resources : ValidatorResources
-  priv index : UInt32
+struct FuncValidator {
+  validator : OperatorValidator
+  resources : ValidatorResources
+  index : UInt32
   // The proposal-checking visitor over `validator` (reused for every
   // operator; upstream creates a temporary one per operator).
-  priv visitor : WasmProposalValidator
+  visitor : WasmProposalValidator
 }
 
 ///|

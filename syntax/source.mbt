@@ -22,19 +22,19 @@
 ///
 /// All line and column indices start at zero, just like byte indices. Only for
 /// user-facing display, you should add 1 to them.
-pub struct Source {
-  priv id : FileId
-  priv root : SyntaxNode
-  priv lines : Lines
+struct Source {
+  id : FileId
+  root : SyntaxNode
+  lines : Lines
   /// The number of the source ([Source::serial]).
-  priv serial : Int32
+  serial : Int32
   /// Whether the tree is the one [Source::new] made of the text
   /// ([Source::is_pristine]).
-  priv pristine : Bool
+  pristine : Bool
   /// Two words that a caller keeps with the source ([Source::set_memo]).
-  priv mut memo : Bool
-  priv mut memo_hi : UInt64
-  priv mut memo_lo : UInt64
+  mut memo : Bool
+  mut memo_hi : UInt64
+  mut memo_lo : UInt64
 }
 
 ///|

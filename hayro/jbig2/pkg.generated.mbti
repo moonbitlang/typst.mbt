@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/hayro/jbig2"
 
 // Values
@@ -19,9 +19,7 @@ pub(all) suberror DecodeError {
 pub impl Show for DecodeError
 
 // Types and methods
-pub struct DecoderContext {
-  // private fields
-}
+type DecoderContext
 pub fn DecoderContext::default() -> Self
 
 #derive(Eq)
@@ -49,9 +47,7 @@ pub fn HuffmanError::output(Self, &Logger) -> Unit
 pub fn HuffmanError::to_string(Self) -> String
 pub impl Show for HuffmanError
 
-pub struct Image {
-  // private fields
-}
+type Image
 pub fn[D : Decoder] Image::decode(Self, D) -> Unit raise DecodeError
 pub fn[D : Decoder] Image::decode_with(Self, D, DecoderContext) -> Unit raise DecodeError
 pub fn Image::height(Self) -> UInt32

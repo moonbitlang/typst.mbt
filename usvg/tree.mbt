@@ -215,25 +215,25 @@ pub extend SpreadMethod with Default::{default}
 
 ///|
 /// A generic gradient.
-pub struct BaseGradient {
-  priv id : NonEmptyString
-  priv mut units : Units // used only during parsing
-  priv mut transform : Transform
-  priv spread_method : SpreadMethod
-  priv stops : Array[Stop]
+priv struct BaseGradient {
+  id : NonEmptyString
+  mut units : Units // used only during parsing
+  mut transform : Transform
+  spread_method : SpreadMethod
+  stops : Array[Stop]
 }
 
 ///|
 /// A linear gradient.
 ///
 /// `linearGradient` element in SVG.
-pub struct LinearGradient {
-  priv uid : Int32
-  priv base : BaseGradient
-  priv x1 : Float
-  priv y1 : Float
-  priv x2 : Float
-  priv y2 : Float
+struct LinearGradient {
+  uid : Int32
+  base : BaseGradient
+  x1 : Float
+  y1 : Float
+  x2 : Float
+  y2 : Float
 }
 
 ///|
@@ -288,15 +288,15 @@ pub fn LinearGradient::y2(self : LinearGradient) -> Float {
 /// A radial gradient.
 ///
 /// `radialGradient` element in SVG.
-pub struct RadialGradient {
-  priv uid : Int32
-  priv base : BaseGradient
-  priv cx : Float
-  priv cy : Float
-  priv r : PositiveF32
-  priv fx : Float
-  priv fy : Float
-  priv fr : PositiveF32
+struct RadialGradient {
+  uid : Int32
+  base : BaseGradient
+  cx : Float
+  cy : Float
+  r : PositiveF32
+  fx : Float
+  fy : Float
+  fr : PositiveF32
 }
 
 ///|
@@ -363,10 +363,10 @@ pub fn RadialGradient::fr(self : RadialGradient) -> PositiveF32 {
 /// Gradient's stop element.
 ///
 /// `stop` element in SVG.
-pub struct Stop {
-  priv offset : StopOffset
-  priv color : Color
-  priv opacity : Opacity
+struct Stop {
+  offset : StopOffset
+  color : Color
+  opacity : Opacity
 }
 
 ///|
@@ -391,15 +391,15 @@ pub fn Stop::opacity(self : Stop) -> Opacity {
 /// A pattern element.
 ///
 /// `pattern` element in SVG.
-pub struct Pattern {
-  priv uid : Int32
-  priv id : NonEmptyString
-  priv mut units : Units // used only during parsing
-  priv mut content_units : Units // used only during parsing
-  priv transform : Transform
-  priv mut rect : NonZeroRect
-  priv view_box : ViewBox?
-  priv mut root : Group
+struct Pattern {
+  uid : Int32
+  id : NonEmptyString
+  mut units : Units // used only during parsing
+  mut content_units : Units // used only during parsing
+  transform : Transform
+  mut rect : NonZeroRect
+  view_box : ViewBox?
+  mut root : Group
 }
 
 ///|
@@ -499,18 +499,18 @@ pub extend LineJoin with Default::{default}
 
 ///|
 /// A stroke style.
-pub struct Stroke {
-  priv paint : Paint
-  priv dasharray : Array[Float]?
-  priv dashoffset : Float
-  priv miterlimit : StrokeMiterlimit
-  priv opacity : Opacity
-  priv width : StrokeWidth
-  priv linecap : LineCap
-  priv linejoin : LineJoin
+struct Stroke {
+  paint : Paint
+  dasharray : Array[Float]?
+  dashoffset : Float
+  miterlimit : StrokeMiterlimit
+  opacity : Opacity
+  width : StrokeWidth
+  linecap : LineCap
+  linejoin : LineJoin
   // Whether the current stroke needs to be resolved relative
   // to a context element.
-  priv context_element : ContextElement?
+  context_element : ContextElement?
 }
 
 ///|
@@ -622,13 +622,13 @@ priv enum ContextElement {
 
 ///|
 /// A fill style.
-pub struct Fill {
-  priv paint : Paint
-  priv opacity : Opacity
-  priv rule : FillRule
+struct Fill {
+  paint : Paint
+  opacity : Opacity
+  rule : FillRule
   // Whether the current fill needs to be resolved relative
   // to a context element.
-  priv context_element : ContextElement?
+  context_element : ContextElement?
 }
 
 ///|
@@ -715,12 +715,12 @@ pub impl Eq for Paint with fn equal(self, other) {
 /// A clip-path element.
 ///
 /// `clipPath` element in SVG.
-pub struct ClipPath {
-  priv uid : Int32
-  priv id : NonEmptyString
-  priv transform : Transform
-  priv clip_path : ClipPath?
-  priv root : Group
+struct ClipPath {
+  uid : Int32
+  id : NonEmptyString
+  transform : Transform
+  clip_path : ClipPath?
+  root : Group
 }
 
 ///|
@@ -777,13 +777,13 @@ pub impl Default for MaskType with fn default() {
 /// A mask element.
 ///
 /// `mask` element in SVG.
-pub struct Mask {
-  priv uid : Int32
-  priv id : NonEmptyString
-  priv rect : NonZeroRect
-  priv kind : MaskType
-  priv mask : Mask?
-  priv root : Group
+struct Mask {
+  uid : Int32
+  id : NonEmptyString
+  rect : NonZeroRect
+  kind : MaskType
+  mask : Mask?
+  root : Group
 }
 
 ///|
@@ -936,25 +936,25 @@ fn Node::clone(self : Node) -> Node {
 /// Those that left is just an indicator that a new canvas should be created.
 ///
 /// `g` element in SVG.
-pub struct Group {
-  priv mut id : String
-  priv mut transform : Transform
-  priv mut abs_transform : Transform
-  priv opacity : Opacity
-  priv blend_mode : BlendMode
-  priv isolate : Bool
-  priv mut clip_path : ClipPath?
+struct Group {
+  mut id : String
+  mut transform : Transform
+  mut abs_transform : Transform
+  opacity : Opacity
+  blend_mode : BlendMode
+  isolate : Bool
+  mut clip_path : ClipPath?
   /// Whether the group is a context element (i.e. a use node)
-  priv mut is_context_element : Bool
-  priv mut mask : Mask?
-  priv mut filters : Array[Filter]
-  priv mut bounding_box : Rect
-  priv mut abs_bounding_box : Rect
-  priv mut stroke_bounding_box : Rect
-  priv mut abs_stroke_bounding_box : Rect
-  priv mut layer_bounding_box : NonZeroRect
-  priv mut abs_layer_bounding_box : NonZeroRect
-  priv mut children : Array[Node]
+  mut is_context_element : Bool
+  mut mask : Mask?
+  mut filters : Array[Filter]
+  mut bounding_box : Rect
+  mut abs_bounding_box : Rect
+  mut stroke_bounding_box : Rect
+  mut abs_stroke_bounding_box : Rect
+  mut layer_bounding_box : NonZeroRect
+  mut abs_layer_bounding_box : NonZeroRect
+  mut children : Array[Node]
 }
 
 ///|
@@ -1165,19 +1165,19 @@ pub extend PaintOrder with Default::{default}
 
 ///|
 /// A path element.
-pub struct Path {
-  priv mut id : String
-  priv visible : Bool
-  priv mut fill : Fill?
-  priv mut stroke : Stroke?
-  priv paint_order : PaintOrder
-  priv rendering_mode : ShapeRendering
-  priv data : TinyPath
-  priv abs_transform : Transform
-  priv bounding_box : Rect
-  priv abs_bounding_box : Rect
-  priv stroke_bounding_box : Rect
-  priv abs_stroke_bounding_box : Rect
+struct Path {
+  mut id : String
+  visible : Bool
+  mut fill : Fill?
+  mut stroke : Stroke?
+  paint_order : PaintOrder
+  rendering_mode : ShapeRendering
+  data : TinyPath
+  abs_transform : Transform
+  bounding_box : Rect
+  abs_bounding_box : Rect
+  stroke_bounding_box : Rect
+  abs_stroke_bounding_box : Rect
 }
 
 ///|
@@ -1387,14 +1387,14 @@ fn ImageKind::actual_size(self : ImageKind) -> Size? {
 /// A raster image element.
 ///
 /// `image` element in SVG.
-pub struct Image {
-  priv id : String
-  priv visible : Bool
-  priv size : Size
-  priv rendering_mode : ImageRendering
-  priv kind : ImageKind
-  priv abs_transform : Transform
-  priv abs_bounding_box : NonZeroRect
+struct Image {
+  id : String
+  visible : Bool
+  size : Size
+  rendering_mode : ImageRendering
+  kind : ImageKind
+  abs_transform : Transform
+  abs_bounding_box : NonZeroRect
 }
 
 ///|
@@ -1459,16 +1459,16 @@ fn Image::subroots(self : Image, f : (Group) -> Unit) -> Unit {
 
 ///|
 /// A nodes tree container.
-pub struct Tree {
-  priv mut size : Size
-  priv root : Group
-  priv linear_gradients : Array[LinearGradient]
-  priv radial_gradients : Array[RadialGradient]
-  priv patterns : Array[Pattern]
-  priv clip_paths : Array[ClipPath]
-  priv masks : Array[Mask]
-  priv filters : Array[Filter]
-  priv mut fontdb : FontDatabase
+struct Tree {
+  mut size : Size
+  root : Group
+  linear_gradients : Array[LinearGradient]
+  radial_gradients : Array[RadialGradient]
+  patterns : Array[Pattern]
+  clip_paths : Array[ClipPath]
+  masks : Array[Mask]
+  filters : Array[Filter]
+  mut fontdb : FontDatabase
 }
 
 ///|

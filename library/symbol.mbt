@@ -15,8 +15,8 @@
 /// Moreover, you can define custom symbols with this type's constructor
 /// function.
 #derive(Eq, Hash)
-pub struct Symbol {
-  priv inner : SymbolInner
+struct Symbol {
+  inner : SymbolInner
 }
 
 ///|

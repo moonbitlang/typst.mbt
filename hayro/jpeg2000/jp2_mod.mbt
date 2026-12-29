@@ -26,12 +26,12 @@ fn ImageBoxes::clone(self : ImageBoxes) -> ImageBoxes {
 
 ///|
 /// A decoded JPEG2000 image.
-pub struct DecodedImage {
+struct DecodedImage {
   /// The raw decoded JPEG2000 codestream components.
-  priv decoded_components : Array[ComponentData]
+  decoded_components : Array[ComponentData]
   /// The JP2 boxes of the image. In the case of a raw codestream, we
   /// will synthesize the necessary boxes.
-  priv boxes : ImageBoxes
+  boxes : ImageBoxes
 }
 
 ///|

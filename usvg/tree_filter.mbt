@@ -7,11 +7,11 @@
 /// A filter element.
 ///
 /// `filter` element in the SVG.
-pub struct Filter {
-  priv uid : Int32
-  priv id : NonEmptyString
-  priv rect : NonZeroRect
-  priv primitives : Array[Primitive]
+struct Filter {
+  uid : Int32
+  id : NonEmptyString
+  rect : NonZeroRect
+  primitives : Array[Primitive]
 }
 
 ///|
@@ -34,11 +34,11 @@ pub fn Filter::primitives(self : Filter) -> Array[Primitive] {
 
 ///|
 /// A filter primitive element.
-pub struct Primitive {
-  priv rect : NonZeroRect
-  priv color_interpolation : ColorInterpolation
-  priv result : String
-  priv kind : FilterKind
+struct Primitive {
+  rect : NonZeroRect
+  color_interpolation : ColorInterpolation
+  result : String
+  kind : FilterKind
 }
 
 ///|

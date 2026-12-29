@@ -1,10 +1,12 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/html"
 
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/hashset",
   "moonbitlang/typst/library",
+  "moonbitlang/typst/sourcemap",
+  "moonbitlang/typst/sourcemap/export",
   "moonbitlang/typst/syntax",
 }
 
@@ -35,6 +37,8 @@ pub fn html_mathml_body(@library.Content, @library.StyleChain) -> @library.Conte
 
 pub fn html_span_filled(@library.Content, @library.Color) -> @library.Content
 
+pub fn html_with_source_map(HtmlDocument, HtmlOptions, @export.Request) -> @sourcemap.Output raise @library.SourceError
+
 pub fn iter_with_dom_indices(ArrayView[HtmlNode]) -> Array[(HtmlNode, Int32)]
 
 pub fn register(@library.NativeRuleMap) -> Unit
@@ -54,9 +58,7 @@ pub(all) enum ConversionLevel {
   Inline(@library.SmartQuoter)
 }
 
-pub struct HtmlDocument {
-  // private fields
-}
+type HtmlDocument
 pub fn HtmlDocument::info(Self) -> @library.DocumentInfo
 pub fn HtmlDocument::introspector(Self) -> HtmlIntrospector
 pub fn HtmlDocument::new(HtmlOutput, @library.DocumentInfo, @library.DocumentFormatOptions) -> Self
@@ -91,9 +93,7 @@ pub(all) struct HtmlFrame {
 }
 pub fn HtmlFrame::new(@library.Frame, @library.StyleChain, @syntax.Span) -> Self
 
-pub struct HtmlIntrospector {
-  // private fields
-}
+type HtmlIntrospector
 pub fn HtmlIntrospector::elements(Self) -> @library.ElementIntrospector[@library.HtmlPosition]
 pub fn HtmlIntrospector::frame_link_targets(Self) -> @hashset.HashSet[@library.Location]
 pub fn HtmlIntrospector::html_position(Self, @library.Location) -> @library.HtmlPosition?
@@ -119,9 +119,7 @@ pub(all) struct HtmlOptions {
 pub fn HtmlOptions::default() -> Self
 pub fn HtmlOptions::resolve(Self, @library.HtmlFormatOptions) -> CompleteHtmlOptions
 
-pub struct HtmlOutput {
-  // private fields
-}
+type HtmlOutput
 pub fn HtmlOutput::nodes(Self) -> ArrayView[HtmlNode]
 pub fn HtmlOutput::root(Self) -> HtmlElement
 pub fn HtmlOutput::root_node(Self) -> HtmlNode

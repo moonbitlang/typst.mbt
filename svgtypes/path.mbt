@@ -109,9 +109,9 @@ pub fn PathSegment::command(self : PathSegment) -> Byte {
 /// Example: `M 10 20 30 40 50 60` -> `M 10 20 L 30 40 L 50 60`
 ///
 /// [path data]: https://www.w3.org/TR/SVG2/paths.html#PathData
-pub struct PathParser {
-  priv stream : Stream
-  priv mut prev_cmd : Byte?
+struct PathParser {
+  stream : Stream
+  mut prev_cmd : Byte?
 }
 
 ///|
@@ -378,23 +378,23 @@ pub(all) enum SimplePathSegment {
 ///
 /// In the end, only absolute `MoveTo`, `LineTo`, `CurveTo`, `Quadratic` and `ClosePath` segments
 /// will be produced.
-pub struct SimplifyingPathParser {
-  priv parser : PathParser
+struct SimplifyingPathParser {
+  parser : PathParser
 
   // Previous MoveTo coordinates.
-  priv mut prev_mx : Double
-  priv mut prev_my : Double
+  mut prev_mx : Double
+  mut prev_my : Double
 
   // Previous SmoothQuadratic coordinates.
-  priv mut prev_tx : Double
-  priv mut prev_ty : Double
+  mut prev_tx : Double
+  mut prev_ty : Double
 
   // Previous coordinates.
-  priv mut prev_x : Double
-  priv mut prev_y : Double
-  priv mut prev_seg : PathSegment
-  priv mut prev_simple_seg : SimplePathSegment?
-  priv buffer : Array[SimplePathSegment]
+  mut prev_x : Double
+  mut prev_y : Double
+  mut prev_seg : PathSegment
+  mut prev_simple_seg : SimplePathSegment?
+  buffer : Array[SimplePathSegment]
 }
 
 ///|

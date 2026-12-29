@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/data/csv"
 
 import {
@@ -28,9 +28,7 @@ pub(all) struct Position {
   record : Int32
 }
 
-pub struct Reader {
-  // private fields
-}
+type Reader
 pub fn Reader::headers(Self) -> Array[String] raise CsvError
 pub fn Reader::new(Bytes, delimiter~ : Byte, has_headers~ : Bool) -> Self
 pub fn Reader::read_record(Self) -> Array[String]? raise CsvError

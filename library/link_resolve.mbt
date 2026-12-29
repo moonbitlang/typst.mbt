@@ -78,10 +78,10 @@ pub fn LinkElem::find_destinations(
 
 ///|
 /// Creates unique IDs for elements.
-pub struct AnchorGenerator {
-  priv introspector : &IntrospectorBackend
-  priv mut loc_counter : Int32
-  priv label_counter : Map[Label, Int32]
+struct AnchorGenerator {
+  introspector : &IntrospectorBackend
+  mut loc_counter : Int32
+  label_counter : Map[Label, Int32]
 }
 
 ///|
@@ -167,9 +167,9 @@ fn disambiguate(
 /// This is used in HTML export as there isn't a dedicated export stage that
 /// could make use of the `LateLinkResolver`. There is the HTML serialization,
 /// but that's not an appropriate stage for meaningful DOM manipulation.
-pub struct EarlyLinkResolver {
-  priv base : Location
-  priv span : @syntax.Span
+struct EarlyLinkResolver {
+  base : Location
+  span : @syntax.Span
 }
 
 ///|
@@ -328,9 +328,9 @@ pub fn link_anchor_introspection(
 /// The downside is that links could be silently broken in a non-converging
 /// scenario where HTML would instead generate an error, so it's a bit of a
 /// trade-off and not entirely clear whether this is the best way to do it.
-pub struct LateLinkResolver {
-  priv base : @syntax.VirtualPath?
-  priv introspector : Introspector
+struct LateLinkResolver {
+  base : @syntax.VirtualPath?
+  introspector : Introspector
 }
 
 ///|

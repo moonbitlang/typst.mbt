@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/doc/kit"
 
 import {
@@ -24,9 +24,7 @@ pub(all) enum AnchorY {
   Baseline
 }
 
-pub struct Canvas {
-  // private fields
-}
+type Canvas
 #callsite(autofill(args_loc, loc))
 pub fn Canvas::Canvas(Double, Double, Array[&@doc.IntoContent], clip? : Bool, key? : (Int32) -> String, loc~ : SourceLoc, args_loc~ : ArgsLoc) -> Self
 #callsite(autofill(args_loc, loc))
@@ -45,25 +43,19 @@ pub impl Show for Canvas
 pub impl @debug.Debug for Canvas
 pub impl @doc.IntoContent for Canvas
 
-pub struct CanvasItem {
-  // private fields
-}
+type CanvasItem
 pub impl Show for CanvasItem
 pub impl @debug.Debug for CanvasItem
 pub impl @doc.IntoContent for CanvasItem
 
-pub struct Cards {
-  // private fields
-}
+type Cards
 #callsite(autofill(args_loc, loc))
 pub fn Cards::Cards(Array[&@doc.IntoContent], columns? : Array[@doc.Sizing], gutter? : Array[@doc.Sizing], column_gutter? : Array[@doc.Sizing], row_gutter? : Array[@doc.Sizing], fill? : @doc.Paint, stroke? : @doc.Sides[@doc.Stroke], inset? : @doc.Sides[@doc.Length], radius? : @doc.Corners[@doc.Length], loc~ : SourceLoc, args_loc~ : ArgsLoc) -> Self
 pub impl Show for Cards
 pub impl @debug.Debug for Cards
 pub impl @doc.IntoContent for Cards
 
-pub struct Chip {
-  // private fields
-}
+type Chip
 #callsite(autofill(args_loc, loc))
 pub fn Chip::Chip(String, fill? : @doc.Paint, stroke? : @doc.Sides[@doc.Stroke], radius? : @doc.Corners[@doc.Length], inset? : @doc.Sides[@doc.Length], outset? : @doc.Sides[@doc.Length], loc~ : SourceLoc, args_loc~ : ArgsLoc) -> Self
 #callsite(autofill(args_loc, loc))
@@ -72,9 +64,7 @@ pub impl Show for Chip
 pub impl @debug.Debug for Chip
 pub impl @doc.IntoContent for Chip
 
-pub struct DataTable {
-  // private fields
-}
+type DataTable
 #callsite(autofill(args_loc, loc))
 pub fn DataTable::DataTable(Array[&@doc.IntoContent], Array[Array[&@doc.IntoContent]], columns~ : Array[@doc.Sizing], inset? : @doc.Cells[@doc.Sides[@doc.Length]], align? : @doc.Cells[@doc.Alignment], fill? : @doc.Cells[@doc.Paint], stroke? : @doc.Stroke, radius? : @doc.Corners[@doc.Length], frame_fill? : @doc.Paint, breakable? : Bool, key? : (Int32) -> String, loc~ : SourceLoc, args_loc~ : ArgsLoc) -> Self
 pub impl Show for DataTable

@@ -9,8 +9,8 @@
 /// - `supplement`: `auto` as `Supplement::auto()`, `none` as `Supplement::none()`
 /// - `bookmarked`: `auto` as `extra` with `Value::auto()`
 /// - `hanging_indent`: `auto` as `Auto`
-pub struct Heading {
-  priv content : Content
+struct Heading {
+  content : Content
 }
 
 ///|
@@ -107,8 +107,8 @@ pub impl @debug.Debug for Heading with fn to_repr(self) {
 /// - `supplement`: `auto` as `Supplement::auto()`, `none` as `Supplement::none()`
 /// - `bookmarked`: `auto` as `extra` with `Value::auto()`
 /// - `hanging_indent`: `auto` as `Auto`
-pub struct SetHeading {
-  priv node : SetNode
+struct SetHeading {
+  node : SetNode
 }
 
 ///|
@@ -189,8 +189,8 @@ pub impl @debug.Debug for SetHeading with fn to_repr(self) {
 ///|
 /// A `heading` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct HeadingView {
-  priv content : @library.Content
+struct HeadingView {
+  content : @library.Content
 }
 
 ///|
@@ -271,8 +271,8 @@ pub fn Select::heading(
 ///
 /// Explicit states besides a value:
 /// - `linebreaks`: `auto` as `extra` with `Value::auto()`
-pub struct Par {
-  priv content : Content
+struct Par {
+  content : Content
 }
 
 ///|
@@ -345,8 +345,8 @@ pub impl @debug.Debug for Par with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `linebreaks`: `auto` as `extra` with `Value::auto()`
-pub struct SetPar {
-  priv node : SetNode
+struct SetPar {
+  node : SetNode
 }
 
 ///|
@@ -407,8 +407,8 @@ pub impl @debug.Debug for SetPar with fn to_repr(self) {
 ///|
 /// A `par` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct ParView {
-  priv content : @library.Content
+struct ParView {
+  content : @library.Content
 }
 
 ///|
@@ -470,8 +470,8 @@ pub fn Select::par(
 
 ///|
 /// `parbreak`: A paragraph break.
-pub struct Parbreak {
-  priv content : Content
+struct Parbreak {
+  content : Content
 }
 
 ///|
@@ -516,8 +516,8 @@ pub impl @debug.Debug for Parbreak with fn to_repr(self) {
 ///|
 /// A `parbreak` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct ParbreakView {
-  priv content : @library.Content
+struct ParbreakView {
+  content : @library.Content
 }
 
 ///|
@@ -554,8 +554,8 @@ pub fn Select::parbreak() -> Selector[ParbreakView] {
 
 ///|
 /// `strong`: Strongly emphasizes content by increasing the font weight.
-pub struct Strong {
-  priv content : Content
+struct Strong {
+  content : Content
 }
 
 ///|
@@ -605,8 +605,8 @@ pub impl @debug.Debug for Strong with fn to_repr(self) {
 
 ///|
 /// `set strong(..)`.
-pub struct SetStrong {
-  priv node : SetNode
+struct SetStrong {
+  node : SetNode
 }
 
 ///|
@@ -647,8 +647,8 @@ pub impl @debug.Debug for SetStrong with fn to_repr(self) {
 ///|
 /// A `strong` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct StrongView {
-  priv content : @library.Content
+struct StrongView {
+  content : @library.Content
 }
 
 ///|
@@ -696,8 +696,8 @@ pub fn Select::strong(delta? : Int64) -> Selector[StrongView] {
 
 ///|
 /// `emph`: Emphasizes content by toggling italics.
-pub struct Emph {
-  priv content : Content
+struct Emph {
+  content : Content
 }
 
 ///|
@@ -744,8 +744,8 @@ pub impl @debug.Debug for Emph with fn to_repr(self) {
 ///|
 /// A `emph` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct EmphView {
-  priv content : @library.Content
+struct EmphView {
+  content : @library.Content
 }
 
 ///|
@@ -792,8 +792,8 @@ pub fn Select::emph() -> Selector[EmphView] {
 /// `Link(dest, body?)`: the parser synthesizes the body of URL destinations,
 /// so `body` is an optional labelled parameter that is passed as the second
 /// positional argument when given. Twin: `link(dest)` / `link(dest, body)`.
-pub struct Link {
-  priv content : Content
+struct Link {
+  content : Content
 }
 
 ///|
@@ -846,8 +846,8 @@ pub impl @debug.Debug for Link with fn to_repr(self) {
 ///|
 /// A `link` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct LinkView {
-  priv content : @library.Content
+struct LinkView {
+  content : @library.Content
 }
 
 ///|
@@ -885,8 +885,8 @@ pub fn Select::link() -> Selector[LinkView] {
 ///
 /// Explicit states besides a value:
 /// - `supplement`: `auto` as `Supplement::auto()`, `none` as `Supplement::none()`
-pub struct Ref {
-  priv content : Content
+struct Ref {
+  content : Content
 }
 
 ///|
@@ -947,8 +947,8 @@ pub impl @debug.Debug for Ref with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `supplement`: `auto` as `Supplement::auto()`, `none` as `Supplement::none()`
-pub struct SetRef {
-  priv node : SetNode
+struct SetRef {
+  node : SetNode
 }
 
 ///|
@@ -997,8 +997,8 @@ pub impl @debug.Debug for SetRef with fn to_repr(self) {
 ///|
 /// A `ref` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct RefView {
-  priv content : @library.Content
+struct RefView {
+  content : @library.Content
 }
 
 ///|
@@ -1042,8 +1042,8 @@ pub fn Select::ref_(
 
 ///|
 /// `footnote`: A footnote.
-pub struct Footnote {
-  priv content : Content
+struct Footnote {
+  content : Content
 }
 
 ///|
@@ -1097,8 +1097,8 @@ pub impl @debug.Debug for Footnote with fn to_repr(self) {
 
 ///|
 /// `set footnote(..)`.
-pub struct SetFootnote {
-  priv node : SetNode
+struct SetFootnote {
+  node : SetNode
 }
 
 ///|
@@ -1143,8 +1143,8 @@ pub impl @debug.Debug for SetFootnote with fn to_repr(self) {
 ///|
 /// A `footnote` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct FootnoteView {
-  priv content : @library.Content
+struct FootnoteView {
+  content : @library.Content
 }
 
 ///|
@@ -1188,8 +1188,8 @@ pub fn Select::footnote(numbering? : Numbering) -> Selector[FootnoteView] {
 /// Explicit states besides a value:
 /// - `quotes`: `auto` as `extra` with `Value::auto()`
 /// - `attribution`: `none` as `NoneValue()`
-pub struct Quote {
-  priv content : Content
+struct Quote {
+  content : Content
 }
 
 ///|
@@ -1251,8 +1251,8 @@ pub impl @debug.Debug for Quote with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `quotes`: `auto` as `extra` with `Value::auto()`
 /// - `attribution`: `none` as `NoneValue()`
-pub struct SetQuote {
-  priv node : SetNode
+struct SetQuote {
+  node : SetNode
 }
 
 ///|
@@ -1301,8 +1301,8 @@ pub impl @debug.Debug for SetQuote with fn to_repr(self) {
 ///|
 /// A `quote` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct QuoteView {
-  priv content : @library.Content
+struct QuoteView {
+  content : @library.Content
 }
 
 ///|
@@ -1356,8 +1356,8 @@ pub fn Select::quote(block? : Bool, quotes? : Bool) -> Selector[QuoteView] {
 ///
 /// Explicit states besides a value:
 /// - `spacing`: `auto` as `Auto`
-pub struct List {
-  priv content : Content
+struct List {
+  content : Content
 }
 
 ///|
@@ -1440,8 +1440,8 @@ pub impl @debug.Debug for List with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `spacing`: `auto` as `Auto`
-pub struct SetList {
-  priv node : SetNode
+struct SetList {
+  node : SetNode
 }
 
 ///|
@@ -1510,8 +1510,8 @@ pub impl @debug.Debug for SetList with fn to_repr(self) {
 ///|
 /// A `list` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct ListView {
-  priv content : @library.Content
+struct ListView {
+  content : @library.Content
 }
 
 ///|
@@ -1567,8 +1567,8 @@ pub fn Select::list(
 
 ///|
 /// `list.item`: A bullet list item.
-pub struct ListItem {
-  priv content : Content
+struct ListItem {
+  content : Content
 }
 
 ///|
@@ -1615,8 +1615,8 @@ pub impl @debug.Debug for ListItem with fn to_repr(self) {
 ///|
 /// A `list.item` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct ListItemView {
-  priv content : @library.Content
+struct ListItemView {
+  content : @library.Content
 }
 
 ///|
@@ -1665,8 +1665,8 @@ pub fn Select::list_item() -> Selector[ListItemView] {
 /// Explicit states besides a value:
 /// - `start`: `auto` as `extra` with `Value::auto()`
 /// - `spacing`: `auto` as `Auto`
-pub struct Enum {
-  priv content : Content
+struct Enum {
+  content : Content
 }
 
 ///|
@@ -1766,8 +1766,8 @@ pub impl @debug.Debug for Enum with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `start`: `auto` as `extra` with `Value::auto()`
 /// - `spacing`: `auto` as `Auto`
-pub struct SetEnum {
-  priv node : SetNode
+struct SetEnum {
+  node : SetNode
 }
 
 ///|
@@ -1852,8 +1852,8 @@ pub impl @debug.Debug for SetEnum with fn to_repr(self) {
 ///|
 /// A `enum` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct EnumView {
-  priv content : @library.Content
+struct EnumView {
+  content : @library.Content
 }
 
 ///|
@@ -1932,8 +1932,8 @@ pub fn Select::enum_(
 ///
 /// Explicit states besides a value:
 /// - `number`: `auto` as `extra` with `Value::auto()`
-pub struct EnumItem {
-  priv content : Content
+struct EnumItem {
+  content : Content
 }
 
 ///|
@@ -1988,8 +1988,8 @@ pub impl @debug.Debug for EnumItem with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `number`: `auto` as `extra` with `Value::auto()`
-pub struct SetEnumItem {
-  priv node : SetNode
+struct SetEnumItem {
+  node : SetNode
 }
 
 ///|
@@ -2032,8 +2032,8 @@ pub impl @debug.Debug for SetEnumItem with fn to_repr(self) {
 ///|
 /// A `enum.item` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct EnumItemView {
-  priv content : @library.Content
+struct EnumItemView {
+  content : @library.Content
 }
 
 ///|
@@ -2081,8 +2081,8 @@ pub fn Select::enum_item() -> Selector[EnumItemView] {
 ///
 /// Explicit states besides a value:
 /// - `spacing`: `auto` as `Auto`
-pub struct Terms {
-  priv content : Content
+struct Terms {
+  content : Content
 }
 
 ///|
@@ -2157,8 +2157,8 @@ pub impl @debug.Debug for Terms with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `spacing`: `auto` as `Auto`
-pub struct SetTerms {
-  priv node : SetNode
+struct SetTerms {
+  node : SetNode
 }
 
 ///|
@@ -2219,8 +2219,8 @@ pub impl @debug.Debug for SetTerms with fn to_repr(self) {
 ///|
 /// A `terms` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct TermsView {
-  priv content : @library.Content
+struct TermsView {
+  content : @library.Content
 }
 
 ///|
@@ -2274,8 +2274,8 @@ pub fn Select::terms(
 
 ///|
 /// `terms.item`: A term list item.
-pub struct TermsItem {
-  priv content : Content
+struct TermsItem {
+  content : Content
 }
 
 ///|
@@ -2324,8 +2324,8 @@ pub impl @debug.Debug for TermsItem with fn to_repr(self) {
 ///|
 /// A `terms.item` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct TermsItemView {
-  priv content : @library.Content
+struct TermsItemView {
+  content : @library.Content
 }
 
 ///|
@@ -2385,8 +2385,8 @@ pub fn Select::terms_item() -> Selector[TermsItemView] {
 /// - `caption`: `none` as `NoneValue()`
 /// - `supplement`: `auto` as `Supplement::auto()`, `none` as `Supplement::none()`
 /// - `numbering`: `none` as `Numbering::none()`
-pub struct Figure {
-  priv content : Content
+struct Figure {
+  content : Content
 }
 
 ///|
@@ -2483,8 +2483,8 @@ pub impl @debug.Debug for Figure with fn to_repr(self) {
 /// - `caption`: `none` as `NoneValue()`
 /// - `supplement`: `auto` as `Supplement::auto()`, `none` as `Supplement::none()`
 /// - `numbering`: `none` as `Numbering::none()`
-pub struct SetFigure {
-  priv node : SetNode
+struct SetFigure {
+  node : SetNode
 }
 
 ///|
@@ -2565,8 +2565,8 @@ pub impl @debug.Debug for SetFigure with fn to_repr(self) {
 ///|
 /// A `figure` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct FigureView {
-  priv content : @library.Content
+struct FigureView {
+  content : @library.Content
 }
 
 ///|
@@ -2644,8 +2644,8 @@ pub fn Select::figure(
 /// `Table(children, ..)`: `gutter` is the external shorthand the parsers of
 /// `column-gutter`/`row-gutter` read; all three are passed as named
 /// arguments. Twin: `table(..named, ..children)`.
-pub struct Table {
-  priv content : Content
+struct Table {
+  content : Content
 }
 
 ///|
@@ -2737,8 +2737,8 @@ pub impl @debug.Debug for Table with fn to_repr(self) {
 
 ///|
 /// `set table(..)`.
-pub struct SetTable {
-  priv node : SetNode
+struct SetTable {
+  node : SetNode
 }
 
 ///|
@@ -2819,8 +2819,8 @@ pub impl @debug.Debug for SetTable with fn to_repr(self) {
 ///|
 /// A `table` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct TableView {
-  priv content : @library.Content
+struct TableView {
+  content : @library.Content
 }
 
 ///|
@@ -2889,8 +2889,8 @@ pub fn Select::table(
 /// - `align`: `auto` as `Auto`
 /// - `fill`: `auto` as `Auto`, `none` as `None`
 /// - `breakable`: `auto` as `extra` with `Value::auto()`
-pub struct TableCell {
-  priv content : Content
+struct TableCell {
+  content : Content
 }
 
 ///|
@@ -2980,8 +2980,8 @@ pub impl @debug.Debug for TableCell with fn to_repr(self) {
 /// - `align`: `auto` as `Auto`
 /// - `fill`: `auto` as `Auto`, `none` as `None`
 /// - `breakable`: `auto` as `extra` with `Value::auto()`
-pub struct SetTableCell {
-  priv node : SetNode
+struct SetTableCell {
+  node : SetNode
 }
 
 ///|
@@ -3054,8 +3054,8 @@ pub impl @debug.Debug for SetTableCell with fn to_repr(self) {
 ///|
 /// A `table.cell` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct TableCellView {
-  priv content : @library.Content
+struct TableCellView {
+  content : @library.Content
 }
 
 ///|
@@ -3137,8 +3137,8 @@ pub fn Select::table_cell(
 
 ///|
 /// `table.header`: A repeatable table header.
-pub struct TableHeader {
-  priv content : Content
+struct TableHeader {
+  content : Content
 }
 
 ///|
@@ -3194,8 +3194,8 @@ pub impl @debug.Debug for TableHeader with fn to_repr(self) {
 
 ///|
 /// `set table.header(..)`.
-pub struct SetTableHeader {
-  priv node : SetNode
+struct SetTableHeader {
+  node : SetNode
 }
 
 ///|
@@ -3240,8 +3240,8 @@ pub impl @debug.Debug for SetTableHeader with fn to_repr(self) {
 ///|
 /// A `table.header` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct TableHeaderView {
-  priv content : @library.Content
+struct TableHeaderView {
+  content : @library.Content
 }
 
 ///|
@@ -3287,8 +3287,8 @@ pub fn Select::table_header(
 
 ///|
 /// `table.footer`: A repeatable table footer.
-pub struct TableFooter {
-  priv content : Content
+struct TableFooter {
+  content : Content
 }
 
 ///|
@@ -3340,8 +3340,8 @@ pub impl @debug.Debug for TableFooter with fn to_repr(self) {
 
 ///|
 /// `set table.footer(..)`.
-pub struct SetTableFooter {
-  priv node : SetNode
+struct SetTableFooter {
+  node : SetNode
 }
 
 ///|
@@ -3382,8 +3382,8 @@ pub impl @debug.Debug for SetTableFooter with fn to_repr(self) {
 ///|
 /// A `table.footer` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct TableFooterView {
-  priv content : @library.Content
+struct TableFooterView {
+  content : @library.Content
 }
 
 ///|
@@ -3428,8 +3428,8 @@ pub fn Select::table_footer(repeat? : Bool) -> Selector[TableFooterView] {
 /// - `y`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct TableHline {
-  priv content : Content
+struct TableHline {
+  content : Content
 }
 
 ///|
@@ -3498,8 +3498,8 @@ pub impl @debug.Debug for TableHline with fn to_repr(self) {
 /// - `y`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct SetTableHline {
-  priv node : SetNode
+struct SetTableHline {
+  node : SetNode
 }
 
 ///|
@@ -3556,8 +3556,8 @@ pub impl @debug.Debug for SetTableHline with fn to_repr(self) {
 ///|
 /// A `table.hline` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct TableHlineView {
-  priv content : @library.Content
+struct TableHlineView {
+  content : @library.Content
 }
 
 ///|
@@ -3621,8 +3621,8 @@ pub fn Select::table_hline(
 /// - `x`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct TableVline {
-  priv content : Content
+struct TableVline {
+  content : Content
 }
 
 ///|
@@ -3691,8 +3691,8 @@ pub impl @debug.Debug for TableVline with fn to_repr(self) {
 /// - `x`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct SetTableVline {
-  priv node : SetNode
+struct SetTableVline {
+  node : SetNode
 }
 
 ///|
@@ -3749,8 +3749,8 @@ pub impl @debug.Debug for SetTableVline with fn to_repr(self) {
 ///|
 /// A `table.vline` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct TableVlineView {
-  priv content : @library.Content
+struct TableVlineView {
+  content : @library.Content
 }
 
 ///|
@@ -3813,8 +3813,8 @@ pub fn Select::table_vline(
 /// - `title`: `auto` as `AutoValue()`, `none` as `NoneValue()`
 /// - `depth`: `none` as `extra` with `Value::none()`
 /// - `indent`: `auto` as `Auto`
-pub struct Outline {
-  priv content : Content
+struct Outline {
+  content : Content
 }
 
 ///|
@@ -3875,8 +3875,8 @@ pub impl @debug.Debug for Outline with fn to_repr(self) {
 /// - `title`: `auto` as `AutoValue()`, `none` as `NoneValue()`
 /// - `depth`: `none` as `extra` with `Value::none()`
 /// - `indent`: `auto` as `Auto`
-pub struct SetOutline {
-  priv node : SetNode
+struct SetOutline {
+  node : SetNode
 }
 
 ///|
@@ -3925,8 +3925,8 @@ pub impl @debug.Debug for SetOutline with fn to_repr(self) {
 ///|
 /// A `outline` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct OutlineView {
-  priv content : @library.Content
+struct OutlineView {
+  content : @library.Content
 }
 
 ///|
@@ -3976,8 +3976,8 @@ pub fn Select::outline(
 /// Explicit states besides a value:
 /// - `title`: `none` as `NoneValue()`
 /// - `description`: `none` as `NoneValue()`
-pub struct SetDocument {
-  priv node : SetNode
+struct SetDocument {
+  node : SetNode
 }
 
 ///|
@@ -4035,8 +4035,8 @@ pub impl @debug.Debug for SetDocument with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `body`: `auto` as `AutoValue()`
-pub struct Title {
-  priv content : Content
+struct Title {
+  content : Content
 }
 
 ///|
@@ -4089,8 +4089,8 @@ pub impl @debug.Debug for Title with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `body`: `auto` as `AutoValue()`
-pub struct SetTitle {
-  priv node : SetNode
+struct SetTitle {
+  node : SetNode
 }
 
 ///|
@@ -4133,8 +4133,8 @@ pub impl @debug.Debug for SetTitle with fn to_repr(self) {
 ///|
 /// A `title` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct TitleView {
-  priv content : @library.Content
+struct TitleView {
+  content : @library.Content
 }
 
 ///|
@@ -4183,8 +4183,8 @@ pub fn Select::title() -> Selector[TitleView] {
 /// - `hyphenate`: `auto` as `extra` with `Value::auto()`
 /// - `number_type`: `auto` as `extra` with `Value::auto()`
 /// - `number_width`: `auto` as `extra` with `Value::auto()`
-pub struct Text {
-  priv content : Content
+struct Text {
+  content : Content
 }
 
 ///|
@@ -4357,8 +4357,8 @@ pub impl @debug.Debug for Text with fn to_repr(self) {
 /// - `hyphenate`: `auto` as `extra` with `Value::auto()`
 /// - `number_type`: `auto` as `extra` with `Value::auto()`
 /// - `number_width`: `auto` as `extra` with `Value::auto()`
-pub struct SetText {
-  priv node : SetNode
+struct SetText {
+  node : SetNode
 }
 
 ///|
@@ -4511,8 +4511,8 @@ pub impl @debug.Debug for SetText with fn to_repr(self) {
 ///|
 /// A `text` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct TextView {
-  priv content : @library.Content
+struct TextView {
+  content : @library.Content
 }
 
 ///|
@@ -4663,8 +4663,8 @@ pub fn Select::text(
 ///
 /// Explicit states besides a value:
 /// - `lang`: `none` as `extra` with `Value::none()`
-pub struct Raw {
-  priv content : Content
+struct Raw {
+  content : Content
 }
 
 ///|
@@ -4729,8 +4729,8 @@ pub impl @debug.Debug for Raw with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `lang`: `none` as `extra` with `Value::none()`
-pub struct SetRaw {
-  priv node : SetNode
+struct SetRaw {
+  node : SetNode
 }
 
 ///|
@@ -4783,8 +4783,8 @@ pub impl @debug.Debug for SetRaw with fn to_repr(self) {
 ///|
 /// A `raw` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct RawView {
-  priv content : @library.Content
+struct RawView {
+  content : @library.Content
 }
 
 ///|
@@ -4836,8 +4836,8 @@ pub fn Select::raw(
 
 ///|
 /// `linebreak`: Inserts a line break.
-pub struct Linebreak {
-  priv content : Content
+struct Linebreak {
+  content : Content
 }
 
 ///|
@@ -4885,8 +4885,8 @@ pub impl @debug.Debug for Linebreak with fn to_repr(self) {
 
 ///|
 /// `set linebreak(..)`.
-pub struct SetLinebreak {
-  priv node : SetNode
+struct SetLinebreak {
+  node : SetNode
 }
 
 ///|
@@ -4927,8 +4927,8 @@ pub impl @debug.Debug for SetLinebreak with fn to_repr(self) {
 ///|
 /// A `linebreak` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct LinebreakView {
-  priv content : @library.Content
+struct LinebreakView {
+  content : @library.Content
 }
 
 ///|
@@ -4968,8 +4968,8 @@ pub fn Select::linebreak(justify? : Bool) -> Selector[LinebreakView] {
 
 ///|
 /// `smartquote`: A language-aware quote that reacts to its context.
-pub struct Smartquote {
-  priv content : Content
+struct Smartquote {
+  content : Content
 }
 
 ///|
@@ -5025,8 +5025,8 @@ pub impl @debug.Debug for Smartquote with fn to_repr(self) {
 
 ///|
 /// `set smartquote(..)`.
-pub struct SetSmartquote {
-  priv node : SetNode
+struct SetSmartquote {
+  node : SetNode
 }
 
 ///|
@@ -5075,8 +5075,8 @@ pub impl @debug.Debug for SetSmartquote with fn to_repr(self) {
 ///|
 /// A `smartquote` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct SmartquoteView {
-  priv content : @library.Content
+struct SmartquoteView {
+  content : @library.Content
 }
 
 ///|
@@ -5130,8 +5130,8 @@ pub fn Select::smartquote(
 /// Explicit states besides a value:
 /// - `stroke`: `auto` as `Stroke::auto()`
 /// - `offset`: `auto` as `Auto`
-pub struct Underline {
-  priv content : Content
+struct Underline {
+  content : Content
 }
 
 ///|
@@ -5201,8 +5201,8 @@ pub impl @debug.Debug for Underline with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `stroke`: `auto` as `Stroke::auto()`
 /// - `offset`: `auto` as `Auto`
-pub struct SetUnderline {
-  priv node : SetNode
+struct SetUnderline {
+  node : SetNode
 }
 
 ///|
@@ -5259,8 +5259,8 @@ pub impl @debug.Debug for SetUnderline with fn to_repr(self) {
 ///|
 /// A `underline` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct UnderlineView {
-  priv content : @library.Content
+struct UnderlineView {
+  content : @library.Content
 }
 
 ///|
@@ -5330,8 +5330,8 @@ pub fn Select::underline(
 /// Explicit states besides a value:
 /// - `stroke`: `auto` as `Stroke::auto()`
 /// - `offset`: `auto` as `Auto`
-pub struct Overline {
-  priv content : Content
+struct Overline {
+  content : Content
 }
 
 ///|
@@ -5401,8 +5401,8 @@ pub impl @debug.Debug for Overline with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `stroke`: `auto` as `Stroke::auto()`
 /// - `offset`: `auto` as `Auto`
-pub struct SetOverline {
-  priv node : SetNode
+struct SetOverline {
+  node : SetNode
 }
 
 ///|
@@ -5459,8 +5459,8 @@ pub impl @debug.Debug for SetOverline with fn to_repr(self) {
 ///|
 /// A `overline` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct OverlineView {
-  priv content : @library.Content
+struct OverlineView {
+  content : @library.Content
 }
 
 ///|
@@ -5530,8 +5530,8 @@ pub fn Select::overline(
 /// Explicit states besides a value:
 /// - `stroke`: `auto` as `Stroke::auto()`
 /// - `offset`: `auto` as `Auto`
-pub struct Strike {
-  priv content : Content
+struct Strike {
+  content : Content
 }
 
 ///|
@@ -5597,8 +5597,8 @@ pub impl @debug.Debug for Strike with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `stroke`: `auto` as `Stroke::auto()`
 /// - `offset`: `auto` as `Auto`
-pub struct SetStrike {
-  priv node : SetNode
+struct SetStrike {
+  node : SetNode
 }
 
 ///|
@@ -5651,8 +5651,8 @@ pub impl @debug.Debug for SetStrike with fn to_repr(self) {
 ///|
 /// A `strike` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct StrikeView {
-  priv content : @library.Content
+struct StrikeView {
+  content : @library.Content
 }
 
 ///|
@@ -5717,8 +5717,8 @@ pub fn Select::strike(
 ///
 /// Explicit states besides a value:
 /// - `fill`: `none` as `None`
-pub struct Highlight {
-  priv content : Content
+struct Highlight {
+  content : Content
 }
 
 ///|
@@ -5795,8 +5795,8 @@ pub impl @debug.Debug for Highlight with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `fill`: `none` as `None`
-pub struct SetHighlight {
-  priv node : SetNode
+struct SetHighlight {
+  node : SetNode
 }
 
 ///|
@@ -5861,8 +5861,8 @@ pub impl @debug.Debug for SetHighlight with fn to_repr(self) {
 ///|
 /// A `highlight` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct HighlightView {
-  priv content : @library.Content
+struct HighlightView {
+  content : @library.Content
 }
 
 ///|
@@ -5936,8 +5936,8 @@ pub fn Select::highlight(
 /// Explicit states besides a value:
 /// - `baseline`: `auto` as `Auto`
 /// - `size`: `auto` as `Auto`
-pub struct Sub {
-  priv content : Content
+struct Sub {
+  content : Content
 }
 
 ///|
@@ -5999,8 +5999,8 @@ pub impl @debug.Debug for Sub with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `baseline`: `auto` as `Auto`
 /// - `size`: `auto` as `Auto`
-pub struct SetSub {
-  priv node : SetNode
+struct SetSub {
+  node : SetNode
 }
 
 ///|
@@ -6049,8 +6049,8 @@ pub impl @debug.Debug for SetSub with fn to_repr(self) {
 ///|
 /// A `sub` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct SubView {
-  priv content : @library.Content
+struct SubView {
+  content : @library.Content
 }
 
 ///|
@@ -6108,8 +6108,8 @@ pub fn Select::sub(
 /// Explicit states besides a value:
 /// - `baseline`: `auto` as `Auto`
 /// - `size`: `auto` as `Auto`
-pub struct Super {
-  priv content : Content
+struct Super {
+  content : Content
 }
 
 ///|
@@ -6171,8 +6171,8 @@ pub impl @debug.Debug for Super with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `baseline`: `auto` as `Auto`
 /// - `size`: `auto` as `Auto`
-pub struct SetSuper {
-  priv node : SetNode
+struct SetSuper {
+  node : SetNode
 }
 
 ///|
@@ -6221,8 +6221,8 @@ pub impl @debug.Debug for SetSuper with fn to_repr(self) {
 ///|
 /// A `super` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct SuperView {
-  priv content : @library.Content
+struct SuperView {
+  content : @library.Content
 }
 
 ///|
@@ -6280,8 +6280,8 @@ pub fn Select::super_(
 
 ///|
 /// `smallcaps`: Displays text in small capitals.
-pub struct Smallcaps {
-  priv content : Content
+struct Smallcaps {
+  content : Content
 }
 
 ///|
@@ -6331,8 +6331,8 @@ pub impl @debug.Debug for Smallcaps with fn to_repr(self) {
 
 ///|
 /// `set smallcaps(..)`.
-pub struct SetSmallcaps {
-  priv node : SetNode
+struct SetSmallcaps {
+  node : SetNode
 }
 
 ///|
@@ -6373,8 +6373,8 @@ pub impl @debug.Debug for SetSmallcaps with fn to_repr(self) {
 ///|
 /// A `smallcaps` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct SmallcapsView {
-  priv content : @library.Content
+struct SmallcapsView {
+  content : @library.Content
 }
 
 ///|
@@ -6438,8 +6438,8 @@ pub fn Select::smallcaps(all? : Bool) -> Selector[SmallcapsView] {
 /// - `footer`: `auto` as `AutoValue()`, `none` as `NoneValue()`
 /// - `background`: `none` as `NoneValue()`
 /// - `foreground`: `none` as `NoneValue()`
-pub struct Page {
-  priv content : Content
+struct Page {
+  content : Content
 }
 
 ///|
@@ -6581,8 +6581,8 @@ pub impl @debug.Debug for Page with fn to_repr(self) {
 /// - `footer`: `auto` as `AutoValue()`, `none` as `NoneValue()`
 /// - `background`: `none` as `NoneValue()`
 /// - `foreground`: `none` as `NoneValue()`
-pub struct SetPage {
-  priv node : SetNode
+struct SetPage {
+  node : SetNode
 }
 
 ///|
@@ -6703,8 +6703,8 @@ pub impl @debug.Debug for SetPage with fn to_repr(self) {
 ///|
 /// A `page` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct PageView {
-  priv content : @library.Content
+struct PageView {
+  content : @library.Content
 }
 
 ///|
@@ -6799,8 +6799,8 @@ pub fn Select::page(
 ///
 /// Explicit states besides a value:
 /// - `to`: `none` as `extra` with `Value::none()`
-pub struct Pagebreak {
-  priv content : Content
+struct Pagebreak {
+  content : Content
 }
 
 ///|
@@ -6855,8 +6855,8 @@ pub impl @debug.Debug for Pagebreak with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `to`: `none` as `extra` with `Value::none()`
-pub struct SetPagebreak {
-  priv node : SetNode
+struct SetPagebreak {
+  node : SetNode
 }
 
 ///|
@@ -6901,8 +6901,8 @@ pub impl @debug.Debug for SetPagebreak with fn to_repr(self) {
 ///|
 /// A `pagebreak` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct PagebreakView {
-  priv content : @library.Content
+struct PagebreakView {
+  content : @library.Content
 }
 
 ///|
@@ -6949,8 +6949,8 @@ pub fn Select::pagebreak(weak? : Bool, to? : String) -> Selector[PagebreakView] 
 /// `Align(alignment, body)`: the optional positional `alignment` is required
 /// and first, as authors write it. `SetAlign` passes it positionally. Twin:
 /// `align(alignment, body)`.
-pub struct Align {
-  priv content : Content
+struct Align {
+  content : Content
 }
 
 ///|
@@ -7002,8 +7002,8 @@ pub impl @debug.Debug for Align with fn to_repr(self) {
 
 ///|
 /// `set align(..)`.
-pub struct SetAlign {
-  priv node : SetNode
+struct SetAlign {
+  node : SetNode
 }
 
 ///|
@@ -7046,8 +7046,8 @@ pub impl @debug.Debug for SetAlign with fn to_repr(self) {
 ///|
 /// A `align` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct AlignView {
-  priv content : @library.Content
+struct AlignView {
+  content : @library.Content
 }
 
 ///|
@@ -7104,8 +7104,8 @@ pub fn Select::align() -> Selector[AlignView] {
 /// - `spacing`: `auto` as `Auto`
 /// - `above`: `auto` as `Auto`
 /// - `below`: `auto` as `Auto`
-pub struct Block {
-  priv content : Content
+struct Block {
+  content : Content
 }
 
 ///|
@@ -7214,8 +7214,8 @@ pub impl @debug.Debug for Block with fn to_repr(self) {
 /// - `spacing`: `auto` as `Auto`
 /// - `above`: `auto` as `Auto`
 /// - `below`: `auto` as `Auto`
-pub struct SetBlock {
-  priv node : SetNode
+struct SetBlock {
+  node : SetNode
 }
 
 ///|
@@ -7310,8 +7310,8 @@ pub impl @debug.Debug for SetBlock with fn to_repr(self) {
 ///|
 /// A `block` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct BlockView {
-  priv content : @library.Content
+struct BlockView {
+  content : @library.Content
 }
 
 ///|
@@ -7410,8 +7410,8 @@ pub fn Select::block(
 /// Explicit states besides a value:
 /// - `height`: `auto` as `Auto`
 /// - `fill`: `none` as `None`
-pub struct Box {
-  priv content : Content
+struct Box {
+  content : Content
 }
 
 ///|
@@ -7501,8 +7501,8 @@ pub impl @debug.Debug for Box with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `height`: `auto` as `Auto`
 /// - `fill`: `none` as `None`
-pub struct SetBox {
-  priv node : SetNode
+struct SetBox {
+  node : SetNode
 }
 
 ///|
@@ -7581,8 +7581,8 @@ pub impl @debug.Debug for SetBox with fn to_repr(self) {
 ///|
 /// A `box` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct BoxView {
-  priv content : @library.Content
+struct BoxView {
+  content : @library.Content
 }
 
 ///|
@@ -7657,8 +7657,8 @@ pub fn Select::box(
 ///
 /// `Pad(body, left?, .., x?, y?, rest?)`: `x`, `y` and `rest` are external
 /// shorthands read by the side parsers. Twin: `pad(x: .., body)`.
-pub struct Pad {
-  priv content : Content
+struct Pad {
+  content : Content
 }
 
 ///|
@@ -7732,8 +7732,8 @@ pub impl @debug.Debug for Pad with fn to_repr(self) {
 
 ///|
 /// `set pad(..)`.
-pub struct SetPad {
-  priv node : SetNode
+struct SetPad {
+  node : SetNode
 }
 
 ///|
@@ -7798,8 +7798,8 @@ pub impl @debug.Debug for SetPad with fn to_repr(self) {
 ///|
 /// A `pad` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct PadView {
-  priv content : @library.Content
+struct PadView {
+  content : @library.Content
 }
 
 ///|
@@ -7875,8 +7875,8 @@ pub fn Select::pad(
 ///
 /// Explicit states besides a value:
 /// - `alignment`: `auto` as `Auto`
-pub struct Place {
-  priv content : Content
+struct Place {
+  content : Content
 }
 
 ///|
@@ -7955,8 +7955,8 @@ pub impl @debug.Debug for Place with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `alignment`: `auto` as `Auto`
-pub struct SetPlace {
-  priv node : SetNode
+struct SetPlace {
+  node : SetNode
 }
 
 ///|
@@ -8023,8 +8023,8 @@ pub impl @debug.Debug for SetPlace with fn to_repr(self) {
 ///|
 /// A `place` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct PlaceView {
-  priv content : @library.Content
+struct PlaceView {
+  content : @library.Content
 }
 
 ///|
@@ -8093,8 +8093,8 @@ pub fn Select::place(
 ///
 /// Explicit states besides a value:
 /// - `spacing`: `none` as `None`
-pub struct Stack {
-  priv content : Content
+struct Stack {
+  content : Content
 }
 
 ///|
@@ -8153,8 +8153,8 @@ pub impl @debug.Debug for Stack with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `spacing`: `none` as `None`
-pub struct SetStack {
-  priv node : SetNode
+struct SetStack {
+  node : SetNode
 }
 
 ///|
@@ -8199,8 +8199,8 @@ pub impl @debug.Debug for SetStack with fn to_repr(self) {
 ///|
 /// A `stack` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct StackView {
-  priv content : @library.Content
+struct StackView {
+  content : @library.Content
 }
 
 ///|
@@ -8245,8 +8245,8 @@ pub fn Select::stack(dir? : Dir, spacing? : Spacing) -> Selector[StackView] {
 /// `grid`: Arranges content in a grid.
 ///
 /// As `Table`.
-pub struct Grid {
-  priv content : Content
+struct Grid {
+  content : Content
 }
 
 ///|
@@ -8338,8 +8338,8 @@ pub impl @debug.Debug for Grid with fn to_repr(self) {
 
 ///|
 /// `set grid(..)`.
-pub struct SetGrid {
-  priv node : SetNode
+struct SetGrid {
+  node : SetNode
 }
 
 ///|
@@ -8420,8 +8420,8 @@ pub impl @debug.Debug for SetGrid with fn to_repr(self) {
 ///|
 /// A `grid` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct GridView {
-  priv content : @library.Content
+struct GridView {
+  content : @library.Content
 }
 
 ///|
@@ -8488,8 +8488,8 @@ pub fn Select::grid(
 /// - `align`: `auto` as `Auto`
 /// - `fill`: `auto` as `Auto`, `none` as `None`
 /// - `breakable`: `auto` as `extra` with `Value::auto()`
-pub struct GridCell {
-  priv content : Content
+struct GridCell {
+  content : Content
 }
 
 ///|
@@ -8579,8 +8579,8 @@ pub impl @debug.Debug for GridCell with fn to_repr(self) {
 /// - `align`: `auto` as `Auto`
 /// - `fill`: `auto` as `Auto`, `none` as `None`
 /// - `breakable`: `auto` as `extra` with `Value::auto()`
-pub struct SetGridCell {
-  priv node : SetNode
+struct SetGridCell {
+  node : SetNode
 }
 
 ///|
@@ -8653,8 +8653,8 @@ pub impl @debug.Debug for SetGridCell with fn to_repr(self) {
 ///|
 /// A `grid.cell` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct GridCellView {
-  priv content : @library.Content
+struct GridCellView {
+  content : @library.Content
 }
 
 ///|
@@ -8736,8 +8736,8 @@ pub fn Select::grid_cell(
 
 ///|
 /// `grid.header`: A repeatable grid header.
-pub struct GridHeader {
-  priv content : Content
+struct GridHeader {
+  content : Content
 }
 
 ///|
@@ -8793,8 +8793,8 @@ pub impl @debug.Debug for GridHeader with fn to_repr(self) {
 
 ///|
 /// `set grid.header(..)`.
-pub struct SetGridHeader {
-  priv node : SetNode
+struct SetGridHeader {
+  node : SetNode
 }
 
 ///|
@@ -8839,8 +8839,8 @@ pub impl @debug.Debug for SetGridHeader with fn to_repr(self) {
 ///|
 /// A `grid.header` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct GridHeaderView {
-  priv content : @library.Content
+struct GridHeaderView {
+  content : @library.Content
 }
 
 ///|
@@ -8886,8 +8886,8 @@ pub fn Select::grid_header(
 
 ///|
 /// `grid.footer`: A repeatable grid footer.
-pub struct GridFooter {
-  priv content : Content
+struct GridFooter {
+  content : Content
 }
 
 ///|
@@ -8939,8 +8939,8 @@ pub impl @debug.Debug for GridFooter with fn to_repr(self) {
 
 ///|
 /// `set grid.footer(..)`.
-pub struct SetGridFooter {
-  priv node : SetNode
+struct SetGridFooter {
+  node : SetNode
 }
 
 ///|
@@ -8981,8 +8981,8 @@ pub impl @debug.Debug for SetGridFooter with fn to_repr(self) {
 ///|
 /// A `grid.footer` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct GridFooterView {
-  priv content : @library.Content
+struct GridFooterView {
+  content : @library.Content
 }
 
 ///|
@@ -9027,8 +9027,8 @@ pub fn Select::grid_footer(repeat? : Bool) -> Selector[GridFooterView] {
 /// - `y`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct GridHline {
-  priv content : Content
+struct GridHline {
+  content : Content
 }
 
 ///|
@@ -9097,8 +9097,8 @@ pub impl @debug.Debug for GridHline with fn to_repr(self) {
 /// - `y`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct SetGridHline {
-  priv node : SetNode
+struct SetGridHline {
+  node : SetNode
 }
 
 ///|
@@ -9155,8 +9155,8 @@ pub impl @debug.Debug for SetGridHline with fn to_repr(self) {
 ///|
 /// A `grid.hline` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct GridHlineView {
-  priv content : @library.Content
+struct GridHlineView {
+  content : @library.Content
 }
 
 ///|
@@ -9219,8 +9219,8 @@ pub fn Select::grid_hline(
 /// - `x`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct GridVline {
-  priv content : Content
+struct GridVline {
+  content : Content
 }
 
 ///|
@@ -9289,8 +9289,8 @@ pub impl @debug.Debug for GridVline with fn to_repr(self) {
 /// - `x`: `auto` as `extra` with `Value::auto()`
 /// - `end_`: `none` as `extra` with `Value::none()`
 /// - `stroke`: `none` as `Stroke::none()`
-pub struct SetGridVline {
-  priv node : SetNode
+struct SetGridVline {
+  node : SetNode
 }
 
 ///|
@@ -9347,8 +9347,8 @@ pub impl @debug.Debug for SetGridVline with fn to_repr(self) {
 ///|
 /// A `grid.vline` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct GridVlineView {
-  priv content : @library.Content
+struct GridVlineView {
+  content : @library.Content
 }
 
 ///|
@@ -9412,8 +9412,8 @@ pub fn Select::grid_vline(
 ///
 /// Explicit states besides a value:
 /// - `separator`: `none` as `NoneValue()`
-pub struct Columns {
-  priv content : Content
+struct Columns {
+  content : Content
 }
 
 ///|
@@ -9480,8 +9480,8 @@ pub impl @debug.Debug for Columns with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `separator`: `none` as `NoneValue()`
-pub struct SetColumns {
-  priv node : SetNode
+struct SetColumns {
+  node : SetNode
 }
 
 ///|
@@ -9536,8 +9536,8 @@ pub impl @debug.Debug for SetColumns with fn to_repr(self) {
 ///|
 /// A `columns` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct ColumnsView {
-  priv content : @library.Content
+struct ColumnsView {
+  content : @library.Content
 }
 
 ///|
@@ -9591,8 +9591,8 @@ pub fn Select::columns(
 
 ///|
 /// `colbreak`: Forces a column break.
-pub struct Colbreak {
-  priv content : Content
+struct Colbreak {
+  content : Content
 }
 
 ///|
@@ -9640,8 +9640,8 @@ pub impl @debug.Debug for Colbreak with fn to_repr(self) {
 
 ///|
 /// `set colbreak(..)`.
-pub struct SetColbreak {
-  priv node : SetNode
+struct SetColbreak {
+  node : SetNode
 }
 
 ///|
@@ -9682,8 +9682,8 @@ pub impl @debug.Debug for SetColbreak with fn to_repr(self) {
 ///|
 /// A `colbreak` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct ColbreakView {
-  priv content : @library.Content
+struct ColbreakView {
+  content : @library.Content
 }
 
 ///|
@@ -9723,8 +9723,8 @@ pub fn Select::colbreak(weak? : Bool) -> Selector[ColbreakView] {
 
 ///|
 /// `h`: Inserts horizontal spacing into a paragraph.
-pub struct H {
-  priv content : Content
+struct H {
+  content : Content
 }
 
 ///|
@@ -9774,8 +9774,8 @@ pub impl @debug.Debug for H with fn to_repr(self) {
 
 ///|
 /// `set h(..)`.
-pub struct SetH {
-  priv node : SetNode
+struct SetH {
+  node : SetNode
 }
 
 ///|
@@ -9816,8 +9816,8 @@ pub impl @debug.Debug for SetH with fn to_repr(self) {
 ///|
 /// A `h` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct HView {
-  priv content : @library.Content
+struct HView {
+  content : @library.Content
 }
 
 ///|
@@ -9858,8 +9858,8 @@ pub fn Select::h(weak? : Bool) -> Selector[HView] {
 ///
 /// `V(amount, weak?)`: the internal `attach` field (a parse hook for markup)
 /// is not a parameter. Twin: `v(amount)`.
-pub struct V {
-  priv content : Content
+struct V {
+  content : Content
 }
 
 ///|
@@ -9909,8 +9909,8 @@ pub impl @debug.Debug for V with fn to_repr(self) {
 
 ///|
 /// `set v(..)`.
-pub struct SetV {
-  priv node : SetNode
+struct SetV {
+  node : SetNode
 }
 
 ///|
@@ -9951,8 +9951,8 @@ pub impl @debug.Debug for SetV with fn to_repr(self) {
 ///|
 /// A `v` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct VView {
-  priv content : @library.Content
+struct VView {
+  content : @library.Content
 }
 
 ///|
@@ -9990,8 +9990,8 @@ pub fn Select::v(weak? : Bool) -> Selector[VView] {
 
 ///|
 /// `hide`: Hides content without affecting layout.
-pub struct Hide {
-  priv content : Content
+struct Hide {
+  content : Content
 }
 
 ///|
@@ -10038,8 +10038,8 @@ pub impl @debug.Debug for Hide with fn to_repr(self) {
 ///|
 /// A `hide` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct HideView {
-  priv content : @library.Content
+struct HideView {
+  content : @library.Content
 }
 
 ///|
@@ -10082,8 +10082,8 @@ pub fn Select::hide() -> Selector[HideView] {
 
 ///|
 /// `repeat`: Repeats content to the available space.
-pub struct Repeat {
-  priv content : Content
+struct Repeat {
+  content : Content
 }
 
 ///|
@@ -10137,8 +10137,8 @@ pub impl @debug.Debug for Repeat with fn to_repr(self) {
 
 ///|
 /// `set repeat(..)`.
-pub struct SetRepeat {
-  priv node : SetNode
+struct SetRepeat {
+  node : SetNode
 }
 
 ///|
@@ -10183,8 +10183,8 @@ pub impl @debug.Debug for SetRepeat with fn to_repr(self) {
 ///|
 /// A `repeat` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct RepeatView {
-  priv content : @library.Content
+struct RepeatView {
+  content : @library.Content
 }
 
 ///|
@@ -10235,8 +10235,8 @@ pub fn Select::repeat(gap? : Length, justify? : Bool) -> Selector[RepeatView] {
 
 ///|
 /// `move`: Moves content without affecting layout.
-pub struct Move {
-  priv content : Content
+struct Move {
+  content : Content
 }
 
 ///|
@@ -10290,8 +10290,8 @@ pub impl @debug.Debug for Move with fn to_repr(self) {
 
 ///|
 /// `set move(..)`.
-pub struct SetMove {
-  priv node : SetNode
+struct SetMove {
+  node : SetNode
 }
 
 ///|
@@ -10336,8 +10336,8 @@ pub impl @debug.Debug for SetMove with fn to_repr(self) {
 ///|
 /// A `move` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct MoveView {
-  priv content : @library.Content
+struct MoveView {
+  content : @library.Content
 }
 
 ///|
@@ -10389,8 +10389,8 @@ pub fn Select::move_(dx? : Length, dy? : Length) -> Selector[MoveView] {
 ///
 /// `Rotate(body, angle?, ..)`: the optional positional `angle` is a labelled
 /// parameter passed positionally. Twin: `rotate(angle, body)`.
-pub struct Rotate {
-  priv content : Content
+struct Rotate {
+  content : Content
 }
 
 ///|
@@ -10450,8 +10450,8 @@ pub impl @debug.Debug for Rotate with fn to_repr(self) {
 
 ///|
 /// `set rotate(..)`.
-pub struct SetRotate {
-  priv node : SetNode
+struct SetRotate {
+  node : SetNode
 }
 
 ///|
@@ -10502,8 +10502,8 @@ pub impl @debug.Debug for SetRotate with fn to_repr(self) {
 ///|
 /// A `rotate` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct RotateView {
-  priv content : @library.Content
+struct RotateView {
+  content : @library.Content
 }
 
 ///|
@@ -10567,8 +10567,8 @@ pub fn Select::rotate(
 /// - `width`: `auto` as `Auto`
 /// - `alt`: `none` as `extra` with `Value::none()`
 /// - `scaling`: `auto` as `extra` with `Value::auto()`
-pub struct Image {
-  priv content : Content
+struct Image {
+  content : Content
 }
 
 ///|
@@ -10652,8 +10652,8 @@ pub impl @debug.Debug for Image with fn to_repr(self) {
 /// - `width`: `auto` as `Auto`
 /// - `alt`: `none` as `extra` with `Value::none()`
 /// - `scaling`: `auto` as `extra` with `Value::auto()`
-pub struct SetImage {
-  priv node : SetNode
+struct SetImage {
+  node : SetNode
 }
 
 ///|
@@ -10718,8 +10718,8 @@ pub impl @debug.Debug for SetImage with fn to_repr(self) {
 ///|
 /// A `image` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct ImageView {
-  priv content : @library.Content
+struct ImageView {
+  content : @library.Content
 }
 
 ///|
@@ -10788,8 +10788,8 @@ pub fn Select::image(
 ///
 /// Explicit states besides a value:
 /// - `end_`: `none` as `extra` with `Value::none()`
-pub struct Line {
-  priv content : Content
+struct Line {
+  content : Content
 }
 
 ///|
@@ -10864,8 +10864,8 @@ pub impl @debug.Debug for Line with fn to_repr(self) {
 ///
 /// Explicit states besides a value:
 /// - `end_`: `none` as `extra` with `Value::none()`
-pub struct SetLine {
-  priv node : SetNode
+struct SetLine {
+  node : SetNode
 }
 
 ///|
@@ -10930,8 +10930,8 @@ pub impl @debug.Debug for SetLine with fn to_repr(self) {
 ///|
 /// A `line` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct LineView {
-  priv content : @library.Content
+struct LineView {
+  content : @library.Content
 }
 
 ///|
@@ -11000,8 +11000,8 @@ pub fn Select::line(
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Sides::auto()`
 /// - `body`: `none` as `NoneValue()`
-pub struct Rect {
-  priv content : Content
+struct Rect {
+  content : Content
 }
 
 ///|
@@ -11085,8 +11085,8 @@ pub impl @debug.Debug for Rect with fn to_repr(self) {
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Sides::auto()`
 /// - `body`: `none` as `NoneValue()`
-pub struct SetRect {
-  priv node : SetNode
+struct SetRect {
+  node : SetNode
 }
 
 ///|
@@ -11157,8 +11157,8 @@ pub impl @debug.Debug for SetRect with fn to_repr(self) {
 ///|
 /// A `rect` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct RectView {
-  priv content : @library.Content
+struct RectView {
+  content : @library.Content
 }
 
 ///|
@@ -11232,8 +11232,8 @@ pub fn Select::rect(
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Sides::auto()`
 /// - `body`: `none` as `NoneValue()`
-pub struct Square {
-  priv content : Content
+struct Square {
+  content : Content
 }
 
 ///|
@@ -11322,8 +11322,8 @@ pub impl @debug.Debug for Square with fn to_repr(self) {
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Sides::auto()`
 /// - `body`: `none` as `NoneValue()`
-pub struct SetSquare {
-  priv node : SetNode
+struct SetSquare {
+  node : SetNode
 }
 
 ///|
@@ -11398,8 +11398,8 @@ pub impl @debug.Debug for SetSquare with fn to_repr(self) {
 ///|
 /// A `square` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct SquareView {
-  priv content : @library.Content
+struct SquareView {
+  content : @library.Content
 }
 
 ///|
@@ -11477,8 +11477,8 @@ pub fn Select::square(
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
 /// - `body`: `none` as `NoneValue()`
-pub struct Ellipse {
-  priv content : Content
+struct Ellipse {
+  content : Content
 }
 
 ///|
@@ -11558,8 +11558,8 @@ pub impl @debug.Debug for Ellipse with fn to_repr(self) {
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
 /// - `body`: `none` as `NoneValue()`
-pub struct SetEllipse {
-  priv node : SetNode
+struct SetEllipse {
+  node : SetNode
 }
 
 ///|
@@ -11626,8 +11626,8 @@ pub impl @debug.Debug for SetEllipse with fn to_repr(self) {
 ///|
 /// A `ellipse` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct EllipseView {
-  priv content : @library.Content
+struct EllipseView {
+  content : @library.Content
 }
 
 ///|
@@ -11698,8 +11698,8 @@ pub fn Select::ellipse(
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
 /// - `body`: `none` as `NoneValue()`
-pub struct Circle {
-  priv content : Content
+struct Circle {
+  content : Content
 }
 
 ///|
@@ -11783,8 +11783,8 @@ pub impl @debug.Debug for Circle with fn to_repr(self) {
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
 /// - `body`: `none` as `NoneValue()`
-pub struct SetCircle {
-  priv node : SetNode
+struct SetCircle {
+  node : SetNode
 }
 
 ///|
@@ -11855,8 +11855,8 @@ pub impl @debug.Debug for SetCircle with fn to_repr(self) {
 ///|
 /// A `circle` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct CircleView {
-  priv content : @library.Content
+struct CircleView {
+  content : @library.Content
 }
 
 ///|
@@ -11926,8 +11926,8 @@ pub fn Select::circle(
 /// Explicit states besides a value:
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
-pub struct Polygon {
-  priv content : Content
+struct Polygon {
+  content : Content
 }
 
 ///|
@@ -11998,8 +11998,8 @@ pub impl @debug.Debug for Polygon with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
-pub struct SetPolygon {
-  priv node : SetNode
+struct SetPolygon {
+  node : SetNode
 }
 
 ///|
@@ -12048,8 +12048,8 @@ pub impl @debug.Debug for SetPolygon with fn to_repr(self) {
 ///|
 /// A `polygon` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct PolygonView {
-  priv content : @library.Content
+struct PolygonView {
+  content : @library.Content
 }
 
 ///|
@@ -12103,8 +12103,8 @@ pub fn Select::polygon(
 /// Explicit states besides a value:
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
-pub struct Curve {
-  priv content : Content
+struct Curve {
+  content : Content
 }
 
 ///|
@@ -12168,8 +12168,8 @@ pub impl @debug.Debug for Curve with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `fill`: `none` as `None`
 /// - `stroke`: `auto` as `Stroke::auto()`, `none` as `Stroke::none()`
-pub struct SetCurve {
-  priv node : SetNode
+struct SetCurve {
+  node : SetNode
 }
 
 ///|
@@ -12218,8 +12218,8 @@ pub impl @debug.Debug for SetCurve with fn to_repr(self) {
 ///|
 /// A `curve` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct CurveView {
-  priv content : @library.Content
+struct CurveView {
+  content : @library.Content
 }
 
 ///|
@@ -12269,8 +12269,8 @@ pub fn Select::curve(
 
 ///|
 /// `curve.move`: Starts a new curve component.
-pub struct CurveMove {
-  priv content : Content
+struct CurveMove {
+  content : Content
 }
 
 ///|
@@ -12324,8 +12324,8 @@ pub impl @debug.Debug for CurveMove with fn to_repr(self) {
 
 ///|
 /// `set curve.move(..)`.
-pub struct SetCurveMove {
-  priv node : SetNode
+struct SetCurveMove {
+  node : SetNode
 }
 
 ///|
@@ -12366,8 +12366,8 @@ pub impl @debug.Debug for SetCurveMove with fn to_repr(self) {
 ///|
 /// A `curve.move` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct CurveMoveView {
-  priv content : @library.Content
+struct CurveMoveView {
+  content : @library.Content
 }
 
 ///|
@@ -12408,8 +12408,8 @@ pub fn Select::curve_move(relative? : Bool) -> Selector[CurveMoveView] {
 ///|
 /// `curve.line`: Adds a straight line from the current point to a following
 /// one.
-pub struct CurveLine {
-  priv content : Content
+struct CurveLine {
+  content : Content
 }
 
 ///|
@@ -12463,8 +12463,8 @@ pub impl @debug.Debug for CurveLine with fn to_repr(self) {
 
 ///|
 /// `set curve.line(..)`.
-pub struct SetCurveLine {
-  priv node : SetNode
+struct SetCurveLine {
+  node : SetNode
 }
 
 ///|
@@ -12505,8 +12505,8 @@ pub impl @debug.Debug for SetCurveLine with fn to_repr(self) {
 ///|
 /// A `curve.line` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct CurveLineView {
-  priv content : @library.Content
+struct CurveLineView {
+  content : @library.Content
 }
 
 ///|
@@ -12550,8 +12550,8 @@ pub fn Select::curve_line(relative? : Bool) -> Selector[CurveLineView] {
 ///
 /// Explicit states besides a value:
 /// - `control`: `auto` as `extra` with `Value::auto()`, `none` as `extra` with `Value::none()`
-pub struct CurveQuad {
-  priv content : Content
+struct CurveQuad {
+  content : Content
 }
 
 ///|
@@ -12614,8 +12614,8 @@ pub impl @debug.Debug for CurveQuad with fn to_repr(self) {
 
 ///|
 /// `set curve.quad(..)`.
-pub struct SetCurveQuad {
-  priv node : SetNode
+struct SetCurveQuad {
+  node : SetNode
 }
 
 ///|
@@ -12656,8 +12656,8 @@ pub impl @debug.Debug for SetCurveQuad with fn to_repr(self) {
 ///|
 /// A `curve.quad` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct CurveQuadView {
-  priv content : @library.Content
+struct CurveQuadView {
+  content : @library.Content
 }
 
 ///|
@@ -12702,8 +12702,8 @@ pub fn Select::curve_quad(relative? : Bool) -> Selector[CurveQuadView] {
 /// Explicit states besides a value:
 /// - `control_start`: `none` as `extra` with `Value::none()`, `auto` as `extra` with `Value::auto()`
 /// - `control_end`: `none` as `extra` with `Value::none()`
-pub struct CurveCubic {
-  priv content : Content
+struct CurveCubic {
+  content : Content
 }
 
 ///|
@@ -12775,8 +12775,8 @@ pub impl @debug.Debug for CurveCubic with fn to_repr(self) {
 
 ///|
 /// `set curve.cubic(..)`.
-pub struct SetCurveCubic {
-  priv node : SetNode
+struct SetCurveCubic {
+  node : SetNode
 }
 
 ///|
@@ -12817,8 +12817,8 @@ pub impl @debug.Debug for SetCurveCubic with fn to_repr(self) {
 ///|
 /// A `curve.cubic` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct CurveCubicView {
-  priv content : @library.Content
+struct CurveCubicView {
+  content : @library.Content
 }
 
 ///|
@@ -12859,8 +12859,8 @@ pub fn Select::curve_cubic(relative? : Bool) -> Selector[CurveCubicView] {
 ///|
 /// `curve.close`: Closes the curve by adding a segment from the last point to
 /// the start of the curve (or the last preceding `curve.move` point).
-pub struct CurveClose {
-  priv content : Content
+struct CurveClose {
+  content : Content
 }
 
 ///|
@@ -12908,8 +12908,8 @@ pub impl @debug.Debug for CurveClose with fn to_repr(self) {
 
 ///|
 /// `set curve.close(..)`.
-pub struct SetCurveClose {
-  priv node : SetNode
+struct SetCurveClose {
+  node : SetNode
 }
 
 ///|
@@ -12950,8 +12950,8 @@ pub impl @debug.Debug for SetCurveClose with fn to_repr(self) {
 ///|
 /// A `curve.close` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct CurveCloseView {
-  priv content : @library.Content
+struct CurveCloseView {
+  content : @library.Content
 }
 
 ///|
@@ -13001,8 +13001,8 @@ pub fn Select::curve_close(mode? : String) -> Selector[CurveCloseView] {
 /// - `factor`: `auto` as `Auto`
 /// - `x`: `auto` as `Auto`
 /// - `y`: `auto` as `Auto`
-pub struct Scale {
-  priv content : Content
+struct Scale {
+  content : Content
 }
 
 ///|
@@ -13075,8 +13075,8 @@ pub impl @debug.Debug for Scale with fn to_repr(self) {
 /// - `factor`: `auto` as `Auto`
 /// - `x`: `auto` as `Auto`
 /// - `y`: `auto` as `Auto`
-pub struct SetScale {
-  priv node : SetNode
+struct SetScale {
+  node : SetNode
 }
 
 ///|
@@ -13135,8 +13135,8 @@ pub impl @debug.Debug for SetScale with fn to_repr(self) {
 ///|
 /// A `scale` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct ScaleView {
-  priv content : @library.Content
+struct ScaleView {
+  content : @library.Content
 }
 
 ///|
@@ -13198,8 +13198,8 @@ pub fn Select::scale(
 
 ///|
 /// `skew`: Skews content.
-pub struct Skew {
-  priv content : Content
+struct Skew {
+  content : Content
 }
 
 ///|
@@ -13261,8 +13261,8 @@ pub impl @debug.Debug for Skew with fn to_repr(self) {
 
 ///|
 /// `set skew(..)`.
-pub struct SetSkew {
-  priv node : SetNode
+struct SetSkew {
+  node : SetNode
 }
 
 ///|
@@ -13315,8 +13315,8 @@ pub impl @debug.Debug for SetSkew with fn to_repr(self) {
 ///|
 /// A `skew` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct SkewView {
-  priv content : @library.Content
+struct SkewView {
+  content : @library.Content
 }
 
 ///|
@@ -13381,8 +13381,8 @@ pub fn Select::skew(
 /// - `numbering`: `none` as `Numbering::none()`
 /// - `supplement`: `auto` as `Supplement::auto()`, `none` as `Supplement::none()`
 /// - `alt`: `none` as `extra` with `Value::none()`
-pub struct SetEquation {
-  priv node : SetNode
+struct SetEquation {
+  node : SetNode
 }
 
 ///|
@@ -13451,8 +13451,8 @@ pub impl @debug.Debug for SetEquation with fn to_repr(self) {
 ///|
 /// A `math.equation` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct EquationView {
-  priv content : @library.Content
+struct EquationView {
+  content : @library.Content
 }
 
 ///|
@@ -13529,8 +13529,8 @@ pub fn Select::equation(
 /// Explicit states besides a value:
 /// - `title`: `auto` as `AutoValue()`, `none` as `NoneValue()`
 /// - `group`: `none` as `extra` with `Value::none()`, `auto` as `extra` with `Value::auto()`
-pub struct Bibliography {
-  priv content : Content
+struct Bibliography {
+  content : Content
 }
 
 ///|
@@ -13600,8 +13600,8 @@ pub impl @debug.Debug for Bibliography with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `title`: `auto` as `AutoValue()`, `none` as `NoneValue()`
 /// - `group`: `none` as `extra` with `Value::none()`, `auto` as `extra` with `Value::auto()`
-pub struct SetBibliography {
-  priv node : SetNode
+struct SetBibliography {
+  node : SetNode
 }
 
 ///|
@@ -13654,8 +13654,8 @@ pub impl @debug.Debug for SetBibliography with fn to_repr(self) {
 ///|
 /// A `bibliography` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct BibliographyView {
-  priv content : @library.Content
+struct BibliographyView {
+  content : @library.Content
 }
 
 ///|
@@ -13714,8 +13714,8 @@ pub fn Select::bibliography(
 /// - `supplement`: `none` as `NoneValue()`
 /// - `form`: `none` as `extra` with `Value::none()`
 /// - `style`: `auto` as `extra` with `Value::auto()`
-pub struct Cite {
-  priv content : Content
+struct Cite {
+  content : Content
 }
 
 ///|
@@ -13778,8 +13778,8 @@ pub impl @debug.Debug for Cite with fn to_repr(self) {
 /// - `supplement`: `none` as `NoneValue()`
 /// - `form`: `none` as `extra` with `Value::none()`
 /// - `style`: `auto` as `extra` with `Value::auto()`
-pub struct SetCite {
-  priv node : SetNode
+struct SetCite {
+  node : SetNode
 }
 
 ///|
@@ -13828,8 +13828,8 @@ pub impl @debug.Debug for SetCite with fn to_repr(self) {
 ///|
 /// A `cite` element handed to a callback. As content it re-emits the element
 /// unchanged.
-pub struct CiteView {
-  priv content : @library.Content
+struct CiteView {
+  content : @library.Content
 }
 
 ///|
@@ -13871,8 +13871,8 @@ pub fn Select::cite(form? : String, style? : String) -> Selector[CiteView] {
 ///|
 /// `metadata`: Exposes a value to the query system without producing visible
 /// content.
-pub struct Metadata {
-  priv content : Content
+struct Metadata {
+  content : Content
 }
 
 ///|
@@ -13919,8 +13919,8 @@ pub impl @debug.Debug for Metadata with fn to_repr(self) {
 ///|
 /// A `metadata` element handed to a callback. As content it re-emits the
 /// element unchanged.
-pub struct MetadataView {
-  priv content : @library.Content
+struct MetadataView {
+  content : @library.Content
 }
 
 ///|
@@ -13957,8 +13957,8 @@ pub fn Select::metadata() -> Selector[MetadataView] {
 
 ///|
 /// `lorem`: Creates blind text.
-pub struct Lorem {
-  priv content : Content
+struct Lorem {
+  content : Content
 }
 
 ///|
@@ -14009,8 +14009,8 @@ pub impl @debug.Debug for Lorem with fn to_repr(self) {
 /// Explicit states besides a value:
 /// - `fill`: `none` as `None`
 /// - `stroke`: `none` as `Stroke::none()`, `auto` as `Stroke::auto()`
-pub struct PolygonRegular {
-  priv content : Content
+struct PolygonRegular {
+  content : Content
 }
 
 ///|
@@ -14119,8 +14119,8 @@ pub fn Paint::tiling(
 /// property on it (`upper` of a string value, which gives the converted
 /// string, is `Call("upper", ..)` or a `Value::str` body). Twin:
 /// `upper[#body]`.
-pub struct Upper {
-  priv content : Content
+struct Upper {
+  content : Content
 }
 
 ///|
@@ -14168,8 +14168,8 @@ pub impl @debug.Debug for Upper with fn to_repr(self) {
 /// `lower`: Converts a string or content to lowercase.
 ///
 /// `Lower(body)`: as `Upper`. Twin: `lower[#body]`.
-pub struct Lower {
-  priv content : Content
+struct Lower {
+  content : Content
 }
 
 ///|

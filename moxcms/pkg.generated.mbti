@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/moxcms"
 
 import {
@@ -397,14 +397,10 @@ pub(all) enum TransferCharacteristics {
   Hlg
 }
 
-pub struct Transform8BitExecutor {
-  // private fields
-}
+type Transform8BitExecutor
 pub fn Transform8BitExecutor::transform(Self, ArrayView[Byte], FixedArray[Byte]) -> Unit raise CmsError
 
-pub struct TransformF32Executor {
-  // private fields
-}
+type TransformF32Executor
 pub fn TransformF32Executor::transform(Self, ArrayView[Float], FixedArray[Float]) -> Unit raise CmsError
 
 #derive(Eq, @debug.Debug)

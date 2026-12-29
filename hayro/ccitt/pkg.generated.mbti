@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/hayro/ccitt"
 
 import {
@@ -29,9 +29,7 @@ pub(all) struct DecodeSettings {
   invert_black : Bool
 }
 
-pub struct DecoderContext {
-  // private fields
-}
+type DecoderContext
 pub fn DecoderContext::new(DecodeSettings) -> Self
 
 #derive(Eq, @debug.Debug)

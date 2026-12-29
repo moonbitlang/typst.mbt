@@ -3,9 +3,9 @@
 
 ///|
 /// The [Horizontal Device Metrics](https://learn.microsoft.com/en-us/typography/opentype/spec/hdmx) table.
-pub struct Hdmx {
-  priv data : FontData
-  priv num_glyphs : Int32
+struct Hdmx {
+  data : FontData
+  num_glyphs : Int32
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/svgtypes"
 
 import {
@@ -147,9 +147,7 @@ pub(all) enum FilterValue {
   Url(String)
 }
 
-pub struct FilterValueListParser {
-  // private fields
-}
+type FilterValueListParser
 pub fn FilterValueListParser::from(String) -> Self
 pub fn FilterValueListParser::iter(Self) -> Iter[Result[FilterValue, FilterValueListParserError]]
 pub fn FilterValueListParser::next(Self) -> Result[FilterValue, FilterValueListParserError]?
@@ -262,9 +260,7 @@ pub(all) enum PaintOrderKind {
   Markers
 }
 
-pub struct PathParser {
-  // private fields
-}
+type PathParser
 pub fn PathParser::from(String) -> Self
 pub fn PathParser::iter(Self) -> Iter[Result[PathSegment, SvgTypesError]]
 pub fn PathParser::next(Self) -> Result[PathSegment, SvgTypesError]?
@@ -299,16 +295,12 @@ pub(all) enum SimplePathSegment {
   ClosePath
 }
 
-pub struct SimplifyingPathParser {
-  // private fields
-}
+type SimplifyingPathParser
 pub fn SimplifyingPathParser::from(String) -> Self
 pub fn SimplifyingPathParser::iter(Self) -> Iter[Result[SimplePathSegment, SvgTypesError]]
 pub fn SimplifyingPathParser::next(Self) -> Result[SimplePathSegment, SvgTypesError]?
 
-pub struct Stream {
-  // private fields
-}
+type Stream
 pub fn Stream::advance(Self, Int32) -> Unit
 pub fn Stream::at_end(Self) -> Bool
 pub fn Stream::calc_char_pos(Self) -> Int32
@@ -362,9 +354,7 @@ pub fn Transform::from_str(String) -> Self raise SvgTypesError
 pub fn Transform::new(Double, Double, Double, Double, Double, Double) -> Self
 pub impl Default for Transform
 
-pub struct TransformListParser {
-  // private fields
-}
+type TransformListParser
 pub fn TransformListParser::from(String) -> Self
 pub fn TransformListParser::iter(Self) -> Iter[Result[TransformListToken, SvgTypesError]]
 pub fn TransformListParser::next(Self) -> Result[TransformListToken, SvgTypesError]?

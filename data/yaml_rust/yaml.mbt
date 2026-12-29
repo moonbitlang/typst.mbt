@@ -53,13 +53,13 @@ fn parse_f64(v : String) -> Double? {
 }
 
 ///|
-pub struct YamlLoader {
-  priv docs : Array[Yaml]
+struct YamlLoader {
+  docs : Array[Yaml]
   // states
   // (current node, anchor_id) tuple
-  priv doc_stack : Array[(Yaml, Int32)]
-  priv key_stack : Array[Yaml]
-  priv anchor_map : Map[Int32, Yaml]
+  doc_stack : Array[(Yaml, Int32)]
+  key_stack : Array[Yaml]
+  anchor_map : Map[Int32, Yaml]
 }
 
 ///|

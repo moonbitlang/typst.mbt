@@ -197,21 +197,21 @@ pub impl Debug for Frame with fn to_repr(self) {
 ///|
 /// `OperatorValidatorTemp`: the operator validator together with the
 /// resources and the offset of the current operator.
-pub struct OperatorValidatorTemp {
-  priv mut offset : Int32
-  priv inner : OperatorValidator
-  priv resources : ValidatorResources
+struct OperatorValidatorTemp {
+  mut offset : Int32
+  inner : OperatorValidator
+  resources : ValidatorResources
 }
 
 ///|
 /// Reusable allocations of an [`OperatorValidator`].
-pub struct OperatorValidatorAllocations {
-  priv popped_types_tmp : Array[MaybeType]
-  priv control : Array[Frame]
-  priv operands : Array[MaybeType]
-  priv local_inits : LocalInits
-  priv locals_first : Array[ValType]
-  priv locals_all : Array[(UInt32, ValType)]
+struct OperatorValidatorAllocations {
+  popped_types_tmp : Array[MaybeType]
+  control : Array[Frame]
+  operands : Array[MaybeType]
+  local_inits : LocalInits
+  locals_first : Array[ValType]
+  locals_all : Array[(UInt32, ValType)]
 }
 
 ///|

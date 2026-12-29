@@ -139,10 +139,10 @@ pub(all) enum MatchOperation {
 ///
 /// Basically walks the tree of patterns and include directives in the
 /// correct order.
-pub struct MatchIter {
-  priv syntax_set : SyntaxSet
-  priv ctx_stack : Array[Context]
-  priv index_stack : Array[Int32]
+struct MatchIter {
+  syntax_set : SyntaxSet
+  ctx_stack : Array[Context]
+  index_stack : Array[Int32]
 }
 
 ///|

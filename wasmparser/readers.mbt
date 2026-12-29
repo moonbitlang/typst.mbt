@@ -52,9 +52,9 @@ pub fn[T : FromReader] BinaryReader::read(
 ///
 /// Iterating does not consume the section: `into_iter` starts from a copy of
 /// the reader (upstream's `Clone`).
-pub struct SectionLimited[_] {
-  priv reader : BinaryReader
-  priv count : UInt32
+struct SectionLimited[_] {
+  reader : BinaryReader
+  count : UInt32
 }
 
 ///|
@@ -99,10 +99,10 @@ pub fn[T] SectionLimited::clone(self : SectionLimited[T]) -> SectionLimited[T] {
 /// An iterator over the items of a [`SectionLimited`] (upstream
 /// `SectionLimitedIntoIter`). `next` returns `None` at the end, and reports
 /// trailing data at the end of the section as an error.
-pub struct SectionLimitedIntoIter[T] {
-  priv section : SectionLimited[T]
-  priv mut remaining : UInt32
-  priv mut end : Bool
+struct SectionLimitedIntoIter[T] {
+  section : SectionLimited[T]
+  mut remaining : UInt32
+  mut end : Bool
 }
 
 ///|

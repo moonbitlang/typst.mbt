@@ -196,13 +196,13 @@ fn ImageElem::determine_format(
 ///|
 /// A loaded raster or vector image.
 #derive(Eq, Hash)
-pub struct Image {
+struct Image {
   /// The decoded image.
-  priv kind : ImageKind
+  kind : ImageKind
   /// A text describing the image.
-  priv alt : String?
+  alt : String?
   /// The scaling algorithm to use.
-  priv scaling : Smart[ImageScaling]
+  scaling : Smart[ImageScaling]
 }
 
 ///|

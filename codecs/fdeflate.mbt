@@ -44,7 +44,7 @@ fn reverse_bits16(v : UInt32) -> UInt32 {
 
 ///|
 /// An Adler-32 checksum (upstream `simd_adler32::Adler32`).
-struct Adler32 {
+priv struct Adler32 {
   mut a : UInt32
   mut b : UInt32
 }
@@ -76,11 +76,11 @@ fn write_u32_be(w : Buffer, v : UInt32) -> Unit {
 
 ///|
 /// Compressor that produces fdeflate compressed streams.
-pub struct Compressor {
-  priv checksum : Adler32
-  priv mut buffer : UInt64
-  priv mut nbits : Int32
-  priv writer : Buffer
+struct Compressor {
+  checksum : Adler32
+  mut buffer : UInt64
+  mut nbits : Int32
+  writer : Buffer
 }
 
 ///|
@@ -266,9 +266,9 @@ pub fn Compressor::finish(self : Compressor) -> Bytes {
 ///
 /// This is useful for writing files that are not compressed, but still need
 /// to be wrapped in a zlib stream.
-pub struct StoredOnlyCompressor {
-  priv checksum : Adler32
-  priv data : Buffer
+struct StoredOnlyCompressor {
+  checksum : Adler32
+  data : Buffer
 }
 
 ///|

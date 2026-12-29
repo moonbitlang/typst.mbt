@@ -2,18 +2,18 @@
 
 ///|
 /// Metadata about a collection of fonts.
-pub struct FontBook {
+struct FontBook {
   /// Maps from lowercased family names to font indices.
-  priv families : Map[String, Array[Int32]]
+  families : Map[String, Array[Int32]]
   /// Metadata about each font in the collection.
-  priv infos : Array[FontInfo]
+  infos : Array[FontInfo]
   /// Memoized [FontBook::select] results (not upstream; cleared by `push`).
-  priv selected : Map[(String, FontVariant), Int32?]
+  selected : Map[(String, FontVariant), Int32?]
   /// Memoized indices of the fonts covering a char (not upstream; cleared by
   /// `push`).
-  priv covering : Map[Int32, Array[Int32]]
+  covering : Map[Int32, Array[Int32]]
   /// The state of the book ([FontBook::edition]).
-  priv mut edition : Int32
+  mut edition : Int32
 }
 
 ///|

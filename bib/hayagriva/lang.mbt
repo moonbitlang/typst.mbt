@@ -325,17 +325,17 @@ priv enum WordVerdict {
 
 ///|
 /// Buffer that adjusts word case on the fly.
-pub struct CaseFolder {
-  priv mut case_ : Case
+struct CaseFolder {
+  mut case_ : Case
   /// Only true if the only characters after a configuration change were
   /// whitespace.
-  priv mut pristine : Bool
-  priv mut char_class : CharClass
-  priv mut buf : String
+  mut pristine : Bool
+  mut char_class : CharClass
+  mut buf : String
   /// Index of finished at which the last configuration change happened.
-  priv mut last_reconfig : Int32
+  mut last_reconfig : Int32
   /// Index of the last word in the buffer.
-  priv mut last_word : WordData?
+  mut last_word : WordData?
 }
 
 ///|

@@ -75,10 +75,10 @@ pub fn FuncEntity::ty_dedup(self : FuncEntity) -> DedupFuncType {
 ///|
 /// Represents the caller's context when creating a host function via
 /// [`Func::new`].
-pub struct Caller[T] {
-  priv store : Store[T]
+struct Caller[T] {
+  store : Store[T]
   /// The module instance associated to the call.
-  priv instance : Instance?
+  instance : Instance?
 }
 
 ///|

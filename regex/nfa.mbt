@@ -293,15 +293,15 @@ fn compile(hir : Hir, group_len : Int32) -> Nfa {
 /// built once and searched many times (with any number of regexes). A
 /// haystack may be a prefix view (see `Haystack::prefix`) of a longer one:
 /// then only the chars before `len` are visible, as if the string ended there.
-pub struct Haystack {
-  priv text : String
-  priv chars : Array[Int32]
+struct Haystack {
+  text : String
+  chars : Array[Int32]
   /// UTF-8 byte offset of each char position (length `chars.length() + 1`).
-  priv bytes : Array[Int32]
+  bytes : Array[Int32]
   /// UTF-16 offset of each char position (length `chars.length() + 1`).
-  priv utf16 : Array[Int32]
+  utf16 : Array[Int32]
   /// The number of visible chars.
-  priv len : Int32
+  len : Int32
 }
 
 ///|

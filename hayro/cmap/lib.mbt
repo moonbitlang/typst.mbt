@@ -30,15 +30,15 @@ const MAX_NESTING_DEPTH : Int32 = 16
 
 ///|
 /// A parsed cmap.
-pub struct CMap {
-  priv metadata : Metadata
+struct CMap {
+  metadata : Metadata
   // Note that we don't actually use this, because Acrobat _seems_ to ignore
   // it, too.
-  priv _codespace_ranges : Array[CodespaceRange]
-  priv cid_ranges : PartitionedRanges
-  priv notdef_ranges : PartitionedRanges
-  priv bf_entries : Array[BfRange]
-  priv base : CMap?
+  _codespace_ranges : Array[CodespaceRange]
+  cid_ranges : PartitionedRanges
+  notdef_ranges : PartitionedRanges
+  bf_entries : Array[BfRange]
+  base : CMap?
 }
 
 ///|

@@ -8,28 +8,28 @@
 /// This is the main entry point for drawing operations. It maintains the
 /// current rendering state (transforms, paint, stroke, etc.) and dispatches
 /// drawing commands to the underlying rasterization engine.
-pub struct RenderContext {
+struct RenderContext {
   /// Width of the render target in pixels.
-  priv width : Int32
+  width : Int32
   /// Height of the render target in pixels.
-  priv height : Int32
+  height : Int32
   // The current rendering state (`RenderState`).
-  priv mut paint : PaintType
-  priv mut paint_transform : @kurbo.Affine
-  priv mut stroke : @kurbo.Stroke
-  priv mut transform : @kurbo.Affine
-  priv mut fill_rule : Fill
-  priv mut blend_mode : BlendMode
+  mut paint : PaintType
+  mut paint_transform : @kurbo.Affine
+  mut stroke : @kurbo.Stroke
+  mut transform : @kurbo.Affine
+  mut fill_rule : Fill
+  mut blend_mode : BlendMode
   /// The current mask in place.
-  priv mut mask : Mask?
+  mut mask : Mask?
   /// Optional threshold for aliasing.
-  priv mut aliasing_threshold : Int32?
-  priv encoded_paints : Array[EncodedPaint]
+  mut aliasing_threshold : Int32?
+  encoded_paints : Array[EncodedPaint]
   // The dispatcher (`SingleThreadedDispatcher`).
-  priv clip_state : ClipState
-  priv recorder : CommandRecorder
-  priv strip_generator : StripGenerator
-  priv strip_storage : StripStorage
+  clip_state : ClipState
+  recorder : CommandRecorder
+  strip_generator : StripGenerator
+  strip_storage : StripStorage
 }
 
 ///|

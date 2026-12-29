@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/read_fonts"
 
 import {
@@ -241,9 +241,7 @@ pub fn Glyph::x_min(Self) -> Int32
 pub fn Glyph::y_max(Self) -> Int32
 pub fn Glyph::y_min(Self) -> Int32
 
-pub struct Hdmx {
-  // private fields
-}
+type Hdmx
 pub fn Hdmx::num_records(Self) -> Int32
 pub fn Hdmx::read(FontData, Int32) -> Self raise ReadError
 pub fn Hdmx::record_for_size(Self, Int32) -> DeviceRecord?

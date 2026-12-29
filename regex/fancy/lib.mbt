@@ -22,8 +22,8 @@
 ///|
 /// The input text of a search: a decoded string that can be searched many
 /// times by different regexes without decoding it again.
-pub struct Text {
-  priv hay : @regex.Haystack
+struct Text {
+  hay : @regex.Haystack
 }
 
 ///|
@@ -144,8 +144,8 @@ fn RegexOptions::clone(self : RegexOptions) -> RegexOptions {
 
 ///|
 /// A builder for a `Regex` to allow configuring options.
-pub struct RegexBuilder {
-  priv options : RegexOptions
+struct RegexBuilder {
+  options : RegexOptions
 }
 
 ///|
@@ -285,9 +285,9 @@ pub fn RegexBuilder::oniguruma_mode(
 
 ///|
 /// A compiled regular expression.
-pub struct Regex {
-  priv inner : RegexImpl
-  priv named_groups : Map[String, Int32]
+struct Regex {
+  inner : RegexImpl
+  named_groups : Map[String, Int32]
 }
 
 ///|
@@ -714,10 +714,10 @@ pub fn Regex::splitn(self : Regex, target : String, limit : Int32) -> SplitN {
 
 ///|
 /// A single match of a regex or group in an input text
-pub struct Match {
-  priv text : Text
-  priv start_char : Int32
-  priv end_char : Int32
+struct Match {
+  text : Text
+  start_char : Int32
+  end_char : Int32
 }
 
 ///|
@@ -769,12 +769,12 @@ pub impl Eq for Match with fn equal(self, other) {
 ///
 /// The iterator yields a `Result[Match, FancyError]`. The iterator stops when
 /// no more matches can be found.
-pub struct Matches {
-  priv re : Regex
-  priv text : Text
+struct Matches {
+  re : Regex
+  text : Text
   /// Char positions.
-  priv mut last_end : Int32
-  priv mut last_match : Int32?
+  mut last_end : Int32
+  mut last_match : Int32?
 }
 
 ///|
@@ -848,8 +848,8 @@ pub fn Matches::iter(self : Matches) -> Iter[Result[Match, FancyError]] {
 ///|
 /// An iterator that yields all non-overlapping capture groups matching a
 /// particular regular expression.
-pub struct CaptureMatches {
-  priv inner : Matches
+struct CaptureMatches {
+  inner : Matches
 }
 
 ///|
@@ -910,11 +910,11 @@ pub fn CaptureMatches::iter(
 
 ///|
 /// A set of capture groups found for a regex.
-pub struct Captures {
-  priv text : Text
+struct Captures {
+  text : Text
   /// Char positions of the groups' starts and ends (-1 if unset).
-  priv saves : Array[Int32]
-  priv named_groups : Map[String, Int32]
+  saves : Array[Int32]
+  named_groups : Map[String, Int32]
 }
 
 ///|
@@ -1015,11 +1015,11 @@ pub fn Captures::at_name(self : Captures, name : String) -> String {
 
 ///|
 /// An iterator over all substrings delimited by a regex.
-pub struct Split {
-  priv matches : Matches
+struct Split {
+  matches : Matches
   /// Char position.
-  priv mut next_start : Int32
-  priv target : Text
+  mut next_start : Int32
+  target : Text
 }
 
 ///|
@@ -1060,9 +1060,9 @@ pub fn Split::iter(self : Split) -> Iter[Result[String, FancyError]] {
 
 ///|
 /// An iterator over at most `N` substrings delimited by a regex.
-pub struct SplitN {
-  priv splits : Split
-  priv mut limit : Int32
+struct SplitN {
+  splits : Split
+  mut limit : Int32
 }
 
 ///|

@@ -8,11 +8,11 @@
 /// - Width and height are in 1..=i32::MAX range.
 /// - x+width and y+height does not overflow.
 #derive(Eq, Debug)
-pub struct IntRect {
-  priv x : Int32
-  priv y : Int32
-  priv width : UInt32
-  priv height : UInt32
+struct IntRect {
+  x : Int32
+  y : Int32
+  width : UInt32
+  height : UInt32
 }
 
 ///|
@@ -210,11 +210,11 @@ pub fn IntRect::to_rect(self : IntRect) -> Rect {
 /// - Top edge is <= bottom.
 /// - Width and height are <= f32::MAX.
 #derive(Eq, Hash, Debug)
-pub struct Rect {
-  priv left : FiniteF32
-  priv top : FiniteF32
-  priv right : FiniteF32
-  priv bottom : FiniteF32
+struct Rect {
+  left : FiniteF32
+  top : FiniteF32
+  right : FiniteF32
+  bottom : FiniteF32
 }
 
 ///|
@@ -526,11 +526,11 @@ fn checked_f32_sub(a : Float, b : Float) -> Float? {
 /// - Width and height are <= f32::MAX.
 /// - Width and height are > 0.0
 #derive(Eq, Debug)
-pub struct NonZeroRect {
-  priv left : FiniteF32
-  priv top : FiniteF32
-  priv right : FiniteF32
-  priv bottom : FiniteF32
+struct NonZeroRect {
+  left : FiniteF32
+  top : FiniteF32
+  right : FiniteF32
+  bottom : FiniteF32
 }
 
 ///|

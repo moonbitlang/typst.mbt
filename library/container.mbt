@@ -151,11 +151,9 @@ pub impl FromValue for BlockBody with fn from_value(v) {
 
 ///|
 /// A layout callback of an `InlineElem`.
-pub struct InlineCallback {
-  priv captured : Content
-  priv f : (Content, Engine, Locator, StyleChain, Axes[Abs]) -> Array[
-    InlineItem,
-  ] raise SourceError
+struct InlineCallback {
+  captured : Content
+  f : (Content, Engine, Locator, StyleChain, Axes[Abs]) -> Array[InlineItem] raise SourceError
 }
 
 ///|
@@ -226,9 +224,9 @@ pub impl FromValue for InlineCallback with fn from_value(v) {
 
 ///|
 /// A single-region layout callback of a `BlockElem`.
-pub struct BlockSingleCallback {
-  priv captured : Content
-  priv f : (Content, Engine, Locator, StyleChain, LayoutRegion) -> Frame raise SourceError
+struct BlockSingleCallback {
+  captured : Content
+  f : (Content, Engine, Locator, StyleChain, LayoutRegion) -> Frame raise SourceError
 }
 
 ///|
@@ -267,9 +265,9 @@ pub impl Eq for BlockSingleCallback with fn equal(self, other) {
 
 ///|
 /// A multi-region layout callback of a `BlockElem`.
-pub struct BlockMultiCallback {
-  priv captured : Content
-  priv f : (Content, Engine, Locator, StyleChain, Regions) -> Fragment raise SourceError
+struct BlockMultiCallback {
+  captured : Content
+  f : (Content, Engine, Locator, StyleChain, Regions) -> Fragment raise SourceError
   /// Whether the callback was made for a typed element
   /// ([BlockMultiCallback::new]) and not for plain content
   /// ([BlockElem::multi_layouter_content]).
@@ -287,7 +285,7 @@ pub struct BlockMultiCallback {
   /// `layout_pad` and one that lays out the same element with a host's
   /// function are two blocks to a memoized layout. (Whoever makes
   /// callbacks for plain content gives equal content one function.)
-  priv typed : Bool
+  typed : Bool
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/kurbo"
 
 import {
@@ -76,15 +76,11 @@ pub fn Arc::reversed(Self) -> Self
 pub fn Arc::subsegment(Self, Double, Double) -> Self
 pub fn Arc::to_cubic_beziers(Self, Double, (Point, Point, Point) -> Unit) -> Unit
 
-pub struct ArcAppendIter {
-  // private fields
-}
+type ArcAppendIter
 pub fn ArcAppendIter::next(Self) -> PathEl?
 
 #derive(Eq, @debug.Debug)
-pub struct BezPath {
-  // private fields
-}
+type BezPath
 pub fn BezPath::bounding_box(Self) -> Rect
 pub fn BezPath::clone(Self) -> Self
 pub fn BezPath::close_path(Self) -> Unit
@@ -283,9 +279,7 @@ pub fn Stroke::with_start_cap(Self, Cap) -> Self
 pub impl Default for Stroke
 
 #derive(@debug.Debug)
-pub struct StrokeCtx {
-  // private fields
-}
+type StrokeCtx
 pub fn StrokeCtx::new() -> Self
 pub fn StrokeCtx::output(Self) -> BezPath
 pub impl Default for StrokeCtx
@@ -297,9 +291,7 @@ pub(all) enum StrokeOptLevel {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct StrokeOpts {
-  // private fields
-}
+type StrokeOpts
 pub fn StrokeOpts::default() -> Self
 pub fn StrokeOpts::opt_level(Self, StrokeOptLevel) -> Self
 pub fn StrokeOpts::stable_dash_order(Self, Bool) -> Self

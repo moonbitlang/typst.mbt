@@ -65,74 +65,74 @@ priv struct ExtendedXmpSegment {
 
 ///|
 /// A JPEG decoder instance.
-pub struct JpegDecoder {
+struct JpegDecoder {
   /// Image width (from the SOF).
-  priv mut width : Int32
+  mut width : Int32
   /// Image height (from the SOF).
-  priv mut height : Int32
+  mut height : Int32
   /// Number of components (from the SOF).
-  priv mut info_components : Int32
+  mut info_components : Int32
   /// Image sub-sampling ratio.
-  priv mut sample_ratio : SampleRatios
+  mut sample_ratio : SampleRatios
   /// Quantization tables.
-  priv qt_tables : FixedArray[FixedArray[Int32]?]
+  qt_tables : FixedArray[FixedArray[Int32]?]
   /// DC Huffman tables with a maximum of 4 tables for each component
-  priv dc_huffman_tables : FixedArray[HuffmanTable?]
+  dc_huffman_tables : FixedArray[HuffmanTable?]
   /// AC Huffman tables with a maximum of 4 tables for each component
-  priv ac_huffman_tables : FixedArray[HuffmanTable?]
+  ac_huffman_tables : FixedArray[HuffmanTable?]
   /// Image components
-  priv mut components : Array[Components]
+  mut components : Array[Components]
   /// maximum horizontal component of all channels in the image
-  priv mut h_max : Int32
+  mut h_max : Int32
   /// maximum vertical component of all channels in the image
-  priv mut v_max : Int32
+  mut v_max : Int32
   /// mcu's width (interleaved scans)
-  priv mut mcu_width : Int32
+  mut mcu_width : Int32
   /// MCU height (interleaved scans)
-  priv mut mcu_height : Int32
+  mut mcu_height : Int32
   /// Number of MCU's in the x plane
-  priv mut mcu_x : Int32
+  mut mcu_x : Int32
   /// Number of MCU's in the y plane
-  priv mut mcu_y : Int32
+  mut mcu_y : Int32
   /// Is the image interleaved?
-  priv mut is_interleaved : Bool
+  mut is_interleaved : Bool
   /// Image input colorspace
-  priv mut input_colorspace : ColorSpace
+  mut input_colorspace : ColorSpace
   /// Is the image progressive?
-  priv mut is_progressive : Bool
+  mut is_progressive : Bool
   /// Start of spectral scan
-  priv mut spec_start : Int32
+  mut spec_start : Int32
   /// End of spectral scan
-  priv mut spec_end : Int32
+  mut spec_end : Int32
   /// Successive approximation bit position high
-  priv mut succ_high : Int32
+  mut succ_high : Int32
   /// Successive approximation bit position low
-  priv mut succ_low : Int32
+  mut succ_low : Int32
   /// Number of components in the scan.
-  priv mut num_scans : Int32
+  mut num_scans : Int32
   /// For a scan, check if any component has vertical/horizontal sampling.
-  priv mut scan_subsampled : Bool
-  priv z_order : FixedArray[Int32]
+  mut scan_subsampled : Bool
+  z_order : FixedArray[Int32]
   /// restart markers
-  priv mut restart_interval : Int32
+  mut restart_interval : Int32
   /// MCUs until the next restart marker (`usize`, wrapping).
-  priv mut todo : Int32
+  mut todo : Int32
   /// The output colorspace (upstream `DecoderOptions::jpeg_get_out_colorspace`).
-  priv mut out_colorspace : ColorSpace
+  mut out_colorspace : ColorSpace
   /// Maximum image width (upstream `DecoderOptions::max_width`).
-  priv mut max_width : Int32
+  mut max_width : Int32
   /// Maximum image height (upstream `DecoderOptions::max_height`).
-  priv mut max_height : Int32
+  mut max_height : Int32
   /// byte-stream
-  priv stream : ZReader
+  stream : ZReader
   /// Indicate whether headers have been decoded
-  priv mut headers_decoded : Bool
-  priv mut seen_sof : Bool
-  priv icc_data : Array[ICCChunk]
-  priv mut is_mjpeg : Bool
-  priv mut coeff : Int32
+  mut headers_decoded : Bool
+  mut seen_sof : Bool
+  icc_data : Array[ICCChunk]
+  mut is_mjpeg : Bool
+  mut coeff : Int32
   /// Extended XMP segments
-  priv mut extended_xmp_segments : Array[ExtendedXmpSegment]
+  mut extended_xmp_segments : Array[ExtendedXmpSegment]
 }
 
 ///|

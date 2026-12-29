@@ -139,13 +139,13 @@ pub(all) struct Range {
 /// A binary reader of the WebAssembly structures and types.
 ///
 /// The buffer is the window `data[start:start + len]`.
-pub struct BinaryReader {
-  priv data : Bytes
-  priv start : Int32
-  priv len : Int32
-  priv mut position : Int32
-  priv mut original_offset : Int32
-  priv mut features : WasmFeatures
+struct BinaryReader {
+  data : Bytes
+  start : Int32
+  len : Int32
+  mut position : Int32
+  mut original_offset : Int32
+  mut features : WasmFeatures
 }
 
 ///|

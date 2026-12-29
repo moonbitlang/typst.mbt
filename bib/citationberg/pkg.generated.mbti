@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/bib/citationberg"
 
 import {
@@ -847,9 +847,7 @@ pub fn NumberVariable::output(Self, &Logger) -> Unit
 pub fn NumberVariable::to_string(Self) -> String
 pub impl Show for NumberVariable
 
-pub struct OrdinalLookup {
-  // private fields
-}
+type OrdinalLookup
 pub fn OrdinalLookup::empty() -> Self
 pub fn OrdinalLookup::lookup(Self, Int32, GrammarGender?) -> String?
 pub fn OrdinalLookup::lookup_long(Self, Int32) -> String?

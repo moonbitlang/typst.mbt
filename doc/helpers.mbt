@@ -9,8 +9,8 @@
 /// stays a straight quote.) `double=false` gives single quotes.
 ///
 /// Twin: `[#smartquote()#body#smartquote()]`.
-pub struct Quoted {
-  priv content : Content
+struct Quoted {
+  content : Content
 }
 
 ///|
@@ -49,8 +49,8 @@ pub impl IntoContent for Quoted with fn into_content(self) {
 /// Authors write the character in a string instead.
 ///
 /// Twin: `#symbol("..")`.
-pub struct Symbol {
-  priv content : Content
+struct Symbol {
+  content : Content
 }
 
 ///|

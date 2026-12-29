@@ -87,8 +87,8 @@
 /// the `items` argument under its key.
 ///
 /// Twin: the function `canvas` of `doc/twins/kit_canvas.mbt`.
-pub struct Canvas {
-  priv composite : @doc.Composite
+struct Canvas {
+  composite : @doc.Composite
 }
 
 ///|
@@ -109,8 +109,8 @@ pub struct Canvas {
 ///
 /// Outside of a canvas an item is a `Place` in the container that it is
 /// in, whose origin, size and breaking are that container's.
-pub struct CanvasItem {
-  priv composite : @doc.Composite
+struct CanvasItem {
+  composite : @doc.Composite
 }
 
 ///|

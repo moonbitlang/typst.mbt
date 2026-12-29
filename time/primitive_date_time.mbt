@@ -4,10 +4,10 @@
 ///|
 /// Combined date and time.
 #derive(Eq, Compare, Hash, Debug)
-pub struct PrimitiveDateTime {
+struct PrimitiveDateTime {
   // The order of these fields matters for the derived `Compare`.
-  priv date : Date
-  priv time : Time
+  date : Date
+  time : Time
 }
 
 ///|

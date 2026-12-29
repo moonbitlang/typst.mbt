@@ -77,11 +77,11 @@
 /// Unlike upstream (which uses copy-on-write `Arc`s), nodes are objects with
 /// mutable fields that are written by their owner only and by nobody once
 /// they are published (see the header of this file).
-pub struct SyntaxNode {
+struct SyntaxNode {
   /// The underlying node data, potentially with wrapped warning messages.
-  priv mut data : Node
+  mut data : Node
   /// The node's span.
-  priv mut span : Span
+  mut span : Span
 }
 
 ///|

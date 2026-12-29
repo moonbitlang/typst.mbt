@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/xmlwriter"
 
 import {
@@ -26,9 +26,7 @@ pub(all) struct Options {
 pub fn Options::default() -> Self
 pub impl Default for Options
 
-pub struct XmlWriter {
-  // private fields
-}
+type XmlWriter
 pub fn XmlWriter::end_document(Self) -> String
 pub fn XmlWriter::end_element(Self) -> Unit
 pub fn XmlWriter::new(Options) -> Self

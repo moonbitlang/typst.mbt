@@ -5,12 +5,12 @@
 ///
 /// By default, years between ±9999 inclusive are representable.
 #derive(Eq, Compare, Hash, Debug)
-pub struct Date {
+struct Date {
   // |     x      | xxxxxxxxxxxxxxxxxxxxx |       x       | xxxxxxxxx |
   // |   1 bit    |        21 bits        |     1 bit     |  9 bits   |
   // | unassigned |         year          | is leap year? |  ordinal  |
   // The year is 15 bits when `large-dates` is not enabled.
-  priv value : Int32
+  value : Int32
 }
 
 ///|

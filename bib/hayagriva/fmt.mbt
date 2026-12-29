@@ -13,8 +13,8 @@ pub(open) trait FmtWrite {
 
 ///|
 /// A plain string buffer (Rust's `String` as a `fmt::Write`).
-pub struct StrBuf {
-  priv buf : StringBuilder
+struct StrBuf {
+  buf : StringBuilder
 }
 
 ///|

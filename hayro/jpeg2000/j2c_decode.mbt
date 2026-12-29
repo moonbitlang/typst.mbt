@@ -61,11 +61,11 @@ fn decode_codestream(
 
 ///|
 /// A decoder context for decoding JPEG2000 images.
-pub struct DecoderContext {
-  priv tile_decode_context : TileDecodeContext
+struct DecoderContext {
+  tile_decode_context : TileDecodeContext
   /// The raw, decoded samples for each channel.
-  priv channel_data : Array[ComponentData]
-  priv storage : DecompositionStorage
+  channel_data : Array[ComponentData]
+  storage : DecompositionStorage
 }
 
 ///|

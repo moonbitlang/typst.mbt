@@ -58,8 +58,8 @@
 /// and with the text after a block in a block of its own:
 /// `Para("a \{Equation("x", block=true)} b", justify=true)` is
 /// `[#set par(justify: true);#parbreak()#"a" #math.equation(block: true, ..) #[#set par(first-line-indent: 0pt);#"b"]#parbreak()]`.
-pub struct Para {
-  priv content : Content
+struct Para {
+  content : Content
 }
 
 ///|

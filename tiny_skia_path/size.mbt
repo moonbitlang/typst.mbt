@@ -7,9 +7,9 @@
 ///
 /// - Width and height are positive and non-zero.
 #derive(Eq, Debug, Hash)
-pub struct IntSize {
-  priv width : UInt32
-  priv height : UInt32
+struct IntSize {
+  width : UInt32
+  height : UInt32
 }
 
 ///|
@@ -115,9 +115,9 @@ fn size_scale(s1 : IntSize, s2 : IntSize, expand : Bool) -> IntSize {
 ///
 /// - Width and height are positive, non-zero and finite.
 #derive(Eq, Debug, Hash)
-pub struct Size {
-  priv width : NonZeroPositiveF32
-  priv height : NonZeroPositiveF32
+struct Size {
+  width : NonZeroPositiveF32
+  height : NonZeroPositiveF32
 }
 
 ///|

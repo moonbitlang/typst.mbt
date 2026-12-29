@@ -221,8 +221,8 @@ fn fallback_xref_map_inner(
 
 ///|
 /// An xref table.
-pub struct XRef {
-  priv inner : SomeRepr?
+struct XRef {
+  inner : SomeRepr?
 }
 
 ///|

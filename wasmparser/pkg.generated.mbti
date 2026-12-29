@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/wasmparser"
 
 import {
@@ -236,9 +236,7 @@ pub(all) struct ArrayType(FieldType)
 pub fn ArrayType::from_reader(BinaryReader) -> Self raise BinaryReaderError
 pub impl FromReader for ArrayType
 
-pub struct BinaryReader {
-  // private fields
-}
+type BinaryReader
 pub fn BinaryReader::bytes_remaining(Self) -> Int32
 pub fn BinaryReader::clone(Self) -> Self
 pub fn BinaryReader::current_position(Self) -> Int32
@@ -331,9 +329,7 @@ pub fn CompositeType::unwrap_struct(Self) -> StructType
 pub impl Show for CompositeType
 pub impl FromReader for CompositeType
 
-pub struct ConstExpr {
-  // private fields
-}
+type ConstExpr
 pub fn ConstExpr::from_reader(BinaryReader) -> Self raise BinaryReaderError
 pub fn ConstExpr::get_binary_reader(Self) -> BinaryReader
 pub fn ConstExpr::get_operators_reader(Self) -> OperatorsReader
@@ -354,9 +350,7 @@ pub(all) struct CoreTypeId {
 }
 pub fn CoreTypeId::index(Self) -> Int32
 
-pub struct CustomSectionReader {
-  // private fields
-}
+type CustomSectionReader
 pub fn CustomSectionReader::data(Self) -> BytesView
 pub fn CustomSectionReader::data_offset(Self) -> Int32
 pub fn CustomSectionReader::name(Self) -> String
@@ -469,9 +463,7 @@ pub fn FuncToValidate::resources(Self) -> ValidatorResources
 pub fn FuncToValidate::ty(Self) -> UInt32
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct FuncType {
-  // private fields
-}
+type FuncType
 pub fn FuncType::from_reader(BinaryReader) -> Self raise BinaryReaderError
 pub fn FuncType::new(Array[ValType], Array[ValType]) -> Self
 pub fn FuncType::params(Self) -> ArrayView[ValType]
@@ -479,9 +471,7 @@ pub fn FuncType::results(Self) -> ArrayView[ValType]
 pub impl Show for FuncType
 pub impl FromReader for FuncType
 
-pub struct FuncValidator {
-  // private fields
-}
+type FuncValidator
 pub fn FuncValidator::control_stack_height(Self) -> UInt32
 pub fn FuncValidator::define_locals(Self, Int32, UInt32, ValType) -> Unit raise BinaryReaderError
 pub fn FuncValidator::features(Self) -> WasmFeatures
@@ -503,9 +493,7 @@ pub fn FuncValidator::visitor(Self, Int32) -> WasmProposalValidator
 pub struct FuncValidatorAllocations(OperatorValidatorAllocations)
 pub fn FuncValidatorAllocations::default() -> Self
 
-pub struct FunctionBody {
-  // private fields
-}
+type FunctionBody
 pub fn FunctionBody::as_bytes(Self) -> BytesView
 pub fn FunctionBody::get_binary_reader(Self) -> BinaryReader
 pub fn FunctionBody::get_locals_reader(Self) -> LocalsReader raise BinaryReaderError
@@ -565,9 +553,7 @@ type Locals
 pub fn Locals::get(Self, UInt32) -> ValType?
 pub fn Locals::len_locals(Self) -> UInt32
 
-pub struct LocalsReader {
-  // private fields
-}
+type LocalsReader
 pub fn LocalsReader::get_count(Self) -> UInt32
 pub fn LocalsReader::original_position(Self) -> Int32
 pub fn LocalsReader::read(Self) -> (UInt32, ValType) raise BinaryReaderError
@@ -591,8 +577,6 @@ pub(all) struct MemoryType {
 pub fn MemoryType::from_reader(BinaryReader) -> Self raise BinaryReaderError
 pub fn MemoryType::index_type(Self) -> ValType
 pub impl FromReader for MemoryType
-
-type Module
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Operator {
@@ -1225,18 +1209,12 @@ pub fn OperatorValidator::get_frame(Self, Int32) -> Frame?
 pub fn OperatorValidator::operand_stack_height(Self) -> Int32
 pub fn OperatorValidator::peek_operand_at(Self, Int32) -> ValType??
 
-pub struct OperatorValidatorAllocations {
-  // private fields
-}
+type OperatorValidatorAllocations
 pub fn OperatorValidatorAllocations::default() -> Self
 
-pub struct OperatorValidatorTemp {
-  // private fields
-}
+type OperatorValidatorTemp
 
-pub struct OperatorsReader {
-  // private fields
-}
+type OperatorsReader
 pub fn OperatorsReader::ensure_end(Self) -> Unit raise BinaryReaderError
 pub fn OperatorsReader::eof(Self) -> Bool
 pub fn OperatorsReader::get_binary_reader(Self) -> BinaryReader
@@ -1263,9 +1241,7 @@ pub fn PackedIndex::is_canonical(Self) -> Bool
 pub fn PackedIndex::unpack(Self) -> UnpackedIndex
 pub impl Show for PackedIndex
 
-pub struct Parser {
-  // private fields
-}
+type Parser
 pub fn Parser::features(Self) -> WasmFeatures
 pub fn Parser::is_component(BytesView) -> Bool
 pub fn Parser::is_core_wasm(BytesView) -> Bool
@@ -1305,9 +1281,7 @@ pub(all) struct Range {
 }
 
 #derive(@debug.Debug)
-pub struct RecGroup {
-  // private fields
-}
+type RecGroup
 pub fn RecGroup::get(Self, Int32) -> SubType
 pub fn RecGroup::into_types(Self) -> Array[SubType]
 pub fn RecGroup::into_types_and_offsets(Self) -> Array[(Int32, SubType)]
@@ -1355,9 +1329,7 @@ pub fn ResumeTable::from_reader(BinaryReader) -> Self raise BinaryReaderError
 pub fn ResumeTable::len(Self) -> Int32
 pub impl FromReader for ResumeTable
 
-pub struct SectionLimited[_] {
-  // private fields
-}
+type SectionLimited[_]
 pub fn[T] SectionLimited::clone(Self[T]) -> Self[T]
 pub fn[T : FromReader] SectionLimited::collect(Self[T]) -> Array[T] raise BinaryReaderError
 pub fn[T] SectionLimited::count(Self[T]) -> UInt32
@@ -1367,9 +1339,7 @@ pub fn[T] SectionLimited::new(BinaryReader) -> Self[T] raise BinaryReaderError
 pub fn[T] SectionLimited::original_position(Self[T]) -> Int32
 pub fn[T] SectionLimited::range(Self[T]) -> Range
 
-pub struct SectionLimitedIntoIter[T] {
-  // private fields
-}
+type SectionLimitedIntoIter[T]
 pub fn[T : FromReader] SectionLimitedIntoIter::next(Self[T]) -> T? raise BinaryReaderError
 pub fn[T : FromReader] SectionLimitedIntoIter::next_with_offset(Self[T]) -> (Int32, T)? raise BinaryReaderError
 pub fn[T] SectionLimitedIntoIter::original_position(Self[T]) -> Int32
@@ -1453,9 +1423,7 @@ pub(all) struct TryTable {
 pub fn TryTable::from_reader(BinaryReader) -> Self raise BinaryReaderError
 pub impl FromReader for TryTable
 
-pub struct TypeList {
-  // private fields
-}
+type TypeList
 pub fn TypeList::get(Self, CoreTypeId) -> SubType?
 pub fn TypeList::get_core(Self, CoreTypeId) -> SubType
 pub fn TypeList::len(Self) -> Int32
@@ -1478,9 +1446,7 @@ pub(all) enum TypeRef {
 pub fn TypeRef::from_reader(BinaryReader) -> Self raise BinaryReaderError
 pub impl FromReader for TypeRef
 
-pub struct Types {
-  // private fields
-}
+type Types
 pub fn Types::core_function_at(Self, UInt32) -> CoreTypeId
 pub fn Types::core_type_at_in_module(Self, UInt32) -> CoreTypeId
 pub fn Types::core_type_count_in_module(Self) -> UInt32
@@ -1541,9 +1507,7 @@ pub(all) enum ValidPayload {
   End(Types)
 }
 
-pub struct Validator {
-  // private fields
-}
+type Validator
 pub fn Validator::code_section_entry(Self, FunctionBody) -> FuncToValidate raise BinaryReaderError
 pub fn Validator::code_section_start(Self, UInt32, Range) -> Unit raise BinaryReaderError
 pub fn Validator::data_count_section(Self, UInt32, Range) -> Unit raise BinaryReaderError
@@ -1572,9 +1536,7 @@ pub fn Validator::version(Self, UInt32, Encoding, Range) -> Unit raise BinaryRea
 #derive(Eq, Hash, @debug.Debug)
 pub(all) struct ValidatorId(Int32)
 
-pub struct ValidatorResources {
-  // private fields
-}
+type ValidatorResources
 pub fn ValidatorResources::data_count(Self) -> UInt32?
 pub fn ValidatorResources::element_count(Self) -> UInt32
 pub fn ValidatorResources::element_type_at(Self, UInt32) -> RefType?

@@ -63,8 +63,8 @@
 /// `fill` is at `fill`.
 ///
 /// Twin: the function `chip` of `doc/twins/kit.mbt`, a `box`.
-pub struct Chip {
-  priv composite : @doc.Composite
+struct Chip {
+  composite : @doc.Composite
 }
 
 ///|

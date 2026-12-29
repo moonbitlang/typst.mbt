@@ -761,11 +761,11 @@ fn ModuleHeaderBuilder::finish(self : ModuleHeaderBuilder) -> ModuleHeader {
 // accessor (wasmi 1.0.9 module/mod.rs:451), which is not ported: Typst's
 // plugins do not read custom sections.
 #warnings("-unused_field")
-pub struct Module {
-  priv engine : Engine
-  priv header : ModuleHeader
-  priv data_segments : Array[ModuleDataSegment]
-  priv custom_sections : Array[(String, Bytes)]
+struct Module {
+  engine : Engine
+  header : ModuleHeader
+  data_segments : Array[ModuleDataSegment]
+  custom_sections : Array[(String, Bytes)]
 }
 
 ///|

@@ -2,17 +2,17 @@
 
 ///|
 /// An introspector implementation for paged documents.
-pub struct PagedIntrospector {
+struct PagedIntrospector {
   /// The underlying target-agnostic introspector used for most queries.
-  priv elements : @library.ElementIntrospector[@library.PagedPosition]
+  elements : @library.ElementIntrospector[@library.PagedPosition]
   /// Locations that are linked to via `FrameItem::Link`.
-  priv frame_link_targets : @hashset.HashSet[@library.Location]
+  frame_link_targets : @hashset.HashSet[@library.Location]
   /// The number of pages in the document.
-  priv pages : Int32
+  pages : Int32
   /// The page numberings, indexed by page number minus 1.
-  priv page_numberings : Array[@library.Numbering?]
+  page_numberings : Array[@library.Numbering?]
   /// The page supplements, indexed by page number minus 1.
-  priv page_supplements : Array[@library.Content]
+  page_supplements : Array[@library.Content]
 }
 
 ///|

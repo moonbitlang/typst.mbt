@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/wasmi"
 
 import {
@@ -129,9 +129,7 @@ pub fn BlockType::len_params(Self, EngineWeak) -> Int32
 pub fn BlockType::len_results(Self, EngineWeak) -> Int32
 pub fn BlockType::new(@wasmparser.BlockType, ModuleHeader) -> Self
 
-pub struct Caller[T] {
-  // private fields
-}
+type Caller[T]
 pub fn[T] Caller::data(Self[T]) -> T
 pub fn[T] Caller::get_export(Self[T], String) -> Extern?
 pub fn[T] Caller::new(Store[T], Instance?) -> Self[T]
@@ -219,9 +217,7 @@ pub fn DataSegmentEntity::bytes(Self) -> Bytes
 pub fn DataSegmentEntity::drop_bytes(Self) -> Unit
 
 #derive(Eq, Hash, @debug.Debug)
-pub struct DedupFuncType {
-  // private fields
-}
+type DedupFuncType
 
 #derive(Eq, Hash)
 pub(all) struct ElementSegment {
@@ -275,9 +271,7 @@ pub fn EnforcedLimitsError::output(Self, &Logger) -> Unit
 pub fn EnforcedLimitsError::to_string(Self) -> String
 pub impl Show for EnforcedLimitsError
 
-pub struct Engine {
-  // private fields
-}
+type Engine
 pub fn Engine::alloc_func_type(Self, @core.FuncType) -> DedupFuncType
 pub fn Engine::alloc_funcs(Self, Int32) -> EngineFuncSpan
 pub fn Engine::config(Self) -> Config
@@ -305,9 +299,7 @@ pub fn EngineFuncSpan::get_or_panic(Self, Int32) -> EngineFunc
 pub fn EngineFuncSpan::len(Self) -> Int32
 pub fn EngineFuncSpan::position(Self, EngineFunc) -> Int32?
 
-pub struct EngineWeak {
-  // private fields
-}
+type EngineWeak
 pub fn EngineWeak::resolve_func_type(Self, DedupFuncType) -> @core.FuncType
 
 pub(all) struct EvalContext {
@@ -610,9 +602,7 @@ pub(all) enum LaneTy {
   F64
 }
 
-pub struct Linker[T] {
-  // private fields
-}
+type Linker[T]
 pub fn[T] Linker::allow_shadowing(Self[T], Bool) -> Self[T]
 pub fn[T] Linker::define_(Self[T], String, String, Extern) -> Self[T] raise WasmiError
 pub fn[T] Linker::engine(Self[T]) -> Engine
@@ -668,9 +658,7 @@ pub impl Show for Memory
 #derive(Eq, @debug.Debug)
 pub(all) struct MemoryIdx(Int32)
 
-pub struct Module {
-  // private fields
-}
+type Module
 pub fn Module::engine(Self) -> Engine
 pub fn Module::exports(Self) -> Array[(String, ExternType)]
 pub fn Module::get_export(Self, String) -> ExternType?
@@ -751,8 +739,6 @@ pub fn ReadError::output(Self, &Logger) -> Unit
 pub fn ReadError::to_string(Self) -> String
 pub impl Show for ReadError
 
-type Stack
-
 pub(all) struct StackConfig {
   mut max_recursion_depth : Int32
   mut min_stack_height : Int32
@@ -795,9 +781,7 @@ pub fn[T] Store::engine(Self[T]) -> Engine
 pub fn[T] Store::new(Engine, T) -> Self[T]
 pub fn[T] Store::set_data(Self[T], T) -> Unit
 
-pub struct StoreInner {
-  // private fields
-}
+type StoreInner
 pub fn StoreInner::alloc_data_segment(Self, DataSegmentEntity) -> DataSegment
 pub fn StoreInner::alloc_element_segment(Self, @core.ElementSegment) -> ElementSegment
 pub fn StoreInner::alloc_extern_object(Self, ExternRefEntity) -> ExternRef

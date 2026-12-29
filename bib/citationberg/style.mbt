@@ -2300,9 +2300,9 @@ pub fn Locale::ordinals(self : Locale) -> OrdinalLookup? {
 
 ///|
 /// Get the right forms of ordinal terms for numbers.
-pub struct OrdinalLookup {
-  priv terms : Array[LocalizedTerm]
-  priv legacy_behavior : Bool
+struct OrdinalLookup {
+  terms : Array[LocalizedTerm]
+  legacy_behavior : Bool
 }
 
 ///|

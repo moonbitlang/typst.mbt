@@ -42,12 +42,12 @@ pub impl Show for TextPos with fn output(self, logger) {
 
 ///|
 /// An XML tree container (upstream `Document`).
-pub struct Document {
+struct Document {
   /// The original data (UTF-8). Required for `text_pos_at`.
-  priv text : Bytes
-  priv nodes : Array[NodeData]
-  priv attributes : Array[AttributeData]
-  priv namespaces : Namespaces
+  text : Bytes
+  nodes : Array[NodeData]
+  attributes : Array[AttributeData]
+  namespaces : Namespaces
 }
 
 ///|
@@ -164,9 +164,9 @@ priv struct AttributeData {
 
 ///|
 /// An attribute.
-pub struct Attribute {
-  priv doc : Document
-  priv data : AttributeData
+struct Attribute {
+  doc : Document
+  data : AttributeData
 }
 
 ///|
@@ -219,9 +219,9 @@ pub fn Attribute::range_value(self : Attribute) -> (Int32, Int32) {
 ///
 /// Contains URI and *prefix* pair.
 #derive(Eq, Debug)
-pub struct Namespace {
-  priv name : String?
-  priv uri : String
+struct Namespace {
+  name : String?
+  uri : String
 }
 
 ///|
@@ -352,11 +352,11 @@ pub impl Show for ExpandedName with fn output(self, logger) {
 
 ///|
 /// A node in a document.
-pub struct Node {
+struct Node {
   /// The tree containing the node.
-  priv doc : Document
+  doc : Document
   /// Node's ID.
-  priv id : Int32
+  id : Int32
 }
 
 ///|

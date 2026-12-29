@@ -8,10 +8,10 @@
 /// part represented in nanoseconds. The sign of the nanoseconds always
 /// matches that of the seconds (or is zero).
 #derive(Eq, Compare, Hash, Debug)
-pub struct Duration {
-  priv seconds : Int64
+struct Duration {
+  seconds : Int64
   // Sign must match that of `seconds` (though this is not a safety requirement).
-  priv nanoseconds : Int32
+  nanoseconds : Int32
 }
 
 ///|

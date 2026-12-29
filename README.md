@@ -20,7 +20,7 @@ MoonBit. See [PLAN.md](PLAN.md) for scope, architecture and status.
 | `tests/runner/` | Differential runner comparing the port against the goldens |
 | `tests/packages/` | Documents that use real packages of the Typst package registry (pinned in `manifest.tsv`), for the `packages` stage |
 | `kit/`, `kit/platform/` | Port of `typst-kit` (files, packages, fonts, diagnostics) and OS access for native and wasm |
-| `internal/cli/`, `cmd/`, `cli/` | Port of `typst-cli`: the `typst` command line (`cmd` runs it; `cli` is the same program, kept for compatibility) |
+| `internal/cli/`, `cli/` | Port of `typst-cli`: the `typst` command line |
 | `typst_assets/fonts/` | The fonts embedded into the CLI (generated) |
 | `doc/fonts/` | IBM Plex Sans, the sans-serif family of the EDSL's worlds (generated the same way; the CLI does not load it) |
 | `scripts/` | `upstream.sh` (pinned checkout), `goldens.sh` (regenerate goldens) |
@@ -28,25 +28,27 @@ MoonBit. See [PLAN.md](PLAN.md) for scope, architecture and status.
 ## Command-line interface
 
 `internal/cli/` is a port of `typst-cli` (on `kit/`, a port of
-`typst-kit`) that compiles documents from the file system; the `cmd`
-package runs it (`cli` is the same program, kept for compatibility).
+`typst-kit`) that compiles documents from the file system. As of 0.2.0,
+`cli` is the only entry point. If you used `cmd`, replace it with `cli`
+in `moonx`, `moon run` and `moon build` commands. Arguments are unchanged.
+
 Supported backends are `native` and `wasm` (the wasm build runs in
 `moonrun`). `wasm-gc` is no longer supported. Without a checkout, `moonx
-moonbitlang/typst/cmd -- compile input.typ output.pdf` runs it on wasm from
+moonbitlang/typst/cli -- compile input.typ output.pdf` runs it on wasm from
 mooncakes.io:
 
 ```sh
-moon run cmd --target native --release -- compile input.typ output.pdf
-moon run cmd --target wasm -- compile input.typ 'page-{p}.svg'
-moon run cmd --target native -- compile --format html --features html in.typ
-moon run cmd --target native -- eval 'query(heading).len()' --in input.typ
-moon run cmd --target native -- fonts --variants
-moon run cmd --target native --release -- watch input.typ output.pdf
+moon run cli --target native --release -- compile input.typ output.pdf
+moon run cli --target wasm -- compile input.typ 'page-{p}.svg'
+moon run cli --target native -- compile --format html --features html in.typ
+moon run cli --target native -- eval 'query(heading).len()' --in input.typ
+moon run cli --target native -- fonts --variants
+moon run cli --target native --release -- watch input.typ output.pdf
 ```
 
 Supported: `compile`/`c` (PDF, PNG, SVG, PPTX, HTML, bundle; `--root`, `--input`,
 `--font-path`, `--ignore-system-fonts`, `--ignore-embedded-fonts`,
-`--pages`, `--ppi`, `--pretty`, `--pdf-standard`, `--pdf-tagged`, `--source-map`,
+`--pages`, `--ppi`, `--pretty`, `--pdf-creator`, `--pdf-standard`, `--pdf-tagged`, `--source-map`,
 `--creation-timestamp`/`SOURCE_DATE_EPOCH`, `--features`, `--deps`,
 `--diagnostic-format`, `-` for stdin/stdout), `watch`/`w` (native and wasm;
 `--no-fullscreen`), `eval`, `query`, `fonts`,
@@ -63,7 +65,9 @@ The embedded fonts are those of upstream (Libertinus Serif, New Computer Modern,
 [examples/pptx](examples/pptx) has slide decks that use real packages, to
 show what the PPTX export gives PowerPoint.
 
-For source navigation after reopening a PDF or PPTX, pass `--source-map embed` to `compile` or `watch`. Use `--source-map sidecar` to write a separate `<output>.sourcemap.json` instead. Both expose project-relative file names and source digests, not source text. See [document source maps](docs/sourcemap.md) for the wire format, library APIs and viewer queries.
+To set the PDF `/Creator` metadata field, pass `--pdf-creator "My App"` to `compile` or `watch`. Pass `--pdf-creator ""` to omit the field.
+
+For source navigation in a PDF, PPTX or HTML document, pass `--source-map embed` to `compile` or `watch`. Use `--source-map sidecar` to write a separate `<output>.sourcemap.json` instead. Both expose project-relative file names and source digests, not source text. See [document source maps](docs/sourcemap.md) for the wire format, library APIs and viewer queries.
 
 `watch` recompiles when a file that the last compilation read changes (sources, imported and included files, data files, images, package files), is replaced, removed or created, like upstream's, and prints the same status. Like upstream, a recompilation reuses what the previous one computed where its inputs did not change (`docs/incremental-design.md`). It watches files through [`moonbitlang/core/async`](https://github.com/moonbitlang/core/tree/main/async), on the CLI's async event loop, which also runs font discovery.
 
@@ -135,7 +139,7 @@ compares frames, SVG and diagnostics with upstream:
 scripts/packages.sh            # fetch the pinned packages into .repos/typst-packages
 scripts/goldens.sh packages    # needs Rust
 moon run tests/runner --target native --release -- packages [filter] [-v]
-moon build cmd --target native --release
+moon build cli --target native --release
 moonx scripts/packages_cli.mbtx  # the same through the two CLIs (needs an upstream `typst`
                                  # in .repos/typst/target/release): stderr, PNG pixels, times
 ```

@@ -48,8 +48,8 @@ priv struct ExifField {
 
 ///|
 /// Parsed Exif attributes (upstream `exif::Exif`).
-pub struct Exif {
-  priv fields : Array[ExifField]
+struct Exif {
+  fields : Array[ExifField]
 }
 
 ///|

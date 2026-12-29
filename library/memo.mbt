@@ -366,9 +366,9 @@ pub fn memo_compilation() -> Int32 {
 /// them is only taken for the introspector it was computed with
 /// (`IntrospectionRecorder.lossy`).
 #valtype
-pub struct MemoKey {
-  priv hash : U128
-  priv flags : Int32
+struct MemoKey {
+  hash : U128
+  flags : Int32
 }
 
 ///|
@@ -1490,9 +1490,9 @@ pub fn note_route_queries(ids : ArrayView[@syntax.FileId]) -> Unit {
 /// depth checks made in it ([route_shifts_end]), and, while it runs, the
 /// bounds of the evaluation around it ([route_shifts_begin]).
 #valtype
-pub struct RouteShifts {
-  priv lower : Int32
-  priv upper : Int32
+struct RouteShifts {
+  lower : Int32
+  upper : Int32
 }
 
 ///|
@@ -1620,9 +1620,9 @@ pub fn note_traced_files(ids : ArrayView[@syntax.FileId]) -> Unit {
 ///|
 /// The collection of traced files that an evaluation with a traced span of
 /// its own set aside ([own_traced_begin]).
-pub struct OwnTraced {
-  priv log : Array[@syntax.FileId]
-  priv scopes : Int32
+struct OwnTraced {
+  log : Array[@syntax.FileId]
+  scopes : Int32
 }
 
 ///|

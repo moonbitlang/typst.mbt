@@ -2,8 +2,8 @@
 
 ///|
 /// A collection of bibliographic entries.
-pub struct Library {
-  priv entries : Array[Entry]
+struct Library {
+  entries : Array[Entry]
 }
 
 ///|

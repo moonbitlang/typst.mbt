@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/data/yaml_rust"
 
 import {
@@ -34,9 +34,7 @@ pub(all) enum Event {
   MappingEnd
 }
 
-pub struct LinkedHashMap[K, V] {
-  // private fields
-}
+type LinkedHashMap[K, V]
 pub fn[K : Hash + Eq, V] LinkedHashMap::contains_key(Self[K, V], K) -> Bool
 pub fn[K, V] LinkedHashMap::copy(Self[K, V]) -> Self[K, V]
 pub fn[K : Hash + Eq, V] LinkedHashMap::get(Self[K, V], K) -> V?
@@ -57,24 +55,18 @@ pub impl[K : Show, V : Show] Show for LinkedHashMap[K, V]
 pub impl[K : @debug.Debug, V : @debug.Debug] @debug.Debug for LinkedHashMap[K, V]
 
 #derive(Eq, @debug.Debug)
-pub struct Marker {
-  // private fields
-}
+type Marker
 pub fn Marker::col(Self) -> Int32
 pub fn Marker::index(Self) -> Int32
 pub fn Marker::line(Self) -> Int32
 
-pub struct Parser {
-  // private fields
-}
+type Parser
 pub fn[R : MarkedEventReceiver] Parser::load(Self, R, Bool) -> Unit raise ScanError
 pub fn Parser::new(String) -> Self
 pub fn Parser::next(Self) -> (Event, Marker) raise ScanError
 pub fn Parser::peek(Self) -> (Event, Marker) raise ScanError
 
-pub struct Scanner {
-  // private fields
-}
+type Scanner
 pub fn Scanner::fetch_more_tokens(Self) -> Unit raise ScanError
 pub fn Scanner::fetch_next_token(Self) -> Unit raise ScanError
 pub fn Scanner::get_error(Self) -> ScanError?
@@ -165,17 +157,13 @@ pub fn Yaml::to_string(Self) -> String
 pub impl Compare for Yaml
 pub impl Show for Yaml
 
-pub struct YamlEmitter {
-  // private fields
-}
+type YamlEmitter
 pub fn YamlEmitter::compact(Self, Bool) -> Unit
 pub fn YamlEmitter::dump(Self, Yaml) -> Unit
 pub fn YamlEmitter::is_compact(Self) -> Bool
 pub fn YamlEmitter::new(StringBuilder) -> Self
 
-pub struct YamlLoader {
-  // private fields
-}
+type YamlLoader
 pub fn YamlLoader::load_from_str(String) -> Array[Yaml] raise ScanError
 pub impl MarkedEventReceiver for YamlLoader
 

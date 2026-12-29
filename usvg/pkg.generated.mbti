@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/usvg"
 
 import {
@@ -267,10 +267,6 @@ pub struct Attribute {
   important : Bool
 }
 
-pub struct BaseGradient {
-  // private fields
-}
-
 #derive(Eq)
 pub(all) enum BaselineShift {
   Baseline
@@ -306,9 +302,7 @@ pub impl Default for BlendMode
 pub impl Show for BlendMode
 pub impl FromValue for BlendMode
 
-pub struct ClipPath {
-  // private fields
-}
+type ClipPath
 pub fn ClipPath::clip_path(Self) -> Self?
 pub fn ClipPath::id(Self) -> String
 pub fn ClipPath::root(Self) -> Group
@@ -380,9 +374,7 @@ pub(all) struct DistantLight {
   elevation : Float
 }
 
-pub struct Document {
-  // private fields
-}
+type Document
 pub fn Document::descendants(Self) -> Iter[SvgNode]
 pub fn Document::element_by_id(Self, String) -> SvgNode?
 pub fn Document::parse_tree(@xml.Document, injected_stylesheet? : String) -> Self raise @xml.XmlError
@@ -604,9 +596,7 @@ pub(all) struct FeTurbulence {
   kind : TurbulenceKind
 }
 
-pub struct Fill {
-  // private fields
-}
+type Fill
 pub fn Fill::default() -> Self
 pub fn Fill::opacity(Self) -> NormalizedF32
 pub fn Fill::paint(Self) -> Paint
@@ -621,9 +611,7 @@ pub(all) enum FillRule {
 pub fn FillRule::default() -> Self
 pub impl Default for FillRule
 
-pub struct Filter {
-  // private fields
-}
+type Filter
 pub fn Filter::id(Self) -> String
 pub fn Filter::primitives(Self) -> Array[Primitive]
 pub fn Filter::rect(Self) -> @tiny_skia_path.NonZeroRect
@@ -657,18 +645,14 @@ pub(all) enum FilterKind {
 pub fn FilterKind::has_input(Self, FilterInput) -> Bool
 
 #derive(Eq)
-pub struct Font {
-  // private fields
-}
+type Font
 pub fn Font::families(Self) -> Array[@svgtypes.FontFamily]
 pub fn Font::stretch(Self) -> FontStretch
 pub fn Font::style(Self) -> FontStyle
 pub fn Font::variations(Self) -> Array[FontVariation]
 pub fn Font::weight(Self) -> Int32
 
-pub struct FontDatabase {
-  // private fields
-}
+type FontDatabase
 pub fn FontDatabase::clone(Self) -> Self
 pub fn FontDatabase::face(Self, Int32) -> FaceInfo?
 pub fn FontDatabase::faces(Self) -> Array[FaceInfo]
@@ -741,9 +725,7 @@ pub fn FontVariation::new(FixedArray[Byte], Float) -> Self
 pub impl Eq for FontVariation
 pub impl Hash for FontVariation
 
-pub struct Group {
-  // private fields
-}
+type Group
 pub fn Group::abs_bounding_box(Self) -> @tiny_skia_path.Rect
 pub fn Group::abs_layer_bounding_box(Self) -> @tiny_skia_path.NonZeroRect
 pub fn Group::abs_stroke_bounding_box(Self) -> @tiny_skia_path.Rect
@@ -764,9 +746,7 @@ pub fn Group::should_isolate(Self) -> Bool
 pub fn Group::stroke_bounding_box(Self) -> @tiny_skia_path.Rect
 pub fn Group::transform(Self) -> @tiny_skia_path.Transform
 
-pub struct Image {
-  // private fields
-}
+type Image
 pub fn Image::abs_bounding_box(Self) -> @tiny_skia_path.Rect
 pub fn Image::abs_transform(Self) -> @tiny_skia_path.Transform
 pub fn Image::bounding_box(Self) -> @tiny_skia_path.Rect
@@ -854,9 +834,7 @@ pub(all) enum LineJoin {
 pub fn LineJoin::default() -> Self
 pub impl Default for LineJoin
 
-pub struct LinearGradient {
-  // private fields
-}
+type LinearGradient
 pub fn LinearGradient::id(Self) -> String
 pub fn LinearGradient::spread_method(Self) -> SpreadMethod
 pub fn LinearGradient::stops(Self) -> Array[Stop]
@@ -866,9 +844,7 @@ pub fn LinearGradient::x2(Self) -> Float
 pub fn LinearGradient::y1(Self) -> Float
 pub fn LinearGradient::y2(Self) -> Float
 
-pub struct Mask {
-  // private fields
-}
+type Mask
 pub fn Mask::id(Self) -> String
 pub fn Mask::kind(Self) -> MaskType
 pub fn Mask::mask(Self) -> Self?
@@ -961,9 +937,7 @@ pub(all) enum PaintOrder {
 pub fn PaintOrder::default() -> Self
 pub impl Default for PaintOrder
 
-pub struct Path {
-  // private fields
-}
+type Path
 pub fn Path::abs_bounding_box(Self) -> @tiny_skia_path.Rect
 pub fn Path::abs_stroke_bounding_box(Self) -> @tiny_skia_path.Rect
 pub fn Path::abs_transform(Self) -> @tiny_skia_path.Transform
@@ -977,9 +951,7 @@ pub fn Path::rendering_mode(Self) -> ShapeRendering
 pub fn Path::stroke(Self) -> Stroke?
 pub fn Path::stroke_bounding_box(Self) -> @tiny_skia_path.Rect
 
-pub struct Pattern {
-  // private fields
-}
+type Pattern
 pub fn Pattern::id(Self) -> String
 pub fn Pattern::rect(Self) -> @tiny_skia_path.NonZeroRect
 pub fn Pattern::root(Self) -> Group
@@ -1011,17 +983,13 @@ pub fn PositiveF32::get(Self) -> Float
 pub fn PositiveF32::new(Float) -> Self?
 pub fn PositiveF32::zero() -> Self
 
-pub struct Primitive {
-  // private fields
-}
+type Primitive
 pub fn Primitive::color_interpolation(Self) -> ColorInterpolation
 pub fn Primitive::kind(Self) -> FilterKind
 pub fn Primitive::rect(Self) -> @tiny_skia_path.NonZeroRect
 pub fn Primitive::result(Self) -> String
 
-pub struct RadialGradient {
-  // private fields
-}
+type RadialGradient
 pub fn RadialGradient::cx(Self) -> Float
 pub fn RadialGradient::cy(Self) -> Float
 pub fn RadialGradient::fr(Self) -> PositiveF32
@@ -1065,16 +1033,12 @@ pub fn SpreadMethod::default() -> Self
 pub impl Default for SpreadMethod
 pub impl FromValue for SpreadMethod
 
-pub struct Stop {
-  // private fields
-}
+type Stop
 pub fn Stop::color(Self) -> Color
 pub fn Stop::offset(Self) -> NormalizedF32
 pub fn Stop::opacity(Self) -> NormalizedF32
 
-pub struct Stroke {
-  // private fields
-}
+type Stroke
 pub fn Stroke::dasharray(Self) -> Array[Float]?
 pub fn Stroke::dashoffset(Self) -> Float
 pub fn Stroke::linecap(Self) -> LineCap
@@ -1092,9 +1056,7 @@ pub fn StrokeMiterlimit::new(Float) -> Self
 pub impl Default for StrokeMiterlimit
 pub impl Eq for StrokeMiterlimit
 
-pub struct SvgNode {
-  // private fields
-}
+type SvgNode
 pub fn SvgNode::ancestors(Self) -> Iter[Self]
 pub fn[T : FromValue] SvgNode::attribute(Self, AId) -> T?
 pub fn SvgNode::attributes(Self) -> ArrayView[Attribute]
@@ -1120,9 +1082,7 @@ pub fn[T : FromValue] SvgNode::try_attribute(Self, AId) -> T?
 pub impl Eq for SvgNode
 pub impl FromValue for SvgNode
 
-pub struct Text {
-  // private fields
-}
+type Text
 pub fn Text::abs_bounding_box(Self) -> @tiny_skia_path.Rect
 pub fn Text::abs_stroke_bounding_box(Self) -> @tiny_skia_path.Rect
 pub fn Text::abs_transform(Self) -> @tiny_skia_path.Transform
@@ -1147,9 +1107,7 @@ pub(all) enum TextAnchor {
 pub fn TextAnchor::default() -> Self
 pub impl Default for TextAnchor
 
-pub struct TextChunk {
-  // private fields
-}
+type TextChunk
 pub fn TextChunk::anchor(Self) -> TextAnchor
 pub fn TextChunk::spans(Self) -> Array[TextSpan]
 pub fn TextChunk::text(Self) -> String
@@ -1157,16 +1115,12 @@ pub fn TextChunk::text_flow(Self) -> TextFlow
 pub fn TextChunk::x(Self) -> Float?
 pub fn TextChunk::y(Self) -> Float?
 
-pub struct TextDecoration {
-  // private fields
-}
+type TextDecoration
 pub fn TextDecoration::line_through(Self) -> TextDecorationStyle?
 pub fn TextDecoration::overline(Self) -> TextDecorationStyle?
 pub fn TextDecoration::underline(Self) -> TextDecorationStyle?
 
-pub struct TextDecorationStyle {
-  // private fields
-}
+type TextDecorationStyle
 pub fn TextDecorationStyle::fill(Self) -> Fill?
 pub fn TextDecorationStyle::stroke(Self) -> Stroke?
 
@@ -1175,9 +1129,7 @@ pub(all) enum TextFlow {
   Path(TextPath)
 }
 
-pub struct TextPath {
-  // private fields
-}
+type TextPath
 pub fn TextPath::id(Self) -> String
 pub fn TextPath::path(Self) -> @tiny_skia_path.Path
 pub fn TextPath::start_offset(Self) -> Float
@@ -1192,9 +1144,7 @@ pub fn TextRendering::default() -> Self
 pub impl Default for TextRendering
 pub impl FromValue for TextRendering
 
-pub struct TextSpan {
-  // private fields
-}
+type TextSpan
 pub fn TextSpan::alignment_baseline(Self) -> AlignmentBaseline
 pub fn TextSpan::apply_kerning(Self) -> Bool
 pub fn TextSpan::baseline_shift(Self) -> Array[BaselineShift]
@@ -1223,9 +1173,7 @@ pub(all) enum TransferFunction {
   Gamma(amplitude~ : Float, exponent~ : Float, offset~ : Float)
 }
 
-pub struct Tree {
-  // private fields
-}
+type Tree
 pub fn Tree::clip_paths(Self) -> Array[ClipPath]
 pub fn Tree::filters(Self) -> Array[Filter]
 pub fn Tree::fontdb(Self) -> FontDatabase

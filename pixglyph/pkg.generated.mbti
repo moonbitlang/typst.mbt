@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/pixglyph"
 
 import {
@@ -19,9 +19,7 @@ pub(all) struct Bitmap {
 }
 pub impl Show for Bitmap
 
-pub struct Glyph {
-  // private fields
-}
+type Glyph
 pub fn Glyph::load(@otf.Face, @otf.GlyphId) -> Self?
 pub fn Glyph::rasterize(Self, Float, Float, Float) -> Bitmap
 

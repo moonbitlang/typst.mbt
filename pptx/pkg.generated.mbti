@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/pptx"
 
 import {
@@ -16,15 +16,11 @@ pub fn pptx_with_source_map(@layout.PagedDocument, PptxOptions, @export.Request)
 // Errors
 
 // Types and methods
-pub struct PptxOptions {
-  // private fields
-}
+type PptxOptions
 pub fn PptxOptions::default() -> Self
 pub fn PptxOptions::new(strict? : Bool, timestamp? : Timestamp, merge_subslides? : Bool, pages? : @library.PageRanges) -> Self
 
-pub struct Timestamp {
-  // private fields
-}
+type Timestamp
 pub fn Timestamp::new_local(@library.Datetime, Int32) -> Self?
 pub fn Timestamp::new_utc(@library.Datetime) -> Self
 

@@ -4,19 +4,19 @@
 /// Build them with `PptxOptions::new`. New settings are added there as
 /// labelled optional arguments, and the fields are private, so existing
 /// callers keep compiling as settings are added or change shape.
-pub struct PptxOptions {
+struct PptxOptions {
   /// Report everything the export cannot carry natively as an error
   /// instead of a warning.
-  priv strict : Bool
+  strict : Bool
   /// The creation time of the deck, used when `set document(date: ..)` is
   /// `auto`. Without it, an `auto` date is not written, so the same
   /// document always gives the same bytes.
-  priv timestamp : Timestamp?
+  timestamp : Timestamp?
   /// Whether the subslides of a logical slide become one slide on which
   /// their steps appear on clicks.
-  priv merge_subslides : Bool
+  merge_subslides : Bool
   /// The pages to export, numbered from 1; `None` for all.
-  priv pages : @library.PageRanges?
+  pages : @library.PageRanges?
 }
 
 ///|
@@ -50,10 +50,10 @@ pub fn PptxOptions::default() -> PptxOptions {
 
 ///|
 /// A point in time with its offset from UTC.
-pub struct Timestamp {
-  priv datetime : @library.Datetime
+struct Timestamp {
+  datetime : @library.Datetime
   /// Minutes east of UTC.
-  priv offset : Int32
+  offset : Int32
 }
 
 ///|

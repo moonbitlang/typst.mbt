@@ -56,12 +56,12 @@ priv struct DepthData {
 
 ///|
 /// An XML writer.
-pub struct XmlWriter {
-  priv buf : @buffer.Buffer
-  priv mut state : State
-  priv mut preserve_whitespaces : Bool
-  priv depth_stack : Array[DepthData]
-  priv opt : Options
+struct XmlWriter {
+  buf : @buffer.Buffer
+  mut state : State
+  mut preserve_whitespaces : Bool
+  depth_stack : Array[DepthData]
+  opt : Options
 }
 
 ///|

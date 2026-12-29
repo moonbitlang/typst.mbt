@@ -34,6 +34,15 @@ pub fn html(
   document : HtmlDocument,
   options : HtmlOptions,
 ) -> String raise @library.SourceError {
+  html_impl(Writer::for_document(document, options), document.root())
+}
+
+///|
+fn Writer::for_document(
+  document : HtmlDocument,
+  options : HtmlOptions,
+  trace? : HtmlTrace,
+) -> Writer {
   let options = options.resolve(
     @library.HtmlFormatOptions::get(document.options()),
   )
@@ -41,7 +50,7 @@ pub fn html(
     None,
     @library.Output::introspector(document),
   )
-  html_encode(document.root(), pretty=options.format.pretty.v, link_resolver~)
+  Writer::new(Some(link_resolver), options.format.pretty.v, trace?)
 }
 
 ///|
@@ -67,7 +76,14 @@ pub fn html_encode(
   pretty~ : Bool = false,
   link_resolver? : @library.LateLinkResolver,
 ) -> String raise @library.SourceError {
-  let w = Writer::new(link_resolver, pretty)
+  html_impl(Writer::new(link_resolver, pretty), root)
+}
+
+///|
+fn html_impl(
+  w : Writer,
+  root : HtmlElement,
+) -> String raise @library.SourceError {
   w.buf.write_string("<!DOCTYPE html>")
   write_indent(w)
   write_element(w, root)
@@ -82,6 +98,7 @@ pub fn html_encode(
 priv struct Writer {
   /// The output buffer.
   buf : StringBuilder
+  trace : HtmlTrace?
   /// The current indentation level
   mut level : Int32
   /// Used to resolve links between the document and contained frames as
@@ -96,18 +113,27 @@ priv struct Writer {
 fn Writer::new(
   link_resolver : @library.LateLinkResolver?,
   pretty : Bool,
+  trace? : HtmlTrace,
 ) -> Writer {
-  { buf: StringBuilder(), level: 0, link_resolver, pretty, }
+  { buf: StringBuilder(), trace, level: 0, link_resolver, pretty, }
 }
 
 ///|
 /// Writes a newline and indent, if pretty printing is enabled.
 fn write_indent(w : Writer) -> Unit {
   if w.pretty {
-    w.buf.write_char('\n')
+    w.write_padding("\n")
     for _ in 0..<w.level {
-      w.buf.write_string("  ")
+      w.write_padding("  ")
     }
+  }
+}
+
+///|
+fn Writer::write_padding(self : Writer, text : String) -> Unit {
+  self.buf.write_string(text)
+  if self.trace is Some({ cursor: Some(cursor), .. }) {
+    cursor.text(text)
   }
 }
 
@@ -118,11 +144,18 @@ fn write_node(
   node : HtmlNode,
   escape_text : Bool,
 ) -> Unit raise @library.SourceError {
+  let parent = match w.trace {
+    Some(trace) => trace.enter(w, node)
+    None => None
+  }
   match node {
     Tag(_) => ()
     Text(text, span) => write_text(w, text, span, escape_text)
     Element(element) => write_element(w, element)
     Frame(frame) => write_frame(w, frame)
+  }
+  if w.trace is Some(trace) {
+    trace.cursor = parent
   }
 }
 
@@ -134,6 +167,9 @@ fn write_text(
   span : @syntax.Span,
   escape : Bool,
 ) -> Unit raise @library.SourceError {
+  if w.trace is Some({ cursor: Some(cursor), .. }) {
+    cursor.text(text, span~)
+  }
   for c in text {
     if escape || !@library.charsets_is_valid_in_normal_element_text(c) {
       @library.at(span, () => write_escape(w, c))
@@ -196,6 +232,9 @@ fn write_element(
     write_escapable_raw(w, element)
   } else if !element.children.is_empty() {
     write_children(w, element)
+  }
+  if w.trace is Some(trace) {
+    trace.close(w, element)
   }
   w.buf.write_string("</")
   w.buf.write_string(element.tag.resolve())

@@ -152,8 +152,8 @@ pub(all) enum Ordering {
 
 ///|
 /// A reader for a core WebAssembly function's operators.
-pub struct OperatorsReader {
-  priv reader : BinaryReader
+struct OperatorsReader {
+  reader : BinaryReader
 }
 
 ///|

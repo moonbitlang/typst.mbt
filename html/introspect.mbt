@@ -2,14 +2,14 @@
 
 ///|
 /// An introspector implementation for HTML documents.
-pub struct HtmlIntrospector {
+struct HtmlIntrospector {
   /// The underlying target-agnostic introspector used for most queries.
-  priv elements : @library.ElementIntrospector[@library.HtmlPosition]
+  elements : @library.ElementIntrospector[@library.HtmlPosition]
   /// Locations that are linked to via `FrameItem::Link`.
-  priv frame_link_targets : @hashset.HashSet[@library.Location]
+  frame_link_targets : @hashset.HashSet[@library.Location]
   /// Maps from element locations to assigned HTML link anchors. This is used
   /// to support intra-doc links.
-  priv mut anchors : Map[@library.Location, String]
+  mut anchors : Map[@library.Location, String]
 }
 
 ///|

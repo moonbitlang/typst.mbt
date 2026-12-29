@@ -46,8 +46,8 @@ pub struct Instruction {
 ///|
 /// An iterator over operators in the PDF content streams, providing raw
 /// access to the instructions.
-pub struct UntypedIter {
-  priv reader : Reader
+struct UntypedIter {
+  reader : Reader
 }
 
 ///|
@@ -258,8 +258,8 @@ fn UntypedIter::read_inline_image(
 ///|
 /// An iterator over PDF content streams that provide access to the
 /// instructions in a typed fashion.
-pub struct TypedIter {
-  priv untyped : UntypedIter
+struct TypedIter {
+  untyped : UntypedIter
 }
 
 ///|

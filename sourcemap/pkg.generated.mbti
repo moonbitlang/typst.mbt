@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/sourcemap"
 
 import {
@@ -10,12 +10,12 @@ pub let attachment_name : String
 
 pub fn decode(Bytes, document? : Bytes) -> SourceMap?
 
+pub fn decode_html(Bytes, document? : Bytes) -> HtmlMap?
+
 // Errors
 
 // Types and methods
-pub struct Builder {
-  // private fields
-}
+type Builder
 pub fn Builder::encode(Self, document? : Bytes) -> Bytes
 pub fn Builder::file(Self, String, Bytes) -> Int32?
 pub fn Builder::new() -> Self
@@ -29,6 +29,28 @@ pub struct File {
   sha256 : String
 }
 pub fn File::matches(Self, Bytes) -> Bool
+
+pub struct HtmlMap {
+  files : ArrayView[File]
+  sources : ArrayView[Source]
+  nodes : ArrayView[HtmlNode]
+  // private fields
+}
+pub fn HtmlMap::lookup(Self, ArrayView[Int32], offset? : Int32) -> HtmlNode?
+pub fn HtmlMap::reverse(Self, String, Int32, end? : Int32) -> Array[HtmlNode]
+
+pub(all) struct HtmlNode {
+  source : Int32
+  path : ArrayView[Int32]
+  target : HtmlTarget
+}
+pub impl @json.FromJson for HtmlNode
+pub impl @json.ToJson for HtmlNode
+
+pub(all) enum HtmlTarget {
+  Element
+  Text(Int32, Int32)
+}
 
 #derive(Eq)
 pub(all) enum Mode {
@@ -49,9 +71,7 @@ pub struct Page {
   regions : ArrayView[Region]
 }
 
-pub struct PageBuilder {
-  // private fields
-}
+type PageBuilder
 pub fn PageBuilder::add(Self, Int32, Double, Double, Double, Double) -> Unit
 pub fn PageBuilder::add_path(Self, Int32, ArrayView[Trapezoid]) -> Unit
 
@@ -81,6 +101,14 @@ pub struct SourceMap {
 pub fn SourceMap::point(Self, Int32, Double, Double) -> Array[Region]
 pub fn SourceMap::rectangle(Self, Int32, Double, Double, Double, Double) -> Array[Region]
 pub fn SourceMap::reverse(Self, String, Int32, end? : Int32) -> Array[(Int32, Region)]
+
+type SourceTable
+pub fn SourceTable::file(Self, String, Bytes) -> Int32?
+pub fn SourceTable::html_json(Self, ArrayView[HtmlNode], document? : Bytes) -> String
+pub fn SourceTable::html_sidecar(Self, ArrayView[HtmlNode], Bytes) -> Output
+pub fn SourceTable::new() -> Self
+pub fn SourceTable::paged(Self) -> Builder
+pub fn SourceTable::source(Self, Int32, Int32, Int32) -> Int32?
 
 pub(all) struct Trapezoid(Double, Double, Double, Double, Double, Double)
 pub impl @json.FromJson for Trapezoid

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/codecs"
 
 import {
@@ -102,8 +102,6 @@ pub(all) suberror PngFrameError {
 }
 
 // Types and methods
-type Adler32
-
 #derive(Eq, @debug.Debug)
 pub(all) enum ColorSpace {
   RGB
@@ -127,9 +125,7 @@ pub(all) enum ColorType {
 }
 pub fn ColorType::channel_count(Self) -> Int32
 
-pub struct Compressor {
-  // private fields
-}
+type Compressor
 pub fn Compressor::finish(Self) -> Bytes
 pub fn Compressor::new() -> Self
 pub fn Compressor::write_data(Self, BytesView) -> Unit
@@ -141,9 +137,7 @@ pub(all) struct DecoderOptions {
 }
 pub fn DecoderOptions::default() -> Self
 
-pub struct Exif {
-  // private fields
-}
+type Exif
 pub fn Exif::get_field(Self, ExifContext, Int32, Int32) -> ExifValue?
 
 #derive(Eq, Hash, @debug.Debug)
@@ -191,9 +185,7 @@ pub(all) struct ImageInfo {
   icc : Bytes?
 }
 
-pub struct JpegDecoder {
-  // private fields
-}
+type JpegDecoder
 pub fn JpegDecoder::decode(Self) -> Bytes raise DecodeErrors
 pub fn JpegDecoder::decode_headers(Self) -> Unit raise DecodeErrors
 pub fn JpegDecoder::dimensions(Self) -> (Int32, Int32)?
@@ -239,9 +231,7 @@ pub(all) enum PngLimits {
   Default
 }
 
-pub struct StoredOnlyCompressor {
-  // private fields
-}
+type StoredOnlyCompressor
 pub fn StoredOnlyCompressor::compressed_size(Int32) -> Int32
 pub fn StoredOnlyCompressor::finish(Self) -> Bytes
 pub fn StoredOnlyCompressor::new() -> Self
@@ -267,9 +257,7 @@ pub(all) enum ZByteIoError {
   Generic(String)
 }
 
-pub struct ZlibEncoder {
-  // private fields
-}
+type ZlibEncoder
 pub fn ZlibEncoder::finish(Self) -> Bytes
 pub fn ZlibEncoder::new(Int32) -> Self
 pub fn ZlibEncoder::write_all(Self, BytesView) -> Unit

@@ -2,11 +2,11 @@
 
 ///|
 /// A Wasm [`ElementSegment`].
-pub struct ElementSegment {
+struct ElementSegment {
   /// The [`ValType`] of elements of this [`ElementSegment`].
-  priv ty : ValType
+  ty : ValType
   /// Pre-resolved items of the Wasm element segment.
-  priv mut items : FixedArray[UntypedVal]
+  mut items : FixedArray[UntypedVal]
 }
 
 ///|
@@ -55,11 +55,11 @@ pub fn ElementSegment::drop_items(self : ElementSegment) -> Unit {
 
 ///|
 /// A shared reference to a Wasm [`ElementSegment`].
-pub struct ElementSegmentRef {
+struct ElementSegmentRef {
   /// The [`ValType`] of elements of this [`ElementSegment`].
-  priv ty : ValType
+  ty : ValType
   /// The items of the Wasm element segment.
-  priv items : FixedArray[UntypedVal]
+  items : FixedArray[UntypedVal]
 }
 
 ///|

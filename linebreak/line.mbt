@@ -86,10 +86,10 @@ fn LineBreakOptions::resolve(
 /// For consistency with the grapheme, word, and sentence segmenters, there is
 /// always a breakpoint returned at index 0, but this breakpoint is not a
 /// meaningful line break opportunity.
-pub struct LineSegmenter {
-  priv options : ResolvedLineBreakOptions
-  priv data : RuleBreakData
-  priv complex : ComplexPayloads
+struct LineSegmenter {
+  options : ResolvedLineBreakOptions
+  data : RuleBreakData
+  complex : ComplexPayloads
 }
 
 ///|

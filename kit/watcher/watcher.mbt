@@ -8,20 +8,20 @@
 
 ///|
 /// Watches file system activity.
-pub struct Watcher {
+struct Watcher {
   /// The output file. We ignore any events for it.
-  priv output : String?
+  output : String?
   /// The underlying watcher.
-  priv watcher : RecommendedWatcher
+  watcher : RecommendedWatcher
   /// Notify event receiver.
-  priv rx : Receiver
+  rx : Receiver
   /// Keeps track of which paths are watched via `watcher`. The boolean is
   /// used during updating for mark-and-sweep garbage collection of paths we
   /// should unwatch.
-  priv watched : Map[String, Bool]
+  watched : Map[String, Bool]
   /// A set of files that should be watched, but don't exist. We manually poll
   /// for those.
-  priv missing : Map[String, Unit]
+  missing : Map[String, Unit]
 }
 
 ///|

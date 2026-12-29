@@ -10,10 +10,10 @@
 /// This is part of the API to preserve the possibility of caching matches
 /// of the selectors of the theme on various scope paths or setting up some
 /// kind of accelerator structure.
-pub struct Highlighter {
-  priv theme : Theme
-  priv single_selectors : Array[(Scope, StyleModifier)]
-  priv multi_selectors : Array[(ScopeSelector, StyleModifier)]
+struct Highlighter {
+  theme : Theme
+  single_selectors : Array[(Scope, StyleModifier)]
+  multi_selectors : Array[(ScopeSelector, StyleModifier)]
 }
 
 ///|

@@ -701,16 +701,16 @@ fn eval_closure_impl(
 
 ///|
 /// A visitor that determines which variables to capture for a closure.
-pub struct CapturesVisitor {
-  priv external : @library.Scopes?
-  priv internal : @library.Scopes
-  priv captures : @library.Scope
-  priv capturer : @library.Capturer
+struct CapturesVisitor {
+  external : @library.Scopes?
+  internal : @library.Scopes
+  captures : @library.Scope
+  capturer : @library.Capturer
   /// Not upstream (see `captures.mbt`): if set, the visitor records the
   /// identifiers that `capture` would look up instead of capturing them,
   /// with the modes each name was recorded in (1: code, 2: math).
-  priv recording : Array[CaptureAttempt]?
-  priv recorded_modes : Map[String, Int32]
+  recording : Array[CaptureAttempt]?
+  recorded_modes : Map[String, Int32]
 }
 
 ///|

@@ -14,8 +14,9 @@ dotnet=${DOTNET:-dotnet}
 out=_build/pptx-probes
 rm -rf "$out"
 mkdir -p "$out"
-moon build cmd --target wasm --release
-cli=_build/wasm/release/build/cmd/cmd.wasm
+# RC3's Linux moon-wasm-opt crashes on this CLI in a Binaryen worker thread.
+BINARYEN_CORES=1 moon build cli --target wasm --release
+cli=_build/wasm/release/build/cli/cli.wasm
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 "$dotnet" restore tests/pptx/validator --locked-mode -v quiet
 "$dotnet" build tests/pptx/validator --no-restore -c Release -o "$out/validator" -v quiet -nologo

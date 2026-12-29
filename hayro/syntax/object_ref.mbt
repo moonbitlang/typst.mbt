@@ -119,9 +119,9 @@ pub impl[T : Readable] Readable for MaybeRef[T] with fn read(r, ctx) {
 
 ///|
 /// An indirect object.
-pub struct IndirectObject[T] {
-  priv id : ObjectIdentifier
-  priv inner : T
+struct IndirectObject[T] {
+  id : ObjectIdentifier
+  inner : T
 }
 
 ///|

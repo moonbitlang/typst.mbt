@@ -71,16 +71,16 @@ pub impl Show for U128 with fn output(self, logger) {
 ///|
 /// A SipHash-1-3 hasher with 128-bit output and zero keys (upstream
 /// `siphasher::sip128::SipHasher13::new()`).
-pub struct SipHasher128 {
-  priv mut v0 : UInt64
-  priv mut v1 : UInt64
-  priv mut v2 : UInt64
-  priv mut v3 : UInt64
+struct SipHasher128 {
+  mut v0 : UInt64
+  mut v1 : UInt64
+  mut v2 : UInt64
+  mut v3 : UInt64
   /// Unprocessed bytes (little endian, `ntail` of them).
-  priv mut tail : UInt64
-  priv mut ntail : Int32
+  mut tail : UInt64
+  mut ntail : Int32
   /// Total number of bytes written.
-  priv mut length : UInt64
+  mut length : UInt64
 }
 
 ///|
@@ -666,13 +666,13 @@ pub fn[T : Hash] SipHasher128::write_leaf(
 /// A fingerprint that was cut short this way by an owner further up is not
 /// cached (it is neither the whole data nor are its flags complete); the
 /// owner where the cycle closes is, with the flags of everything in it.
-pub struct LazyFingerprint {
-  priv mut cached : Bool
+struct LazyFingerprint {
+  mut cached : Bool
   /// The depth of the computation of this fingerprint among the running
   /// ones ([lazy_depth]), or zero if it is not being computed.
-  priv mut busy : Int32
-  priv mut hash : U128
-  priv mut flags : Int32
+  mut busy : Int32
+  mut hash : U128
+  mut flags : Int32
 }
 
 ///|

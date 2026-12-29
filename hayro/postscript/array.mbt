@@ -3,8 +3,8 @@
 ///|
 /// A PostScript array object (upstream `Array`).
 #derive(Eq, Debug)
-pub struct PsArray {
-  priv data : BytesView
+struct PsArray {
+  data : BytesView
 }
 
 ///|

@@ -3,9 +3,9 @@
 ///|
 /// A PostScript name object.
 #derive(Eq, Debug)
-pub struct Name {
-  priv data : BytesView
-  priv literal : Bool
+struct Name {
+  data : BytesView
+  literal : Bool
 }
 
 ///|

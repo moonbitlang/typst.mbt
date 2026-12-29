@@ -2,9 +2,9 @@
 
 ///|
 /// A reader for custom sections of a WebAssembly module.
-pub struct CustomSectionReader {
-  priv name : String
-  priv reader : BinaryReader
+struct CustomSectionReader {
+  name : String
+  reader : BinaryReader
 }
 
 ///|

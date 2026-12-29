@@ -2,20 +2,18 @@
 
 ///|
 /// An introspector implementation for bundles.
-pub struct BundleIntrospector {
+struct BundleIntrospector {
   /// The paths of and introspectors for all bundle documents. Does not
   /// include assets.
-  priv children : Array[
-    (@syntax.VirtualPath, ChildIntrospector, @library.Location),
-  ]
+  children : Array[(@syntax.VirtualPath, ChildIntrospector, @library.Location)]
   /// The underlying target-agnostic introspector used for most queries.
   /// The positions are indices into `children` (upstream: off-by-one
   /// `NonZeroUsize` indices).
-  priv elements : @library.ElementIntrospector[Int32?]
+  elements : @library.ElementIntrospector[Int32?]
   /// Maps from element locations to assigned link anchors. This is used to
   /// support intra-doc links. Link anchors are local to the relevant
   /// document.
-  priv mut anchors : Map[@library.Location, String]
+  mut anchors : Map[@library.Location, String]
 }
 
 ///|

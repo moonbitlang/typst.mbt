@@ -36,11 +36,11 @@ fn impl_plugin_transition(
 
 ///|
 /// A function loaded from a WebAssembly plugin.
-pub struct PluginFunc {
+struct PluginFunc {
   /// The underlying plugin, shared by this and the other functions.
-  priv plugin : Plugin
+  plugin : Plugin
   /// The name of the plugin function.
-  priv name : String
+  name : String
 }
 
 ///|

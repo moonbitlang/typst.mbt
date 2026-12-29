@@ -9,7 +9,7 @@ pub(all) struct Origin {
 }
 
 ///|
-/// The world must still describe the compilation that produced the pages.
+/// The world must still describe the compilation that produced the document.
 /// The optional resolver takes precedence over world files for EDSL spans.
 pub struct Request {
   priv world : &@library.World
@@ -30,29 +30,21 @@ pub fn Request::new(
 
 ///|
 /// A collector belongs to one export, not to the request or the document:
-/// two exports can select different pages and apply different transforms.
-pub struct Collector {
-  priv request : Request
-  priv builder : @sourcemap.Builder
-  priv spans : Map[@syntax.Span, Int32?]
-  priv files : Map[@syntax.FileId, ProjectFile?]
-  priv origins : Map[String, (String, Int32?)]
+/// only the source ranges used by that output should be disclosed.
+struct Collector {
+  resolver : Resolver
+  builder : @sourcemap.Builder
 }
 
 ///|
 pub fn Collector::new(request : Request) -> Collector {
-  {
-    request,
-    builder: @sourcemap.Builder::new(),
-    spans: {},
-    files: {},
-    origins: {},
-  }
+  let resolver = Resolver::new(request)
+  { resolver, builder: resolver.table.paged(), }
 }
 
 ///|
 pub fn Collector::embedded(self : Collector) -> Bytes? {
-  match self.request.mode {
+  match self.resolver.request.mode {
     Embed => Some(self.builder.encode())
     Sidecar => None
   }
@@ -60,7 +52,7 @@ pub fn Collector::embedded(self : Collector) -> Bytes? {
 
 ///|
 pub fn Collector::finish(self : Collector, bytes : Bytes) -> @sourcemap.Output {
-  match self.request.mode {
+  match self.resolver.request.mode {
     Embed => @sourcemap.Output::plain(bytes)
     Sidecar => self.builder.sidecar(bytes)
   }

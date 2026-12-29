@@ -7,13 +7,13 @@
 
 ///|
 /// A string scanner.
-pub struct Scanner {
-  priv chars : Array[Char]
+struct Scanner {
+  chars : Array[Char]
   /// `offs[i]` is the byte offset of `chars[i]`; `offs[chars.length()]` is
   /// the total byte length.
-  priv offs : Array[Int32]
+  offs : Array[Int32]
   /// The cursor as a char index.
-  priv mut idx : Int32
+  mut idx : Int32
 }
 
 ///|

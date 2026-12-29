@@ -21,8 +21,8 @@ fn set_node(rule : &SetRule) -> SetNode {
 /// The callback receives a view of the exact content the rule matched
 /// (emitting the view re-emits that content without restarting the rule)
 /// and the context of the invocation.
-pub struct Show {
-  priv content : Content
+struct Show {
+  content : Content
 }
 
 ///|
@@ -61,8 +61,8 @@ pub impl IntoContent for Show with fn into_content(self) {
 /// value is cast like the transformation of a Typst show rule.
 /// `ShowWith::all(transform)` is the rule without a selector
 /// (`show: transform`), which transforms the rest of the sequence at once.
-pub struct ShowWith {
-  priv content : Content
+struct ShowWith {
+  content : Content
 }
 
 ///|
@@ -109,8 +109,8 @@ pub impl IntoContent for ShowWith with fn into_content(self) {
 
 ///|
 /// A show-set rule: `show selector: set f(..)`.
-pub struct ShowSet {
-  priv content : Content
+struct ShowSet {
+  content : Content
 }
 
 ///|
@@ -140,8 +140,8 @@ pub impl IntoContent for ShowSet with fn into_content(self) {
 ///|
 /// The generic set rule: `set path(named..)` for the element function with
 /// the qualified name `path` (`"table.cell"`).
-pub struct Set {
-  priv node : SetNode
+struct Set {
+  node : SetNode
 }
 
 ///|
@@ -174,8 +174,8 @@ pub impl SetRule for Set
 /// The generic function call: the public Typst function with the qualified
 /// name `path` (`"table.cell"`, `"lorem"`), displayed as content like
 /// `#path(..)` in markup.
-pub struct Call {
-  priv content : Content
+struct Call {
+  content : Content
 }
 
 ///|
@@ -209,8 +209,8 @@ pub impl IntoContent for Call with fn into_content(self) {
 ///|
 /// Typst markup evaluated by the front end: the twin of
 /// `eval(source, mode: "markup", scope: (..))`.
-pub struct Markup {
-  priv content : Content
+struct Markup {
+  content : Content
 }
 
 ///|
@@ -243,8 +243,8 @@ pub impl IntoContent for Markup with fn into_content(self) {
 ///|
 /// An equation from a Typst math string: `Equation("x^2")` is `$x^2$`,
 /// `Equation("x^2", block=true)` is `$ x^2 $`.
-pub struct Equation {
-  priv content : Content
+struct Equation {
+  content : Content
 }
 
 ///|

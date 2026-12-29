@@ -14,11 +14,11 @@ priv struct ModuleInner {
 ///|
 /// A collection of variables and functions that are commonly related to each
 /// other.
-pub struct Module {
+struct Module {
   /// The module's name.
-  priv name : String?
+  name : String?
   /// The shared inner fields.
-  priv inner : ModuleInner
+  inner : ModuleInner
 }
 
 ///|

@@ -10,6 +10,31 @@ the module (`library` is `moonbitlang/typst/library`).
 
 Nothing yet.
 
+## 0.2.0
+
+Since 0.1.19 (commit 2767682).
+
+### Breaking changes
+
+- Removed the `cmd` entry point. Replace `moonx moonbitlang/typst/cmd` with
+  `moonx moonbitlang/typst/cli` and `moon run cmd` with `moon run cli`.
+  Arguments are unchanged.
+- Six implementation types are now private and can no longer be named by
+  downstream packages: `codecs.Adler32`, `hayro/cmap.HuffmanTable`,
+  `hayro/interpret.State`, `usvg.BaseGradient`, `wasmi.Stack`, and
+  `wasmparser.Module`.
+
+### Added
+
+- `compile` and `watch` accept `--pdf-creator <NAME>` to set the PDF `/Creator`
+  field. Pass `--pdf-creator ""` to omit it.
+- HTML export supports `--source-map embed` and `--source-map sidecar` in
+  `compile` and `watch`. `html_with_source_map` exports the same maps from
+  the library. See [HTML source maps](docs/sourcemap.md#html).
+- `sourcemap` adds `decode_html`, `HtmlMap::lookup` and `HtmlMap::reverse`
+  for navigation between DOM locations and UTF-8 source ranges. Exporters
+  can build these maps with `sourcemap/export`'s `HtmlCollector`.
+
 ## 0.1.19
 
 Since 0.1.18 (commit c895d33).

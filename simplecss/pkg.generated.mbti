@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/simplecss"
 
 import {
@@ -42,9 +42,7 @@ pub(all) struct Declaration {
   important : Bool
 }
 
-pub struct DeclarationTokenizer {
-  // private fields
-}
+type DeclarationTokenizer
 pub fn DeclarationTokenizer::from(String) -> Self
 pub fn DeclarationTokenizer::iter(Self) -> Iter[Declaration]
 pub fn DeclarationTokenizer::next(Self) -> Declaration?
@@ -88,9 +86,7 @@ pub(all) enum SelectorToken {
   AdjacentCombinator
 }
 
-pub struct SelectorTokenizer {
-  // private fields
-}
+type SelectorTokenizer
 pub fn SelectorTokenizer::from(String) -> Self
 pub fn SelectorTokenizer::iter(Self) -> Iter[Result[SelectorToken, CssError]]
 pub fn SelectorTokenizer::next(Self) -> Result[SelectorToken, CssError]?

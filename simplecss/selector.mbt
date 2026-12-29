@@ -386,10 +386,10 @@ pub(all) enum SelectorToken {
 ///   assert_eq(t.next(), None)
 /// }
 /// ```
-pub struct SelectorTokenizer {
-  priv stream : Stream
-  priv mut after_combinator : Bool
-  priv mut finished : Bool
+struct SelectorTokenizer {
+  stream : Stream
+  mut after_combinator : Bool
+  mut finished : Bool
 }
 
 ///|

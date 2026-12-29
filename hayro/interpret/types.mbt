@@ -56,9 +56,9 @@ pub impl CacheKey for ClipPath with fn cache_key(self) {
 
 ///|
 /// A stencil image.
-pub struct StencilImage {
-  priv paint : Paint
-  priv image_xobject : ImageXObject
+struct StencilImage {
+  paint : Paint
+  image_xobject : ImageXObject
 }
 
 ///|
@@ -98,8 +98,8 @@ pub impl CacheKey for StencilImage with fn cache_key(self) {
 
 ///|
 /// A raster image.
-pub struct RasterImage {
-  priv obj : ImageXObject
+struct RasterImage {
+  obj : ImageXObject
 }
 
 ///|

@@ -157,33 +157,33 @@ pub fn Path::stroke(
 
 ///|
 /// A path stroker.
-pub struct PathStroker {
-  priv mut radius : Float
-  priv mut inv_miter_limit : Float
-  priv mut res_scale : Float
-  priv mut inv_res_scale : Float
-  priv mut inv_res_scale_squared : Float
-  priv mut first_normal : Point
-  priv mut prev_normal : Point
-  priv mut first_unit_normal : Point
-  priv mut prev_unit_normal : Point
+struct PathStroker {
+  mut radius : Float
+  mut inv_miter_limit : Float
+  mut res_scale : Float
+  mut inv_res_scale : Float
+  mut inv_res_scale_squared : Float
+  mut first_normal : Point
+  mut prev_normal : Point
+  mut first_unit_normal : Point
+  mut prev_unit_normal : Point
   // on original path
-  priv mut first_pt : Point
-  priv mut prev_pt : Point
-  priv mut first_outer_pt : Point
-  priv mut first_outer_pt_index_in_contour : Int32
-  priv mut segment_count : Int32
-  priv mut prev_is_line : Bool
-  priv mut capper : LineCap
-  priv mut joiner : LineJoin
+  mut first_pt : Point
+  mut prev_pt : Point
+  mut first_outer_pt : Point
+  mut first_outer_pt_index_in_contour : Int32
+  mut segment_count : Int32
+  mut prev_is_line : Bool
+  mut capper : LineCap
+  mut joiner : LineJoin
   // outer is our working answer, inner is temp
-  priv inner : PathBuilder
-  priv mut outer : PathBuilder
-  priv cusper : PathBuilder
-  priv mut stroke_type : StrokeType
-  priv mut recursion_depth : Int32 // track stack depth to abort if numerics run amok
-  priv mut found_tangents : Bool // do less work until tangents meet (cubic)
-  priv mut join_completed : Bool // previous join was not degenerate
+  inner : PathBuilder
+  mut outer : PathBuilder
+  cusper : PathBuilder
+  mut stroke_type : StrokeType
+  mut recursion_depth : Int32 // track stack depth to abort if numerics run amok
+  mut found_tangents : Bool // do less work until tangents meet (cubic)
+  mut join_completed : Bool // previous join was not degenerate
 }
 
 ///|

@@ -93,12 +93,12 @@ pub extend FontStyle with Default::{default}
 ///|
 /// Text font properties.
 #derive(Eq)
-pub struct Font {
-  priv families : Array[@svgtypes.FontFamily]
-  priv style : FontStyle
-  priv stretch : FontStretch
-  priv weight : Int32
-  priv variations : Array[FontVariation]
+struct Font {
+  families : Array[@svgtypes.FontFamily]
+  style : FontStyle
+  stretch : FontStretch
+  weight : Int32
+  variations : Array[FontVariation]
 }
 
 ///|
@@ -241,9 +241,9 @@ pub impl Default for FontOpticalSizing with fn default() {
 /// So you can have black text and green underline.
 ///
 /// Also, in SVG you can specify text decoration stroking.
-pub struct TextDecorationStyle {
-  priv fill : Fill?
-  priv stroke : Stroke?
+struct TextDecorationStyle {
+  fill : Fill?
+  stroke : Stroke?
 }
 
 ///|
@@ -260,10 +260,10 @@ pub fn TextDecorationStyle::stroke(self : TextDecorationStyle) -> Stroke? {
 
 ///|
 /// A text span decoration.
-pub struct TextDecoration {
-  priv mut underline : TextDecorationStyle?
-  priv mut overline : TextDecorationStyle?
-  priv mut line_through : TextDecorationStyle?
+struct TextDecoration {
+  mut underline : TextDecorationStyle?
+  mut overline : TextDecorationStyle?
+  mut line_through : TextDecorationStyle?
 }
 
 ///|
@@ -295,26 +295,26 @@ pub fn TextDecoration::line_through(
 /// A text style span.
 ///
 /// Spans do not overlap inside a text chunk.
-pub struct TextSpan {
-  priv start : Int32
-  priv mut end : Int32
-  priv mut fill : Fill?
-  priv mut stroke : Stroke?
-  priv paint_order : PaintOrder
-  priv font : Font
-  priv font_size : NonZeroPositiveF32
-  priv small_caps : Bool
-  priv apply_kerning : Bool
-  priv font_optical_sizing : FontOpticalSizing
-  priv decoration : TextDecoration
-  priv dominant_baseline : DominantBaseline
-  priv alignment_baseline : AlignmentBaseline
-  priv baseline_shift : Array[BaselineShift]
-  priv visible : Bool
-  priv letter_spacing : Float
-  priv word_spacing : Float
-  priv text_length : Float?
-  priv length_adjust : LengthAdjust
+struct TextSpan {
+  start : Int32
+  mut end : Int32
+  mut fill : Fill?
+  mut stroke : Stroke?
+  paint_order : PaintOrder
+  font : Font
+  font_size : NonZeroPositiveF32
+  small_caps : Bool
+  apply_kerning : Bool
+  font_optical_sizing : FontOpticalSizing
+  decoration : TextDecoration
+  dominant_baseline : DominantBaseline
+  alignment_baseline : AlignmentBaseline
+  baseline_shift : Array[BaselineShift]
+  visible : Bool
+  letter_spacing : Float
+  word_spacing : Float
+  text_length : Float?
+  length_adjust : LengthAdjust
 }
 
 ///|
@@ -459,10 +459,10 @@ pub extend TextAnchor with Default::{default}
 
 ///|
 /// A path used by text-on-path.
-pub struct TextPath {
-  priv id : NonEmptyString
-  priv start_offset : Float
-  priv path : TinyPath
+struct TextPath {
+  id : NonEmptyString
+  start_offset : Float
+  path : TinyPath
 }
 
 ///|
@@ -500,13 +500,13 @@ pub(all) enum TextFlow {
 /// A text chunk.
 ///
 /// Text alignment and BIDI reordering can only be done inside a text chunk.
-pub struct TextChunk {
-  priv x : Float?
-  priv y : Float?
-  priv anchor : TextAnchor
-  priv spans : Array[TextSpan]
-  priv text_flow : TextFlow
-  priv mut text : String
+struct TextChunk {
+  x : Float?
+  y : Float?
+  anchor : TextAnchor
+  spans : Array[TextSpan]
+  text_flow : TextFlow
+  mut text : String
 }
 
 ///|
@@ -562,21 +562,21 @@ pub(all) enum WritingMode {
 /// A text element.
 ///
 /// `text` element in SVG.
-pub struct Text {
-  priv mut id : String
-  priv rendering_mode : TextRendering
-  priv dx : Array[Float]
-  priv dy : Array[Float]
-  priv rotate : Array[Float]
-  priv writing_mode : WritingMode
-  priv chunks : Array[TextChunk]
-  priv abs_transform : Transform
-  priv mut bounding_box : Rect
-  priv mut abs_bounding_box : Rect
-  priv mut stroke_bounding_box : Rect
-  priv mut abs_stroke_bounding_box : Rect
-  priv mut flattened : Group
-  priv mut layouted : Array[LayoutSpan]
+struct Text {
+  mut id : String
+  rendering_mode : TextRendering
+  dx : Array[Float]
+  dy : Array[Float]
+  rotate : Array[Float]
+  writing_mode : WritingMode
+  chunks : Array[TextChunk]
+  abs_transform : Transform
+  mut bounding_box : Rect
+  mut abs_bounding_box : Rect
+  mut stroke_bounding_box : Rect
+  mut abs_stroke_bounding_box : Rect
+  mut flattened : Group
+  mut layouted : Array[LayoutSpan]
 }
 
 ///|

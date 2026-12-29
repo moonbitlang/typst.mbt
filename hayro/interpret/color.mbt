@@ -228,8 +228,8 @@ fn ColorSpaceType::new_from_name(name : @hayro_syntax.Name) -> ColorSpaceType? {
 
 ///|
 /// A PDF color space.
-pub struct ColorSpace {
-  priv inner : ColorSpaceType
+struct ColorSpace {
+  inner : ColorSpaceType
 }
 
 ///|
@@ -1129,10 +1129,10 @@ fn f32_to_u8(val : Float) -> Byte {
 
 ///|
 /// A color.
-pub struct Color {
-  priv color_space : ColorSpace
-  priv components : ColorComponents
-  priv opacity : Float
+struct Color {
+  color_space : ColorSpace
+  components : ColorComponents
+  opacity : Float
 }
 
 ///|

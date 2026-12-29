@@ -309,9 +309,9 @@ pub fn Config::wasm_features(self : Config) -> @wasmparser.WasmFeatures {
 /// of that engine (upstream `GuardedEntity<EngineIdx, DedupFuncTypeIdx>`).
 #derive(Eq, Hash, Debug)
 #valtype
-pub struct DedupFuncType {
-  priv guard_idx : Int32
-  priv entity_idx : Int32
+struct DedupFuncType {
+  guard_idx : Int32
+  entity_idx : Int32
 }
 
 ///|
@@ -838,12 +838,12 @@ let engine_counter : Ref[Int32] = { val: 0, }
 /// - The current Wasmi engine implements a bytecode interpreter.
 /// - This structure is intentionally cheap to copy.
 ///   Most of its API has a `&self` receiver, so can be shared easily.
-pub struct Engine {
-  priv config : Config
-  priv code_map : CodeMap
-  priv func_types : FuncTypeRegistry
+struct Engine {
+  config : Config
+  code_map : CodeMap
+  func_types : FuncTypeRegistry
   /// Reusable value stacks (upstream `EngineStacks`).
-  priv stacks : Array[Stack]
+  stacks : Array[Stack]
 }
 
 ///|
@@ -865,9 +865,9 @@ pub fn Engine::new(config : Config) -> Engine {
 /// module headers and the translator need, without the code map. Module
 /// headers are referenced by the code map's uncompiled functions, so a
 /// strong reference would form a cycle that reference counting never frees.
-pub struct EngineWeak {
-  priv config : Config
-  priv func_types : FuncTypeRegistry
+struct EngineWeak {
+  config : Config
+  func_types : FuncTypeRegistry
 }
 
 ///|

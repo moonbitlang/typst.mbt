@@ -109,10 +109,10 @@ pub fn[T] Introspect::new(
 ///|
 /// A type-erased representation of an [introspection](Introspect) that was
 /// recorded during compilation.
-pub struct Introspection {
+struct Introspection {
   /// Computes the history of the introspection over the given introspectors
   /// and produces a diagnostic if it did not converge.
-  priv diagnose : (TrackedWorld, Library, Array[Introspector]) -> SourceDiagnostic?
+  diagnose : (TrackedWorld, Library, Array[Introspector]) -> SourceDiagnostic?
 }
 
 ///|
@@ -140,8 +140,8 @@ pub fn[T : Fingerprint] Introspection::new(
 ///|
 /// A history of values that were observed throughout iterations, alongside
 /// the introspectors they were observed for.
-pub struct History[T] {
-  priv entries : Array[(Introspector, T)]
+struct History[T] {
+  entries : Array[(Introspector, T)]
 }
 
 ///|

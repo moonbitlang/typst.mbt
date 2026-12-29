@@ -14,10 +14,10 @@
 
 ///|
 /// A reusable context for decoding JBIG2 images.
-pub struct DecoderContext {
-  priv page_state : PageState
-  priv scratch_buffers : ScratchBuffers
-  priv page_bitmap : Bitmap
+struct DecoderContext {
+  page_state : PageState
+  scratch_buffers : ScratchBuffers
+  page_bitmap : Bitmap
 }
 
 ///|
@@ -68,15 +68,15 @@ pub(open) trait Decoder {
 
 ///|
 /// A JBIG2 image.
-pub struct Image {
+struct Image {
   /// The parsed segments.
-  priv segments : Array[Segment]
+  segments : Array[Segment]
   /// The width of the image in pixels.
-  priv width : UInt32
+  width : UInt32
   /// The height of the image in pixels.
-  priv height : UInt32
+  height : UInt32
   /// The height determined from `EndOfStripe` segments, if applicable.
-  priv height_from_stripes : UInt32?
+  height_from_stripes : UInt32?
 }
 
 ///|

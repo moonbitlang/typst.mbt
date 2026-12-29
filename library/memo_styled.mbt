@@ -28,10 +28,10 @@ impl[I : Eq] Eq for StyledInput[I] with fn equal(self, other) {
 /// The kept results of one memoized function of styles, for
 /// [memoized_styled]: `T` is what the function returns, `I` its arguments
 /// besides the styles.
-pub struct StyledMemo[T, I] {
-  priv store : MemoStore[T, StyledInput[I]]
+struct StyledMemo[T, I] {
+  store : MemoStore[T, StyledInput[I]]
   /// What the recording check calls a call (`memo_check.mbt`).
-  priv label : String
+  label : String
 }
 
 ///|

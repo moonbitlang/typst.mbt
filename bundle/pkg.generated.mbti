@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/bundle"
 
 import {
@@ -37,9 +37,7 @@ pub(all) enum BundleFile {
   Asset(@library.BytesValue)
 }
 
-pub struct BundleIntrospector {
-  // private fields
-}
+type BundleIntrospector
 pub fn BundleIntrospector::link_targets(Self) -> Map[@syntax.VirtualPath, @hashset.HashSet[@library.Location]]
 pub fn BundleIntrospector::set_anchors(Self, Map[@library.Location, String]) -> Unit
 pub impl Show for BundleIntrospector

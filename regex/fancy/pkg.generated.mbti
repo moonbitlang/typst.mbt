@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "moonbitlang/typst/regex/fancy"
 
 import {
@@ -69,26 +69,20 @@ pub(all) enum Assertion {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct BitSet {
-  // private fields
-}
+type BitSet
 pub fn BitSet::contains(Self, Int32) -> Bool
 pub fn BitSet::insert(Self, Int32) -> Bool
 pub fn BitSet::iter(Self) -> Iter[Int32]
 pub fn BitSet::last(Self) -> Int32?
 pub fn BitSet::new() -> Self
 
-pub struct CaptureMatches {
-  // private fields
-}
+type CaptureMatches
 pub fn CaptureMatches::iter(Self) -> Iter[Result[Captures, FancyError]]
 pub fn CaptureMatches::next(Self) -> Result[Captures, FancyError]?
 pub fn CaptureMatches::regex(Self) -> Regex
 pub fn CaptureMatches::text(Self) -> String
 
-pub struct Captures {
-  // private fields
-}
+type Captures
 pub fn Captures::at(Self, Int32) -> String
 pub fn Captures::at_name(Self, String) -> String
 pub fn Captures::expand(Self, String, StringBuilder) -> Unit
@@ -211,9 +205,7 @@ pub(all) enum LookAround {
   LookBehindNeg
 }
 
-pub struct Match {
-  // private fields
-}
+type Match
 pub fn Match::as_str(Self) -> String
 pub fn Match::end(Self) -> Int32
 pub fn Match::range(Self) -> (Int32, Int32)
@@ -221,9 +213,7 @@ pub fn Match::start(Self) -> Int32
 pub impl Eq for Match
 pub impl Show for Match
 
-pub struct Matches {
-  // private fields
-}
+type Matches
 pub fn Matches::iter(Self) -> Iter[Result[Match, FancyError]]
 pub fn Matches::next(Self) -> Result[Match, FancyError]?
 pub fn Matches::regex(Self) -> Regex
@@ -263,9 +253,7 @@ pub struct Prog {
 }
 pub fn Prog::debug_print(Self, StringBuilder) -> Unit
 
-pub struct Regex {
-  // private fields
-}
+type Regex
 pub fn Regex::as_str(Self) -> String
 pub fn Regex::capture_names(Self) -> Array[String?]
 pub fn Regex::captures(Self, String) -> Captures? raise FancyError
@@ -293,9 +281,7 @@ pub fn Regex::to_string(Self) -> String
 pub fn Regex::try_replacen(Self, String, Int32, Replacer) -> String raise FancyError
 pub impl Show for Regex
 
-pub struct RegexBuilder {
-  // private fields
-}
+type RegexBuilder
 pub fn RegexBuilder::backtrack_limit(Self, Int32) -> Self
 pub fn RegexBuilder::build(Self) -> Regex raise FancyError
 pub fn RegexBuilder::case_insensitive(Self, Bool) -> Self
@@ -324,15 +310,11 @@ pub(all) enum RuntimeError {
 }
 pub impl Show for RuntimeError
 
-pub struct Split {
-  // private fields
-}
+type Split
 pub fn Split::iter(Self) -> Iter[Result[String, FancyError]]
 pub fn Split::next(Self) -> Result[String, FancyError]?
 
-pub struct SplitN {
-  // private fields
-}
+type SplitN
 pub fn SplitN::iter(Self) -> Iter[Result[String, FancyError]]
 pub fn SplitN::next(Self) -> Result[String, FancyError]?
 
@@ -345,9 +327,7 @@ pub struct SyntaxConfig {
   unicode : Bool
 }
 
-pub struct Text {
-  // private fields
-}
+type Text
 pub fn Text::as_str(Self) -> String
 pub fn Text::len(Self) -> Int32
 pub fn Text::new(String) -> Self

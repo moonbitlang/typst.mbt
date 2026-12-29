@@ -9,9 +9,9 @@
 ///
 /// This identifies a location in a project or package.
 #derive(Eq, Hash)
-pub struct RootedPath {
-  priv root : VirtualRoot
-  priv vpath : VirtualPath
+struct RootedPath {
+  root : VirtualRoot
+  vpath : VirtualPath
 }
 
 ///|
@@ -163,8 +163,8 @@ pub fn FileId::vpath(self : FileId) -> VirtualPath {
 ///|
 /// A path in a virtual file system.
 #derive(Eq, Hash)
-pub struct VirtualPath {
-  priv segments : Segments
+struct VirtualPath {
+  segments : Segments
 }
 
 ///|

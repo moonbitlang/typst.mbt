@@ -19,13 +19,13 @@
 ///
 /// The `Locator` should only be used once: whenever we are layouting multiple
 /// things, we make an explicit decision whether we want to split or relayout.
-pub struct Locator {
+struct Locator {
   /// A local hash that incorporates all layers since the last memoization
   /// boundary.
-  priv local_hash : U128
+  local_hash : U128
   /// A pointer to an outer cached locator, which contributes the information
   /// for all the layers beyond the memoization boundary on-demand.
-  priv outer : LocatorLink?
+  outer : LocatorLink?
 }
 
 ///|
@@ -118,15 +118,15 @@ priv enum Resolved {
 
 ///|
 /// A type that generates unique sublocators.
-pub struct SplitLocator {
+struct SplitLocator {
   /// A local hash that incorporates all layers since the last memoization
   /// boundary.
-  priv local_hash : U128
+  local_hash : U128
   /// A pointer to an outer cached locator, which contributes the information
   /// for all the layers beyond the memoization boundary on-demand.
-  priv outer : LocatorLink?
+  outer : LocatorLink?
   /// Simply counts up the number of times we've seen each local_hash hash.
-  priv disambiguators : Map[U128, Int32]
+  disambiguators : Map[U128, Int32]
 }
 
 ///|
@@ -212,11 +212,11 @@ fn measure_introspection(
 ///|
 /// A locator can be linked to this type to only access information across
 /// the memoization boundary on-demand, improving the cache hit chance.
-pub struct LocatorLink {
+struct LocatorLink {
   /// The link itself.
-  priv kind : LinkKind
+  kind : LinkKind
   /// The cached resolved link.
-  priv mut resolved : Resolved?
+  mut resolved : Resolved?
 }
 
 ///|
