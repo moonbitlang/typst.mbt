@@ -10,6 +10,18 @@ the module (`library` is `moonbitlang/typst/library`).
 
 Nothing yet.
 
+## 0.2.1
+
+Since 0.2.0 (commit 11394a1).
+
+### Fixed
+
+- The WebAssembly CLI now detects macOS without reading
+  `/System/Library/CoreServices`, so sandboxed font discovery finds readable
+  system fonts even when that directory is blocked.
+
+No public API changes.
+
 ## 0.2.0
 
 Since 0.1.19 (commit 2767682).

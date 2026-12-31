@@ -1,7 +1,5 @@
-// The wasm / wasm-gc backend of the platform layer, on top of
-// `moonbitlang/x/fs` and moonrun's (unstable) host imports
-// `__moonbit_io_unstable` (stdin, character output) and
-// `__moonbit_sys_unstable` (`is_windows`).
+// The wasm backend of the platform layer uses `moonbitlang/core/async`,
+// `moonbitlang/x/fs` and moonrun's unstable I/O and filesystem imports.
 //
 // Limitations compared to the native backend: no real
 // canonicalization (paths are normalized lexically), no binary stdout (only
@@ -24,9 +22,6 @@ fn ffi_write_char(fd : Int32, c : Int32) = "__moonbit_io_unstable" "write_char"
 
 ///|
 fn ffi_flush(fd : Int32) = "__moonbit_io_unstable" "flush"
-
-///|
-fn ffi_is_windows() -> Int32 = "__moonbit_sys_unstable" "is_windows"
 
 ///|
 fn ffi_begin_read_byte_array(s : ExternByteArray) -> ByteArrayReadHandle = "__moonbit_fs_unstable" "begin_read_byte_array"
@@ -295,25 +290,12 @@ pub fn raise_fd_limit() -> Unit {
 }
 
 ///|
-let os_cell : Ref[Os?] = { val: None, }
-
-///|
-/// The operating system. moonrun only tells whether it is Windows; macOS
-/// is recognized by its system directories.
 pub fn os() -> Os {
-  match os_cell.val {
-    Some(os) => os
-    None => {
-      let os = if ffi_is_windows() != 0 {
-        Windows
-      } else if @fs.path_exists("/System/Library/CoreServices") {
-        MacOs
-      } else {
-        Linux
-      }
-      os_cell.val = Some(os)
-      os
-    }
+  match @async.platform {
+    Linux => Linux
+    MacOS => MacOs
+    Windows => Windows
+    @types.Platform::.. => abort("unsupported platform")
   }
 }
 
