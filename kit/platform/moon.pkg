@@ -1,4 +1,6 @@
 import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/types",
   "moonbitlang/core/env",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
@@ -10,7 +12,7 @@ import {
   "moonbitlang/core/debug",
 } for "test"
 
-// `core/buffer` is only used by `platform_wasm.mbt` (wasm and wasm-gc), and
+// Only the wasm backend uses core/async, core/async/types and core/buffer.
 // moon.pkg has no per-target imports.
 
 warnings = "-unused_package"
